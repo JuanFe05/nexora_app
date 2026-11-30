@@ -226,10 +226,13 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
     assert reader.calls[1][0] == DETAILED_INVOICES_EXPORT_QUERY
 
 
-def test_selected_columns_keep_canonical_order_even_without_rows(http: Any) -> None:
+@pytest.mark.parametrize("columns", [["cc_afldo", "sede"], ["cc_afldo:text", "sede:text"]])
+def test_selected_columns_keep_canonical_order_even_without_rows(
+    http: Any, columns: list[str]
+) -> None:
     client, reader, _ = http
     reader.rows = []
-    result = get(client, "/export", formato="csv", columnas=["cc_afldo", "sede"])
+    result = get(client, "/export", formato="csv", columnas=columns)
     assert result.status_code == 200
     assert result.content == "\ufeffSede;Número Id. Paciente\r\n".encode()
 

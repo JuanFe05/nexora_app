@@ -29,6 +29,13 @@ from nexora.statistics.infrastructure.management_secretariat_invoices import (
 PERMISSION = "statistics.administrative.management_secretariat.view"
 _NO_STORE = {"Cache-Control": "no-store"}
 _KEYS = frozenset(key for key, _, _ in COLUMNS)
+
+
+def _column_key(selector: str) -> str:
+    key, separator, kind = selector.partition(":")
+    return key if separator and key and kind and ":" not in kind else selector
+
+
 router = APIRouter(
     prefix="/statistics/administrative/management-secretariat/detailed-invoices",
     tags=["estadistica"],
@@ -106,12 +113,13 @@ async def export(
         list[str] | None, Query(max_length=len(COLUMNS), description="Claves API repetibles")
     ] = None,
 ) -> StreamingResponse:
-    keys = set(columnas) if columnas is not None else _KEYS
+    selected_keys = [_column_key(selector) for selector in columnas] if columnas else []
+    keys = set(selected_keys) if columnas is not None else _KEYS
     if columnas is not None:
         unknown = sorted(keys - _KEYS)
         if unknown:
             raise InvalidReportFilter(f"Columnas desconocidas: {', '.join(unknown)}.")
-        if len(keys) != len(columnas):
+        if len(keys) != len(selected_keys):
             raise InvalidReportFilter("No se permiten columnas duplicadas.")
     selected = [(key, label, kind) for key, label, kind in COLUMNS if key in keys]
     columns = [
