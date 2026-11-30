@@ -195,7 +195,7 @@ it("reports a safe error, retries, and clears results", async () => {
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
   vi.mocked(httpClient.get).mockResolvedValue(report);
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -206,10 +206,10 @@ it("reports a safe error, retries, and clears results", async () => {
   expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
 });
 
-it("gates upload on successful consultation and places it immediately before Consultar", async () => {
+it("keeps upload available before and during consultation, placed immediately before Consultar", async () => {
   render(<GeneralConsumptionPage />);
   const load = screen.getByRole("button", { name: "Cargar CSV Ser Laboral" });
-  expect(load).toBeDisabled();
+  expect(load).toBeEnabled();
   expect(load.nextElementSibling).toHaveTextContent("Consultar");
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Archivo CSV Ser Laboral")).toHaveAttribute("accept", ".csv");
@@ -217,13 +217,13 @@ it("gates upload on successful consultation and places it immediately before Con
   let resolve!: (value: GeneralConsumptionReport) => void;
   vi.mocked(httpClient.get).mockImplementation(() => new Promise((done) => { resolve = done as typeof resolve; }));
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-  expect(load).toBeDisabled();
+  expect(load).toBeEnabled();
   await act(async () => resolve(report));
   await waitFor(() => expect(load).toBeEnabled());
   expect(screen.getByRole("button", { name: "Exportar datos unidos" })).toBeEnabled();
 });
 
-it("renders the empty Ser Laboral tab, uploads with loading state, totals, warnings and local pagination, then resets on reconsult", async () => {
+it("renders the empty Ser Laboral tab, uploads with loading state, totals, warnings and local pagination, then keeps it on reconsult", async () => {
   const user = userEvent.setup();
   await queryReport();
   await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
@@ -247,14 +247,23 @@ it("renders the empty Ser Laboral tab, uploads with loading state, totals, warni
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   await screen.findByRole("table", { name: "Indicadores de consumo general" });
   await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
-  expect(await screen.findByText("Carga un CSV Ser Laboral para ver los registros.")).toBeVisible();
-  expect(screen.queryByText("Advertencia CSV")).not.toBeInTheDocument();
+  expect(await screen.findByText("Ser Laboral prueba 1")).toBeVisible();
+  expect(screen.getByText("Advertencia CSV")).toBeVisible();
   vi.mocked(httpClient.getBlob).mockResolvedValue(new Blob(["synthetic"]));
   await user.click(screen.getByRole("button", { name: "Exportar datos unidos" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /Todas las columnas/ }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
   await waitFor(() => expect(httpClient.getBlob).toHaveBeenCalledTimes(1));
-  expect(new URLSearchParams(vi.mocked(httpClient.getBlob).mock.calls[0][0].split("?")[1]).has("ser_laboral_id")).toBe(false);
+  expect(new URLSearchParams(vi.mocked(httpClient.getBlob).mock.calls[0][0].split("?")[1]).has("ser_laboral_id")).toBe(true);
+});
+
+it("uploads Ser Laboral before any consultation and shows only its tab", async () => {
+  vi.mocked(generalConsumptionApi.uploadSerLaboral).mockResolvedValue(serResult());
+  render(<GeneralConsumptionPage />);
+  fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
+  expect(await screen.findByText("Ser Laboral prueba 1")).toBeVisible();
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, ""))).toEqual(["Ser Laboral"]);
+  expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled();
 });
 
 it.each([422, 413])("shows upload %s detail without changing the loaded data", async (status) => {
@@ -375,11 +384,11 @@ it("prevents individual downloads during upload and consultation", async () => {
   vi.mocked(httpClient.get).mockImplementation(() => new Promise((done) => { resolveReport = done as typeof resolveReport; }));
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
-  for (const { label } of tableExports) expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
+  for (const { label } of tableExports) { const button = screen.queryByRole("button", { name: label }); if (button) expect(button).toBeDisabled(); }
   expect(httpClient.getBlob).not.toHaveBeenCalled();
   await act(async () => resolveReport(report));
   await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
-  expect(screen.queryByRole("button", { name: "Exportar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar" })).toBeEnabled();
 });
 
 it("clears an expired individual Ser Laboral export and requires reloading the CSV", async () => {

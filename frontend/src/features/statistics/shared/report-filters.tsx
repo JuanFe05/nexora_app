@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DateField } from "@/components/shared/date-field";
 import { MultiSelect, type MultiSelectValue } from "@/components/shared/multi-select";
 import { Button } from "@/components/ui/button";
@@ -13,12 +13,13 @@ export type CatalogApi = Pick<ReturnType<typeof createReportApi>, "fetchSites" |
 /** One short, uniform message for every filter catalog; the retry icon sits beside it. */
 const CATALOG_ERROR = "Error al cargar opciones";
 
-export function ReportFilters({ idPrefix, api, productLineFilter = true, consulting, hasResults, onConsult, onClear }: {
+export function ReportFilters({ idPrefix, api, productLineFilter = true, consulting, hasResults, beforeConsult, onConsult, onClear }: {
   idPrefix: string;
   api: CatalogApi;
   productLineFilter?: boolean;
   consulting: boolean;
   hasResults: boolean;
+  beforeConsult?: ReactNode;
   onConsult: (filters: Filters) => void;
   onClear: () => void;
 }) {
@@ -69,6 +70,7 @@ export function ReportFilters({ idPrefix, api, productLineFilter = true, consult
         </div>
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={clear} disabled={nothingToClear}>Limpiar</Button>
+          {beforeConsult}
           <Button type="submit" className="min-w-36" disabled={catalogsUnavailable || consulting} aria-busy={consulting}>
             {consulting && <Spinner aria-hidden="true" role="presentation" />}
             {consulting ? "Consultando…" : "Consultar"}
