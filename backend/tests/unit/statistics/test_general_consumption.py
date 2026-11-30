@@ -262,6 +262,23 @@ async def test_indicator_math_uses_valid_invoices_once_and_all_fee_amounts() -> 
     assert result["advertencias"] == []
 
 
+async def test_invoice_output_keeps_reference_order_dates_and_first_row_amounts() -> None:
+    first = invoice(cdgo_prcdmnto="001", cntdd1=Decimal("0.10"))
+    second = invoice(cdgo_prcdmnto="002", cntdd1=Decimal("0.20"), usrio_realiza="Otro")
+    excluded = invoice(cdgo_prcdmnto="2", cntdd1=100)
+    report = GeneralConsumptionReport(Source([first, excluded, second]), Source([]), fees=Fees())
+    try:
+        result = await report.build(FILTER)
+    finally:
+        await report.aclose()
+    assert result["total_facturas"] == 2
+    keys = ("cdgo_prcdmnto", "fcha_dcto", "usrio_mdfca", "total_cntdd1", "vlr_copago")
+    assert [tuple(row[key] for key in keys) for row in result["facturas"]] == [
+        ("001", "2026-01-31", "ASESOR REALIZA", Decimal("0.30"), Decimal("15.25")),
+        ("002", "2026-01-31", "OTRO", 0, 0),
+    ]
+
+
 async def test_unconfigured_year_and_injected_configuration() -> None:
     source = Source([invoice(fcha_dcto="2025-01-01", vlr_lqdd_pcnte=5000)])
     report = GeneralConsumptionReport(source, Source([]), fees=Fees())

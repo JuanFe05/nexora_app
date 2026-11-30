@@ -14,14 +14,16 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     require_permission,
 )
 from nexora.statistics.application.export import ExportColumn
+from nexora.statistics.application.management_secretariat import (
+    InvoiceFilter,
+    ManagementSecretariatReport,
+)
 from nexora.statistics.application.ports import CatalogOption
-from nexora.statistics.application.report import Report
 from nexora.statistics.domain.filters import InvalidReportFilter
-from nexora.statistics.domain.management_secretariat import COLUMNS, clean_sql_row
+from nexora.statistics.domain.management_secretariat import COLUMNS, InvoiceRow
 from nexora.statistics.infrastructure.export_writers import WRITERS
 from nexora.statistics.infrastructure.management_secretariat_invoices import (
-    InvoiceFilter,
-    SqlServerManagementSecretariatInvoices,
+    management_secretariat_invoices,
 )
 
 PERMISSION = "statistics.administrative.management_secretariat.view"
@@ -34,8 +36,8 @@ router = APIRouter(
 )
 
 
-def get_report(container: ContainerDep) -> Report:
-    return Report(SqlServerManagementSecretariatInvoices(container.sqlserver))
+def get_report(container: ContainerDep) -> ManagementSecretariatReport:
+    return management_secretariat_invoices(container.sqlserver)
 
 
 def get_filters(
@@ -58,7 +60,7 @@ def get_filters(
     )
 
 
-ReportDep = Annotated[Report, Depends(get_report)]
+ReportDep = Annotated[ManagementSecretariatReport, Depends(get_report)]
 FiltersDep = Annotated[InvoiceFilter, Depends(get_filters)]
 
 
@@ -87,7 +89,7 @@ async def page(
 ) -> list[dict[str, str | None]]:
     result = await report.page(filters, limit, offset)
     response.headers.update({**_NO_STORE, "X-Total-Count": str(result.total)})
-    return [clean_sql_row(row) for row in result.items]
+    return result.items
 
 
 @router.get(
@@ -121,19 +123,15 @@ async def export(
         for _, label, kind in selected
     ]
     writer, media_type, extension = WRITERS[formato]
-    chunks = cast(AsyncGenerator[list[dict[str, Any]]], report.export_chunks(filters))
+    chunks = report.export_chunks(filters)
     try:
         first = await anext(chunks, [])  # Abrir la consulta antes de enviar cabeceras.
     except BaseException:
         await chunks.aclose()
         raise
 
-    def project(chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        projected: list[dict[str, Any]] = []
-        for row in chunk:
-            clean = clean_sql_row(row)
-            projected.append({label: clean[key] for key, label, _ in selected})
-        return projected
+    def project(chunk: list[InvoiceRow]) -> list[dict[str, Any]]:
+        return [{label: row[key] for key, label, _ in selected} for row in chunk]
 
     async def rows() -> AsyncGenerator[list[dict[str, Any]]]:
         if first:

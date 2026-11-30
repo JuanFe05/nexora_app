@@ -12,12 +12,13 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from typing import IO, Any
 
 from nexora.statistics.application.general_billing import COLUMNS as BILLING_COLUMNS
-from nexora.statistics.application.general_billing import Row, clean_record, process_chunks
+from nexora.statistics.application.general_billing import Row, clean_record
+from nexora.statistics.application.invoice_processing import process_invoice_chunks
 from nexora.statistics.application.moderator_fees import ModeratorFeeSnapshot
 from nexora.statistics.application.ports import CatalogOption, ReportSource
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
 from nexora.statistics.domain.general_billing import add_money, money, normalize_text, parse_date
-from nexora.statistics.domain.general_consumption import UnconfiguredFeeYear, fila_cumple
+from nexora.statistics.domain.general_consumption import UnconfiguredFeeYear
 
 COLUMNS = tuple(
     column
@@ -102,14 +103,10 @@ def _read_chunks(file: IO[bytes]) -> AsyncIterator[list[Row]]:
 
 
 def _invoices(file: IO[bytes]) -> list[Row]:
-    async def mapped_chunks() -> AsyncIterator[list[Row]]:
-        async for chunk in _read_chunks(file):
-            yield [raw | {"usrio_mdfca": raw.get("usrio_realiza")} for raw in chunk]
-
     async def process() -> list[Row]:
         return [
             {key: row[key] for key, _, _ in COLUMNS}
-            async for row in process_chunks(mapped_chunks(), matches=fila_cumple)
+            async for row in process_invoice_chunks(_read_chunks(file))
         ]
 
     return asyncio.run(process())

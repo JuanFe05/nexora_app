@@ -11,12 +11,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import text
 from tests.unit.statistics.test_detailed_invoices import END, START, FakeReader
+from tests.unit.statistics.test_general_consumption import Fees, Source, invoice
 from tests.unit.statistics.test_router import DATES, FakeAuthentication
 
 from nexora.bootstrap.app import _register_error_handlers, create_app
 from nexora.identity_access.presentation.http.v1.dependencies.auth import get_authenticate_use_case
+from nexora.statistics.application.general_consumption import GeneralConsumptionReport
+from nexora.statistics.domain.filters import ReportFilter
+from nexora.statistics.infrastructure.queries.detailed_invoices import (
+    DETAILED_INVOICES_EXPORT_QUERY,
+)
 from nexora.statistics.presentation.http.v1 import router as statistics_routes
 
 BASE = "/statistics/administrative/management-secretariat/detailed-invoices"
@@ -30,7 +35,6 @@ Fecha Factura
 Tipo Atención / Servicio
 No. Admisión
 Código (Interno / CUPS)
-Código (CUMS)
 Descripción Servicio / Procedimiento
 Tipo Id. Paciente
 Número Id. Paciente
@@ -58,13 +62,29 @@ AMOUNT = "-12345678901234567890123456789.123456789"
 
 @pytest.fixture
 def http() -> Iterator[tuple[TestClient, FakeReader, FakeAuthentication]]:
+    service = invoice(
+        sede="  Sede\t Norte ", cc_afldo=" 001234 ", cdgo_prcdmnto="00 AB",
+        factura="NO USAR", nmro_dcto="FE-0001", mes_dcto="NO USAR",
+        lna_prdcto=" Consulta ", cdgo_tpo_dcmnto="CC",
+        procedimiento="Servicio", cdgo_dgnstco=" 0A1 ", dscrpcn_dgnstco=" Diagnóstico ",
+        prfsnl_salud_ordn=" Ordena ", prfsnl_salud_rlza=" Realiza ", nmro_atrzcn_eps="0009",
+        fcha_ingrso_pcnte="2026-01-07T12:00:00", fcha_egreso="2026-01-08",
+        cntdd=Decimal("1.25"), vlr_untro=Decimal(AMOUNT),
+        vlr_srvcs=Decimal(AMOUNT), cntdd1=Decimal(AMOUNT),
+    )
+    supply = service | {
+        "cdgo_prcdmnto": "0009", "rslcn": "CUMS", "procedimiento": "Insumo 100%",
+        "cntdd": 2, "vlr_untro": Decimal("0.125"), "vlr_srvcs": 0,
+        "vlr_smnstrs": Decimal("0.25"), "cntdd1": Decimal("0.25"),
+    }
+    private = invoice(
+        cnsctvo_dcto="0002", emprs="PARTICULAR", admision="0007", pnto_atncn="URGENCIAS",
+        procedimiento="Particular", vlr_frmas_pgo_tpo1="20.50", vlr_frmas_pgo_tpo2="3.75",
+    )
     reader = FakeReader([
-        {
-            "sede": "  Sede\t Norte ", "cc_afldo": " 001234 ", "cdgo_prcdmnto": "00 AB",
-            "factura": " F-00001 ", "fcha_dcto": "2026-01-09", "mes_dcto": "ENERO",
-            "cntdd": Decimal("1.25"), "vlr_untro": Decimal(AMOUNT), "total_registros": 2,
-        },
-    ] * 2)
+        service, service | {"cdgo_prcdmnto": "2"}, supply,
+        supply, private, private | {"dscrp_transcn": "FACTURA AGRUPADA"},
+    ])
     authentication = FakeAuthentication()
     authentication.permissions = frozenset({PERMISSION})
     app = FastAPI()
@@ -113,29 +133,59 @@ def test_application_mounts_secretariat_api_with_its_own_permission(
     client.close()
 
 
-def test_page_normalizes_without_losing_identifiers_precision_or_distinct_lines(http: Any) -> None:
+def test_page_maps_exact_columns_and_preserves_grouping_across_chunks(http: Any) -> None:
     client, reader, _ = http
     response = get(client, buscar="  001234 ", sedes=[3, 3], empresas=[9], lineas=[5], limit=2)
-    assert response.status_code == 200 and response.headers["X-Total-Count"] == "2"
+    assert response.status_code == 200 and response.headers["X-Total-Count"] == "3"
     assert response.headers["Cache-Control"] == "no-store"
-    assert len(response.json()) == 2 and response.json()[0] == response.json()[1]
-    row = response.json()[0]
-    assert list(row.values()) == [
-        "Sede Norte", None, None, "F-00001", "2026-01-09", None, None, "00 AB", None,
-        None, None, "001234", None, None, None, None, None, None, None, None, None, "1.25",
-        AMOUNT, None, None, None, None, None, None, None, "ENERO",
+    service, supply = response.json()
+    assert list(service.values()) == [
+        "SEDE NORTE", "EPS X", "0001", None, "2026-01-31", "CONSULTA", "0", "00 AB",
+        "SERVICIO", "CC", "001234", "ANA PÉREZ", "2026-01-07", "2026-01-08",
+        "ORDENA", "REALIZA", "0A1", "DIAGNÓSTICO",
+        AMOUNT, "0", "1.25", AMOUNT, AMOUNT, "-12345678901234567890123456788.623456789",
+        "15.25", "0", "0", "ASESOR REALIZA", "0009", "ENERO",
     ]
-    query, params = reader.calls[0]
-    assert params == {
+    assert supply["cdgo_prcdmnto"] == "0009" and "rslcn" not in supply
+    assert list(supply.values())[18:27] == ["0", "0.25", "2", "0.125", "0.25", "0", "0", "0", "0"]
+    assert reader.calls == [(DETAILED_INVOICES_EXPORT_QUERY, {
         "fecha_inicial": START, "fecha_final": END, "filtrar_sedes": 1,
         "filtrar_empresas": 1, "filtrar_lineas": 1, "sedes": [3], "empresas": [9],
-        "lineas": [5], "limit": 2, "offset": 0, "buscar": "001234",
-    }
-    assert set(text(query.sql).compile().params) == set(params)
-    assert "CHARINDEX" in query.sql and "COUNT(*) OVER ()" in query.sql
-    assert "d.cntdd AS cntdd" in query.sql and "d.vlr_untro AS vlr_untro" in query.sql
-    assert "CAST(d.cntdd" not in query.sql and "CAST(d.vlr_untro" not in query.sql
-    assert "d.cntdd * d.vlr_untro AS cntdd1" in query.sql
+        "lineas": [5],
+    })]
+    offset = get(client, buscar="001234", limit=1, offset=2)
+    assert offset.status_code == 200 and offset.headers["X-Total-Count"] == "3"
+    assert offset.json() == [supply]
+    search = get(client, buscar="iNsUmO 100%")
+    assert search.status_code == 200 and search.headers["X-Total-Count"] == "2"
+    assert search.json() == [supply, supply]
+    no_page = get(client, buscar="INSUMO", offset=9)
+    assert no_page.status_code == 200 and no_page.headers["X-Total-Count"] == "2"
+    assert no_page.json() == []
+
+
+async def test_economic_fields_and_order_match_general_consumption(http: Any) -> None:
+    client, reader, _ = http
+    report = GeneralConsumptionReport(Source(reader.rows), Source([]), fees=Fees())
+    try:
+        reference = (await report.build(ReportFilter(START, END, (), (), ())))["facturas"]
+    finally:
+        await report.aclose()
+    result = get(client)
+    assert result.status_code == 200 and result.headers["X-Total-Count"] == "4"
+    actual = result.json()
+    assert [row["nmro_dcto"] for row in actual] == [row["cnsctvo_dcto"] for row in reference]
+    assert [row["procedimiento"] for row in actual] == [row["procedimiento"] for row in reference]
+    keys = (
+        "vlr_srvcs", "vlr_smnstrs", "cntdd", "vlr_untro", "cntdd1",
+        "total_cntdd1", "vlr_copago", "pago_tpo1", "pago_tpo2",
+    )
+    assert [[Decimal(row[key]) for key in keys] for row in actual] == [
+        [row[key] for key in keys] for row in reference
+    ]
+    assert [actual[-1][key] for key in ("vlr_copago", "pago_tpo1", "pago_tpo2")] == [
+        "0", "20.5", "3.75",
+    ]
 
 
 @pytest.mark.parametrize("formato", ["csv", "xlsx"])
@@ -143,8 +193,9 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
     http: Any, formato: str
 ) -> None:
     client, reader, _ = http
-    selected = dict(buscar="001234", sedes=[3], empresas=[9], lineas=[5])
-    assert get(client, limit=1, offset=7, **selected).status_code == 200
+    selected = {"buscar": "001234", "sedes": [3], "empresas": [9], "lineas": [5]}
+    page = get(client, **selected)
+    assert page.status_code == 200
     response = get(client, "/export", formato=formato, **selected)
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
     assert response.headers["Content-Disposition"] == (
@@ -159,14 +210,20 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
             rows = [list(row) for row in workbook.active.values]
         finally:
             workbook.close()
-    assert rows[0] == HEADERS and len(rows) == 3
-    assert rows[1][4] == "09/01/2026" and rows[1][11] == "001234"
-    assert rows[1][21:23] == ["1.25", AMOUNT]
-    (page, page_params), (export, export_params) = reader.calls
-    assert page.name != export.name and "management_secretariat" in export.name
-    assert export_params == {k: v for k, v in page_params.items() if k not in {"limit", "offset"}}
-    assert "OFFSET" not in export.sql and "total_registros" not in export.sql
-    assert "CHARINDEX" in export.sql
+    assert rows[0] == HEADERS
+    page_rows = []
+    for row in page.json():
+        values = [value or "" for value in row.values()]
+        for index in (4, 12, 13):
+            if values[index]:
+                year, month, day = values[index].split("-")
+                values[index] = f"{day}/{month}/{year}"
+        page_rows.append(values)
+    assert [[cell or "" for cell in row] for row in rows[1:]] == page_rows
+    assert rows[1][4] == "31/01/2026" and rows[1][10] == "001234"
+    assert rows[1][20:22] == ["1.25", AMOUNT]
+    assert reader.calls[0] == reader.calls[1]
+    assert reader.calls[1][0] == DETAILED_INVOICES_EXPORT_QUERY
 
 
 def test_selected_columns_keep_canonical_order_even_without_rows(http: Any) -> None:
