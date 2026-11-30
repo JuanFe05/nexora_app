@@ -3,7 +3,7 @@ import { createReportColumns, reportExportColumns, type ColumnType } from "../sh
 const definitions = [
   ["sede", "Sede", "text"], ["emprs", "Empresa", "text"], ["nmro_dcto", "No. Transacción / No. Documento / No. Admisión", "text"],
   ["factura", "Factura", "text"], ["fcha_dcto", "Fecha Factura", "date"], ["lna_prdcto", "Tipo Atención / Servicio", "text"],
-  ["admision", "No. Admisión", "text"], ["cdgo_prcdmnto", "Código (Interno / CUPS)", "text"], ["rslcn", "Código (CUMS)", "text"],
+  ["admision", "No. Admisión", "text"], ["cdgo_prcdmnto", "Código (Interno / CUPS)", "text"],
   ["procedimiento", "Descripción Servicio / Procedimiento", "longtext"], ["cdgo_tpo_dcmnto", "Tipo Id. Paciente", "text"], ["cc_afldo", "Número Id. Paciente", "text"],
   ["nombre_completo", "Nombre Paciente", "text"], ["fcha_ingrso_pcnte", "F. Ingreso Paciente", "date"], ["fcha_egreso", "F. Egreso Paciente", "date"],
   ["prfsnl_salud_ordn", "Nombre Médico Ordena", "text"], ["prfsnl_salud_rlza", "Nombre Médico Realiza", "text"], ["cdgo_dgnstco", "Cod. Dx", "text"],
@@ -15,6 +15,8 @@ const definitions = [
 
 type Key = (typeof definitions)[number][0];
 export type ManagementSecretariatRow = Record<Key, string | number | null>;
-export const managementSecretariatColumns = createReportColumns(definitions);
+export const managementSecretariatColumns = createReportColumns(definitions).map((column) =>
+  column.id === "factura" ? { ...column, cell: () => null } : column,
+);
 export const managementSecretariatExportColumns = reportExportColumns(managementSecretariatColumns);
 export const managementSecretariatVisibleColumns = definitions.map(([key]) => key);
