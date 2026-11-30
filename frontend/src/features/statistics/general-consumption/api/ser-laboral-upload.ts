@@ -3,7 +3,11 @@ import { createHttpClient } from "@/lib/http/http-client";
 import type { SerLaboralReport } from "../types";
 
 /** Feature-local raw-body transport; reuse HTTP auth/retry/error invariants without changing JSON callers. */
-export async function uploadSerLaboral(file: File, signal?: AbortSignal) {
+export async function uploadSerLaboral(
+  file: File,
+  signal?: AbortSignal,
+  endpoint = "/statistics/administrative/general-consumption/ser-laboral",
+) {
   const [{ authSession }, { tokenStore }] = await Promise.all([
     import("@/features/auth/session/session"),
     import("@/features/auth/session/token-store"),
@@ -21,5 +25,5 @@ export async function uploadSerLaboral(file: File, signal?: AbortSignal) {
       return globalThis.fetch(url, { ...init, headers, body: file });
     },
   });
-  return client.post<SerLaboralReport>("/statistics/administrative/general-consumption/ser-laboral", { signal });
+  return client.post<SerLaboralReport>(endpoint, { signal });
 }

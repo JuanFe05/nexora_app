@@ -15,7 +15,7 @@ function filterParams(filters: ReportFilters) {
 }
 
 /** Report adapters share parameter serialization and the existing HTTP/pagination boundaries. */
-export function createReportApi<TRow>(reportPath: string, options: { searchParam?: string } = {}) {
+export function createReportApi<TRow>(reportPath: string, options: { searchParam?: string; exportColumnFormat?: "id" | "typed" } = {}) {
   const catalog = (name: string) => (signal?: AbortSignal) =>
     httpClient.get<CatalogOption[]>(`${reportPath}/filters/${name}`, { signal });
   return {
@@ -34,7 +34,9 @@ export function createReportApi<TRow>(reportPath: string, options: { searchParam
       const params = filterParams(filters);
       if (options.searchParam && search.trim()) params.set(options.searchParam, search.trim());
       params.set("formato", format);
-      for (const column of columns) params.append("columnas", `${column.id}:${column.type}`);
+      for (const column of columns) {
+        params.append("columnas", options.exportColumnFormat === "id" ? column.id : `${column.id}:${column.type}`);
+      }
       return httpClient.getBlob(`${reportPath}/export?${params}`, { signal });
     },
   };

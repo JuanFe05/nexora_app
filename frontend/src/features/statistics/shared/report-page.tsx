@@ -28,7 +28,7 @@ export type ReportDefinition<TRow> = {
 const ignoreSearch = () => {};
 
 /** Mounted only on Consultar: draft filters never trigger usePagedQuery. */
-export function ReportResults<TRow>({ report, title = "Resultados", filters, visibleColumns, onVisibleColumnsChange, onLoadingChange, onStatusChange }: {
+export function ReportResults<TRow>({ report, title = "Resultados", filters, visibleColumns, onVisibleColumnsChange, onLoadingChange, onStatusChange, onQuerySummaryChange }: {
   report: ReportDefinition<TRow>;
   /** Título de la tabla; por defecto «Resultados». */
   title?: string;
@@ -38,6 +38,8 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
   onLoadingChange?: (loading: boolean) => void;
   /** Reports the first real outcome of the query so callers can gate tabs on success. */
   onStatusChange?: (status: "loading" | "success" | "error") => void;
+  /** Exposes the current server total and search to composed report exports. */
+  onQuerySummaryChange?: (summary: { total: number; search: string }) => void;
 }) {
   const fetcher = useCallback((params: PagedQueryParams) => report.api.fetchPage(filters, params), [report, filters]);
   const query = usePagedQuery({ fetcher, initialPageSize: 10 });
@@ -49,6 +51,9 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
   useEffect(() => {
     onStatusChange?.(loading ? "loading" : query.error ? "error" : "success");
   }, [loading, query.error, onStatusChange]);
+  useEffect(() => {
+    onQuerySummaryChange?.({ total: query.total, search: query.search });
+  }, [onQuerySummaryChange, query.search, query.total]);
   return (
     <DataTable
       compact

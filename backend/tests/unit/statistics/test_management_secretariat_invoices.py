@@ -18,6 +18,7 @@ from tests.unit.statistics.test_router import DATES, FakeAuthentication
 from nexora.bootstrap.app import _register_error_handlers, create_app
 from nexora.identity_access.presentation.http.v1.dependencies.auth import get_authenticate_use_case
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
+from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import ReportFilter
 from nexora.statistics.infrastructure.queries.detailed_invoices import (
     DETAILED_INVOICES_EXPORT_QUERY,
@@ -58,6 +59,26 @@ Asesor / Facturador
 Autorización
 Nombre Mes""".splitlines()
 AMOUNT = "-12345678901234567890123456789.123456789"
+UNIFIED_HEADERS = HEADERS
+
+
+class FakeSerLaboralCache:
+    content: bytes | None = None
+
+    async def load(self, content: bytes) -> dict[str, Any]:
+        self.content = content
+        return {
+            "ser_laboral_id": "ser-token",
+            "total": 1,
+            "filas": [],
+            "omitidas": 0,
+            "advertencias": [],
+        }
+
+    def rows(self, token: str) -> list[dict[str, Any]]:
+        if token != "ser-token":
+            raise SerLaboralExpired()
+        return [{"sede": "Sede CSV", "cnsctvo_dcto": "SL-01", "rslcn": "CUMS-01"}]
 
 
 @pytest.fixture
@@ -90,6 +111,7 @@ def http() -> Iterator[tuple[TestClient, FakeReader, FakeAuthentication]]:
     app = FastAPI()
     _register_error_handlers(app)
     app.state.container = SimpleNamespace(sqlserver=reader)
+    app.state.general_consumption_report = SimpleNamespace(ser_laboral=FakeSerLaboralCache())
     # Mount the exported router when available; on base the new URLs must return 404.
     if hasattr(statistics_routes, "management_secretariat_router"):
         app.include_router(statistics_routes.management_secretariat_router)
@@ -226,6 +248,101 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
     assert reader.calls[1][0] == DETAILED_INVOICES_EXPORT_QUERY
 
 
+def test_ser_laboral_upload_uses_secretariat_permission_and_returns_cached_token(http: Any) -> None:
+    client, reader, _ = http
+    response = client.post(
+        BASE + "/ser-laboral",
+        content=b"synthetic csv",
+        headers={"Content-Type": "text/csv"},
+    )
+    assert response.status_code == 200
+    assert response.json()["ser_laboral_id"] == "ser-token"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert client.app.state.general_consumption_report.ser_laboral.content == b"synthetic csv"
+    assert reader.calls == []
+
+
+@pytest.mark.parametrize(
+    "permission",
+    [OLD_PERMISSION, "statistics.administrative.general_consumption.view"],
+)
+def test_ser_laboral_upload_rejects_non_secretariat_permissions(
+    http: Any, permission: str
+) -> None:
+    client, reader, authentication = http
+    authentication.permissions = frozenset({permission})
+    response = client.post(BASE + "/ser-laboral", content=b"synthetic csv")
+    assert response.status_code == 403
+    assert response.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+    assert reader.calls == []
+
+
+def test_unified_export_rejects_general_consumption_only_permission(http: Any) -> None:
+    client, reader, authentication = http
+    authentication.permissions = frozenset({"statistics.administrative.general_consumption.view"})
+    response = get(client, "/export/unified", formato="csv", ser_laboral_id="ser-token")
+    assert response.status_code == 403
+    assert response.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+    assert reader.calls == []
+
+
+@pytest.mark.parametrize("formato", ["csv", "xlsx"])
+def test_unified_export_contains_invoice_and_ser_laboral_rows_only(http: Any, formato: str) -> None:
+    client, reader, _ = http
+    page = get(client, buscar="001234")
+    response = get(
+        client,
+        "/export/unified",
+        buscar="001234",
+        formato=formato,
+        ser_laboral_id="ser-token",
+    )
+    assert page.status_code == response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Disposition"] == (
+        'attachment; filename="secretaria-gerencia-unificado_2026-01-01_2026-01-31.'
+        f'{formato}"'
+    )
+    if formato == "csv":
+        rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig")), delimiter=";"))
+    else:
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            rows = [list(row) for row in workbook.active.values]
+        finally:
+            workbook.close()
+    assert rows[0] == UNIFIED_HEADERS
+    assert len(rows[0]) == 30
+    assert len(rows) == 1 + len(page.json()) + 1
+    assert rows[-1][0] == "Sede CSV" and rows[-1][2] == "SL-01"
+    assert len(rows[-1]) <= 3 or rows[-1][3] in ("", None)
+    assert "CUMS-01" not in rows[-1]
+    assert len(reader.calls) == 2
+
+
+def test_unified_export_rejects_removed_ser_laboral_columns(http: Any) -> None:
+    client, reader, _ = http
+    response = get(
+        client,
+        "/export/unified",
+        formato="csv",
+        ser_laboral_id="ser-token",
+        columnas="rslcn",
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Columnas desconocidas: rslcn."}
+    assert reader.calls == []
+
+
+def test_unified_export_rejects_missing_or_expired_ser_laboral_before_sql(http: Any) -> None:
+    client, reader, _ = http
+    missing = get(client, "/export/unified", formato="csv")
+    expired = get(client, "/export/unified", formato="csv", ser_laboral_id="expired")
+    assert missing.status_code == 422
+    assert expired.status_code == 410
+    assert reader.calls == []
+
+
 @pytest.mark.parametrize("columns", [["cc_afldo", "sede"], ["cc_afldo:text", "sede:text"]])
 def test_selected_columns_keep_canonical_order_even_without_rows(
     http: Any, columns: list[str]
@@ -249,7 +366,15 @@ def test_invalid_columns_never_open_sql(http: Any, columns: list[str], detail: s
 
 
 @pytest.mark.parametrize(
-    "suffix", ["", "/export", "/filters/sites", "/filters/companies", "/filters/product-lines"]
+    "suffix",
+    [
+        "",
+        "/export",
+        "/export/unified",
+        "/filters/sites",
+        "/filters/companies",
+        "/filters/product-lines",
+    ],
 )
 def test_detailed_invoices_permission_does_not_grant_secretariat_access(
     http: Any, suffix: str

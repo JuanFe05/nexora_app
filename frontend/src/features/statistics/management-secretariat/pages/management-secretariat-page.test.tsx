@@ -7,11 +7,15 @@ import { ApiError } from "@/lib/http/api-error";
 import { httpClient } from "@/lib/http/http-client";
 import { uploadSerLaboral } from "@/features/statistics/general-consumption/api/ser-laboral-upload";
 import type { SerLaboralReport } from "@/features/statistics/general-consumption/types";
+import { downloadBlob } from "@/lib/table-export";
+import { managementSecretariatColumns, managementSecretariatExportColumns, managementSecretariatVisibleColumns } from "../columns";
+import { managementSecretariatApi } from "../api/management-secretariat-api";
 import ManagementSecretariatPage from "./management-secretariat-page";
 
 vi.mock("@/lib/http/http-client", () => ({
-  httpClient: { get: vi.fn(), getWithMeta: vi.fn() },
+  httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() },
 }));
+vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 vi.mock("@/features/statistics/general-consumption/api/ser-laboral-upload", () => ({
   uploadSerLaboral: vi.fn(),
 }));
@@ -29,7 +33,7 @@ beforeEach(() => {
 const csv = () => new File(["contenido csv"], "ser-laboral.csv", { type: "text/csv" });
 const serReport = (): SerLaboralReport => ({
   ser_laboral_id: "opaque-test-token",
-  filas: [{ sede: "Sede importada" } as SerLaboralReport["filas"][number]],
+  filas: [{ sede: "Sede importada", cnsctvo_dcto: "SL-01" } as SerLaboralReport["filas"][number]],
   total: 1,
   omitidas: 0,
   advertencias: [],
@@ -76,10 +80,100 @@ it("shows only the Ser Laboral tab after an upload made before any consultation"
 
   fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
 
-  expect(await screen.findByRole("tab", { name: "Ser Laboral" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(await screen.findByRole("tab", { name: /^Ser Laboral/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ser Laboral1"]);
   expect(await screen.findByText("Sede importada")).toBeVisible();
+  expect(screen.getByText("SL-01")).toBeVisible();
+  expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.trim())).toEqual(
+    managementSecretariatColumns.map(({ label }) => label),
+  );
+  expect(uploadSerLaboral).toHaveBeenCalledWith(
+    expect.any(File),
+    expect.any(AbortSignal),
+    managementSecretariatApi.serLaboralUploadPath,
+  );
   expect(httpClient.getWithMeta).not.toHaveBeenCalled();
+});
+
+it("clears a processed Ser Laboral report without a consultation and accepts the same CSV again", async () => {
+  const user = userEvent.setup();
+  const file = csv();
+  vi.mocked(uploadSerLaboral).mockResolvedValue(serReport());
+  render(<ManagementSecretariatPage />);
+  const input = screen.getByLabelText<HTMLInputElement>("Archivo CSV Ser Laboral");
+  const clear = screen.getByRole("button", { name: "Limpiar" });
+  expect(clear).toBeDisabled();
+
+  await user.upload(input, file);
+  expect(await screen.findByRole("tab", { name: /^Ser Laboral/ })).toBeVisible();
+  expect(screen.getByText("Sede importada")).toBeVisible();
+  expect(clear).toBeEnabled();
+  await user.click(clear);
+
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sede importada")).not.toBeInTheDocument();
+  expect(screen.queryByText("Total: 1 · Omitidas: 0")).not.toBeInTheDocument();
+  expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
+  expect(input).toHaveValue("");
+  expect(clear).toBeDisabled();
+  expect(httpClient.getWithMeta).not.toHaveBeenCalled();
+
+  await user.upload(input, file);
+  expect(await screen.findByText("Sede importada")).toBeVisible();
+  expect(uploadSerLaboral).toHaveBeenCalledTimes(2);
+});
+
+it("clears both reports and the error from a rejected replacement CSV", async () => {
+  const user = userEvent.setup();
+  vi.mocked(uploadSerLaboral)
+    .mockResolvedValueOnce(serReport())
+    .mockRejectedValueOnce(new ApiError(422, "El CSV no contiene las columnas requeridas.", null));
+  render(<ManagementSecretariatPage />);
+  const input = screen.getByLabelText("Archivo CSV Ser Laboral");
+  await consultFacturas(user);
+  expect(await screen.findByText("Sede consultada")).toBeVisible();
+  await user.upload(input, csv());
+  expect(await screen.findByText("Sede importada")).toBeVisible();
+  await user.upload(input, csv());
+  expect(await screen.findByRole("alert")).toHaveTextContent("El CSV no contiene las columnas requeridas.");
+
+  const clear = screen.getByRole("button", { name: "Limpiar" });
+  await user.click(clear);
+
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sede consultada")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sede importada")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/Fecha inicial/)).toHaveValue("");
+  expect(screen.getByLabelText(/Fecha final/)).toHaveValue("");
+  expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
+  expect(clear).toBeDisabled();
+});
+
+it("aborts an upload on clear and ignores a late response", async () => {
+  const user = userEvent.setup();
+  let finishUpload!: (report: SerLaboralReport) => void;
+  vi.mocked(uploadSerLaboral).mockReturnValue(new Promise((resolve) => { finishUpload = resolve; }));
+  render(<ManagementSecretariatPage />);
+  const input = screen.getByLabelText("Archivo CSV Ser Laboral");
+  await user.upload(input, csv());
+  expect(screen.getByRole("button", { name: "Cargando CSV…" })).toBeDisabled();
+  const [, signal] = vi.mocked(uploadSerLaboral).mock.calls[0];
+
+  const clear = screen.getByRole("button", { name: "Limpiar" });
+  expect(clear).toBeEnabled();
+  await user.click(clear);
+  expect(signal?.aborted).toBe(true);
+  expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeEnabled();
+  expect(input).toBeEnabled();
+  expect(input).toHaveValue("");
+  expect(clear).toBeDisabled();
+
+  await act(async () => finishUpload(serReport()));
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sede importada")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
 });
 
 it("shows only the Facturas Detalladas tab after a successful consultation without an upload", async () => {
@@ -89,9 +183,35 @@ it("shows only the Facturas Detalladas tab after a successful consultation witho
   await consultFacturas(user);
 
   expect(await screen.findByText("Sede consultada")).toBeVisible();
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Facturas Detalladas"]);
-  expect(screen.getByRole("tab", { name: "Facturas Detalladas" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Facturas Detalladas1"]);
+  expect(screen.getByRole("tab", { name: /^Facturas Detalladas/ })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("heading", { level: 2, name: "Resultados" })).toBeVisible();
+});
+
+it.each([
+  { scope: /Columnas visibles/, format: "csv", label: "CSV", columnIds: managementSecretariatVisibleColumns },
+  { scope: /Todas las columnas/, format: "xlsx", label: "Excel (.xlsx)", columnIds: managementSecretariatExportColumns.map(({ id }) => id) },
+])("exports Facturas Detalladas as $format with bare column IDs", async ({ scope, format, label, columnIds }) => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const file = new Blob(["synthetic"]);
+  vi.mocked(httpClient.getBlob).mockResolvedValue(file);
+  render(<ManagementSecretariatPage />);
+  await consultFacturas(user);
+  const exportButton = await screen.findByRole("button", { name: "Exportar" });
+  await waitFor(() => expect(exportButton).toBeEnabled());
+
+  await user.click(exportButton);
+  fireEvent.click(await screen.findByRole("menuitem", { name: scope }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+
+  await waitFor(() => expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(file, `secretaria-gerencia-facturas-detalladas_2026-01-01_2026-01-31.${format}`));
+  expect(httpClient.getBlob).toHaveBeenCalledTimes(1);
+  const [url] = vi.mocked(httpClient.getBlob).mock.calls[0];
+  const [path, query] = url.split("?");
+  expect(path).toBe("/statistics/administrative/management-secretariat/detailed-invoices/export");
+  const params = new URLSearchParams(query);
+  expect(params.getAll("formato")).toEqual([format]);
+  expect(params.getAll("columnas")).toEqual(columnIds);
 });
 
 it("keeps the Ser Laboral tab and its rows when the consultation fails, and hides the Facturas tab", async () => {
@@ -105,8 +225,8 @@ it("keeps the Ser Laboral tab and its rows when the consultation fails, and hide
   await consultFacturas(user);
 
   expect(await screen.findByText("No se pudo consultar Facturas Detalladas. Intenta de nuevo.")).toBeVisible();
-  expect(screen.queryByRole("tab", { name: "Facturas Detalladas" })).not.toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Ser Laboral" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("tab", { name: /^Facturas Detalladas/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: /^Ser Laboral/ })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByText("Sede importada")).toBeVisible();
 });
 
@@ -130,9 +250,112 @@ it("keeps both results when switching tabs without querying again", async () => 
   expect(await screen.findByText("Sede importada")).toBeVisible();
   const calls = vi.mocked(httpClient.getWithMeta).mock.calls.length;
 
-  await user.click(screen.getByRole("tab", { name: "Facturas Detalladas" }));
+  await user.click(screen.getByRole("tab", { name: /^Facturas Detalladas/ }));
   expect(screen.getByText("Sede consultada")).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Ser Laboral" }));
+  await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
   expect(screen.getByText("Sede importada")).toBeVisible();
   expect(vi.mocked(httpClient.getWithMeta).mock.calls.length).toBe(calls);
+});
+
+it("shows dynamic source counts and exports only Facturas plus Ser Laboral together", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  vi.mocked(httpClient.getWithMeta).mockResolvedValue({
+    data: [{ sede: "Sede consultada" }],
+    headers: new Headers({ "X-Total-Count": "3" }),
+  });
+  vi.mocked(uploadSerLaboral).mockResolvedValue({ ...serReport(), total: 2 });
+  const file = new Blob(["unified"]);
+  vi.mocked(httpClient.getBlob).mockResolvedValue(file);
+  render(<ManagementSecretariatPage />);
+
+  await consultFacturas(user);
+  const unifiedButton = await screen.findByRole("button", { name: "Exportar datos unidos" });
+  expect(unifiedButton).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
+
+  await screen.findByRole("tab", { name: /Ser Laboral2/ });
+  const readyUnifiedButton = screen.getByRole("button", { name: "Exportar datos unidos" });
+  await waitFor(() => expect(readyUnifiedButton).toBeEnabled());
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Facturas Detalladas3",
+    "Ser Laboral2",
+  ]);
+  expect(screen.queryByRole("tab", { name: "Análisis" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Admisiones" })).not.toBeInTheDocument();
+  expect(screen.getByText("Incluye Facturas Detalladas + Ser Laboral en un solo archivo.")).toBeVisible();
+
+  await user.click(readyUnifiedButton);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Todas las columnas/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
+  await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(
+    file,
+    "secretaria-gerencia-unificado_2026-01-01_2026-01-31.csv",
+  ));
+
+  const [url] = vi.mocked(httpClient.getBlob).mock.calls[0];
+  const [path, query] = url.split("?");
+  const params = new URLSearchParams(query);
+  expect(path).toBe("/statistics/administrative/management-secretariat/detailed-invoices/export/unified");
+  expect(params.get("ser_laboral_id")).toBe("opaque-test-token");
+  expect(params.get("formato")).toBe("csv");
+  expect(params.has("tablas")).toBe(false);
+  expect(params.getAll("columnas")).toHaveLength(30);
+  expect(params.getAll("columnas")).not.toContain("rslcn");
+  expect(params.getAll("columnas")).toContain("nmro_dcto");
+});
+
+it("clears the expired-export alert when a replacement CSV succeeds", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const expired = "El archivo de Ser Laboral expiró; cárgalo de nuevo.";
+  vi.mocked(uploadSerLaboral)
+    .mockResolvedValueOnce(serReport())
+    .mockResolvedValueOnce({ ...serReport(), ser_laboral_id: "replacement-token", total: 2 });
+  vi.mocked(httpClient.getBlob).mockRejectedValueOnce(new ApiError(410, expired, null));
+  render(<ManagementSecretariatPage />);
+  await consultFacturas(user);
+  const input = screen.getByLabelText("Archivo CSV Ser Laboral");
+  fireEvent.change(input, { target: { files: [csv()] } });
+  await screen.findByRole("tab", { name: /Ser Laboral.*1/ });
+  const button = screen.getByRole("button", { name: "Exportar datos unidos" });
+  await waitFor(() => expect(button).toBeEnabled());
+
+  await user.click(button);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Todas las columnas/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
+  await waitFor(() => expect(screen.getAllByText(expired).length).toBeGreaterThan(0));
+
+  fireEvent.change(input, { target: { files: [csv()] } });
+  expect(await screen.findByRole("tab", { name: /Ser Laboral.*2/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Exportar datos unidos" })).toBeEnabled();
+  expect(screen.queryAllByText(expired)).toHaveLength(0);
+});
+
+it("keeps a replacement Ser Laboral upload when an earlier export expires", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  vi.mocked(uploadSerLaboral)
+    .mockResolvedValueOnce(serReport())
+    .mockResolvedValueOnce({ ...serReport(), ser_laboral_id: "replacement-token", total: 2 });
+  let expireExport!: () => void;
+  vi.mocked(httpClient.getBlob).mockReturnValueOnce(new Promise<Blob>((_, reject) => {
+    expireExport = () => reject(new ApiError(410, "El archivo de Ser Laboral expiró; cárgalo de nuevo.", null));
+  }));
+  render(<ManagementSecretariatPage />);
+  await consultFacturas(user);
+  const input = screen.getByLabelText("Archivo CSV Ser Laboral");
+  fireEvent.change(input, { target: { files: [csv()] } });
+  await screen.findByRole("tab", { name: /Ser Laboral.*1/ });
+  const exportButton = screen.getByRole("button", { name: "Exportar datos unidos" });
+  await waitFor(() => expect(exportButton).toBeEnabled());
+
+  await user.click(exportButton);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Todas las columnas/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
+  await waitFor(() => expect(httpClient.getBlob).toHaveBeenCalledTimes(1));
+  fireEvent.change(input, { target: { files: [csv()] } });
+  await screen.findByRole("tab", { name: /Ser Laboral.*2/ });
+
+  await act(async () => expireExport());
+
+  expect(screen.getByRole("tab", { name: /Ser Laboral.*2/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Exportar datos unidos" })).toBeEnabled();
 });
