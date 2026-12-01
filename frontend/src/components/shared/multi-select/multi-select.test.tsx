@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { useState } from "react";
-import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { ToastProvider } from "../toast/toast-provider";
 import { MultiSelect } from "./index";
 
 afterEach(cleanup);
@@ -118,24 +119,23 @@ it("exposes disabled, loading, error and retry states", () => {
   rerender(<MultiSelect {...props} loading />);
   expect(screen.getByText("Cargando opciones…")).toBeVisible();
   rerender(
-    <MultiSelect
+    <ToastProvider><MultiSelect
       {...props}
       error="No se pudieron cargar las sedes."
       onRetry={retry}
-    />,
+    /></ToastProvider>,
   );
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "No se pudieron cargar las sedes.",
-  );
+  expect(
+    within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert"),
+  ).toHaveTextContent("No se pudieron cargar las sedes.");
   const retryButton = screen.getByRole("button", { name: "Reintentar Sede" });
   expect(retryButton).toHaveAttribute("title", "Reintentar Sede");
   expect(retryButton.textContent).toBe("");
   expect(screen.queryByText("Reintentar")).not.toBeInTheDocument();
   expect(retryButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  expect(screen.getByRole("alert")).toHaveClass("flex", "justify-between", "items-center");
   fireEvent.click(retryButton);
   expect(retry).toHaveBeenCalledOnce();
-  rerender(<MultiSelect {...props} error="Error" onRetry={retry} loading />);
+  rerender(<ToastProvider><MultiSelect {...props} error="Error" onRetry={retry} loading /></ToastProvider>);
   expect(screen.getByRole("button", { name: "Reintentar Sede" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar Sede" }));
   expect(retry).toHaveBeenCalledOnce();

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { UserRoleChecklist } from "./user-role-checklist";
 
 afterEach(cleanup);
@@ -22,14 +23,15 @@ it("retains code selection, checkbox keyboard semantics and the outside-catalog 
 });
 it("preserves loading, safe error/retry and empty states", async () => {
   const onRetry = vi.fn();
-  const { rerender } = render(<UserRoleChecklist {...props} loading />);
+  const { rerender } = render(<ToastProvider><UserRoleChecklist {...props} loading /></ToastProvider>);
   expect(screen.getByRole("status")).toHaveTextContent("Cargando roles…");
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  rerender(<UserRoleChecklist {...props} error="No tienes permisos para consultar roles." onRetry={onRetry} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("No tienes permisos para consultar roles.");
+  rerender(<ToastProvider><UserRoleChecklist {...props} error="No tienes permisos para consultar roles." onRetry={onRetry} /></ToastProvider>);
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent("No tienes permisos para consultar roles.");
+  expect(screen.getByRole("group", { name: "Roles" })).not.toHaveTextContent("No tienes permisos para consultar roles.");
   await userEvent.click(screen.getByRole("button", { name: "Reintentar roles" }));
   expect(onRetry).toHaveBeenCalledTimes(1);
-  rerender(<UserRoleChecklist {...props} catalog={[]} selected={[]} />);
+  rerender(<ToastProvider><UserRoleChecklist {...props} catalog={[]} selected={[]} /></ToastProvider>);
   expect(screen.getByText("No hay roles disponibles.")).toBeVisible();
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });

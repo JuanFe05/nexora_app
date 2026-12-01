@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FormDialog } from "@/components/shared/form-dialog";
 import { InlineAlert } from "@/components/shared/inline-alert";
-import { useToast } from "@/components/shared/toast/use-toast";
+import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -32,8 +32,8 @@ export function RoleDrawer({ role, onClose, onReload, onSuccess }: Props) {
   const [revision, setRevision] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const mutation = useRoleSave(role, { create: canCreate, update: canUpdate, assignPermissions: canAssign && canViewCatalog }, onReload, onSuccess);
-  const toast = useToast();
-  useEffect(() => { if (mutation.error) toast.error(mutation.error); }, [mutation.error, toast]);
+  useErrorToast(mutation.error);
+  useErrorToast(needsCatalog ? catalog.error : null);
   const administrator = mutation.savedRole?.codigo === ADMINISTRATOR_CODE;
   const canEditFields = mutation.savedRole ? canUpdate : canCreate;
   const canEditPermissions = canAssign && canViewCatalog && !administrator;
@@ -103,7 +103,7 @@ export function RoleDrawer({ role, onClose, onReload, onSuccess }: Props) {
           <h3 className="font-medium text-gray-800 dark:text-white/90">Permisos</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400">Se requiere identity.permissions.view para consultar el catálogo y seleccionar permisos.</p>
         </section>}
-        {needsCatalog && (catalog.loading ? <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Cargando permisos…</p> : catalog.error ? <div className="space-y-3"><InlineAlert variant="error">{catalog.error}</InlineAlert><Button type="button" variant="outline" onClick={() => { setCatalog({ items: [], loading: true, error: null }); setRevision(value => value + 1); }}>Reintentar catálogo</Button></div> : <PermissionChecklist options={catalog.items} selected={selected} onChange={next => { if (canEditPermissions && !mutation.pending) setSelected(next); }} disabled={!canEditPermissions || mutation.pending} />)}
+        {needsCatalog && (catalog.loading ? <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Cargando permisos…</p> : catalog.error ? <Button type="button" variant="outline" onClick={() => { setCatalog({ items: [], loading: true, error: null }); setRevision(value => value + 1); }}>Reintentar catálogo</Button> : <PermissionChecklist options={catalog.items} selected={selected} onChange={next => { if (canEditPermissions && !mutation.pending) setSelected(next); }} disabled={!canEditPermissions || mutation.pending} />)}
         {!needsCatalog && !canAssign && <h3 className="font-semibold text-gray-800 dark:text-white/90">Permisos</h3>}
         </div>
       </fieldset>

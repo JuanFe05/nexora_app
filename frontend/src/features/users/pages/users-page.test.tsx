@@ -355,7 +355,8 @@ describe("Usuarios", () => {
     vi.mocked(loadRoleOptions).mockRejectedValueOnce(new ApiError(403, "No tienes permisos para consultar roles.", null));
     render(<ToastProvider><UsersPage /></ToastProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permisos");
+    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No tienes permisos");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("No tienes permisos");
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(api.updateUser).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar roles" }));

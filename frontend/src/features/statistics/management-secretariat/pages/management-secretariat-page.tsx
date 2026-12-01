@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { ColumnVisibilityMenu, DataTable, ExportMenu, type DataTableColumn } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -6,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "@/lib/http/api-error";
-import { downloadBlob, ExportError, type ExportColumn, type ExportFormat } from "@/lib/table-export";
+import { downloadBlob, type ExportColumn, type ExportFormat } from "@/lib/table-export";
 import { BriefcaseIcon } from "@/icons";
 
 import { uploadSerLaboral } from "@/features/statistics/general-consumption/api/ser-laboral-upload";
@@ -85,7 +86,8 @@ export default function ManagementSecretariatPage() {
   const serLaboralGeneration = useRef(0);
   const [visibleSerLaboral, setVisibleSerLaboral] = useState<string[]>(managementSecretariatVisibleColumns);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
+  const notifyError = useNotifyError();
+  const [uploadFailed, setUploadFailed] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadController = useRef<AbortController | null>(null);
 
@@ -123,7 +125,7 @@ export default function ManagementSecretariatPage() {
     uploadController.current?.abort();
     uploadController.current = null;
     setUploading(false);
-    setUploadError("");
+    setUploadFailed(false);
     updateSerLaboral(null);
     if (fileInput.current) fileInput.current.value = "";
     setApplied(null);
@@ -154,8 +156,9 @@ export default function ManagementSecretariatPage() {
       if (!signal.aborted && error instanceof ApiError && error.status === 410) {
         if (generation !== serLaboralGeneration.current || serLaboralRef.current?.ser_laboral_id !== token) return;
         updateSerLaboral(null);
-        setUploadError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
-        throw new ExportError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+        setUploadFailed(true);
+        notifyError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+        return;
       }
       throw error;
     }
@@ -173,7 +176,7 @@ export default function ManagementSecretariatPage() {
     uploadController.current?.abort();
     uploadController.current = controller;
     setUploading(true);
-    setUploadError("");
+    setUploadFailed(false);
     try {
       const result = await uploadSerLaboral(file, controller.signal, managementSecretariatApi.serLaboralUploadPath);
       if (!controller.signal.aborted && generation === serLaboralGeneration.current) {
@@ -182,7 +185,8 @@ export default function ManagementSecretariatPage() {
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setUploadError(error instanceof ApiError && (error.status === 422 || error.status === 413)
+        setUploadFailed(true);
+        notifyError(error instanceof ApiError && (error.status === 422 || error.status === 413)
           ? error.message
           : "No se pudo cargar el CSV Ser Laboral. Intenta de nuevo.");
       }
@@ -202,7 +206,7 @@ export default function ManagementSecretariatPage() {
         api={report.api}
         productLineFilter={false}
         consulting={facturasStatus === "loading"}
-        hasResults={hasResults || uploading || Boolean(uploadError)}
+        hasResults={hasResults || uploading || uploadFailed}
         onConsult={consult}
         onClear={clearResults}
         beforeConsult={
@@ -219,7 +223,6 @@ export default function ManagementSecretariatPage() {
           </>
         }
       />
-      {uploadError && <p role="alert" className="text-sm text-error-600 dark:text-error-400">{uploadError}</p>}
       {(facturasReady || serReady) && (
         <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
           <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Ser Laboral en un solo archivo.</p>
@@ -233,7 +236,6 @@ export default function ManagementSecretariatPage() {
           />
         </section>
       )}
-      {facturasStatus === "error" && activeTab !== "facturas" && <p role="alert" className="text-sm text-error-600 dark:text-error-400">No se pudo consultar Facturas Detalladas. Intenta de nuevo.</p>}
       <Card>
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
         {!hasResults ? <p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p> : (

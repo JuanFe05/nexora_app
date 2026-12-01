@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,7 +22,7 @@ function AnalysisTable({ title, codeLabel, rows, empty }: { title: string; codeL
 }
 export function AnalysisTab({ facturas, admisiones, serLaboral, annar }: { facturas: LabConsumptionRow[]; admisiones: LabConsumptionRow[]; serLaboral: LabConsumptionRow[]; annar: AnnarAnalysis[] }) {
   const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const aplicativo = useMemo(() => {
@@ -38,7 +39,7 @@ export function AnalysisTab({ facturas, admisiones, serLaboral, annar }: { factu
     if (controller.current || (!aplicativo.length && !annar.length)) return;
     const abort = new AbortController();
     controller.current = abort;
-    setExporting(true); setError(null);
+    setExporting(true);
     try {
       const body = {
         aplicativo: aplicativo.map(({ codigo, descripcion, cantidad }) => ({ cups: codigo, descripcion, cantidad })),
@@ -47,7 +48,7 @@ export function AnalysisTab({ facturas, admisiones, serLaboral, annar }: { factu
       const file = await labConsumptionApi.downloadAnalysis(body, abort.signal);
       if (!abort.signal.aborted) downloadBlob(file, "analisis-consumo-laboratorio.xlsx");
     } catch {
-      if (!abort.signal.aborted) setError("No se pudo exportar el análisis. Intenta de nuevo.");
+      if (!abort.signal.aborted) notifyError("No se pudo exportar el análisis. Intenta de nuevo.");
     } finally {
       if (controller.current === abort) {
         controller.current = null;
@@ -60,7 +61,6 @@ export function AnalysisTab({ facturas, admisiones, serLaboral, annar }: { factu
       <Button type="button" variant="outline" disabled={exporting || (!aplicativo.length && !annar.length)} aria-busy={exporting} onClick={() => void exportAnalysis()}>
         {exporting && <Spinner aria-hidden="true" role="presentation" />}Exportar a Excel
       </Button>
-      {error && <p role="alert" className="w-full text-sm text-error-600 dark:text-error-400">{error}</p>}
     </div>
     <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2">
       <AnalysisTable title="Datos Aplicativo" codeLabel="CUPS" rows={aplicativo} empty="No hay datos del aplicativo para analizar." />

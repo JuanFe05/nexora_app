@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,20 +12,19 @@ type AnalysisFormat = "pdf" | "xlsx";
 
 export function AnalysisTab({ indicators }: { indicators: ConsumptionIndicator[] }) {
   const [exporting, setExporting] = useState<AnalysisFormat | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function run(format: AnalysisFormat) {
     if (controller.current) return;
     const abort = new AbortController();
     controller.current = abort;
-    setError(null);
     setExporting(format);
     try {
       const file = await generalConsumptionApi.exportAnalysis(indicators, format, abort.signal);
       if (!abort.signal.aborted) downloadBlob(file, `consumo-general-analisis.${format}`);
     } catch {
-      if (!abort.signal.aborted) setError("No se pudo exportar la información. Intenta de nuevo.");
+      if (!abort.signal.aborted) notifyError("No se pudo exportar la información. Intenta de nuevo.");
     } finally {
       if (controller.current === abort && !abort.signal.aborted) {
         controller.current = null;
@@ -45,7 +45,6 @@ export function AnalysisTab({ indicators }: { indicators: ConsumptionIndicator[]
           ))}
         </div>
       </div>
-      {error && <p role="alert" className="text-sm text-error-600 dark:text-error-400">{error}</p>}
       <Card className="min-w-0">
         <p className="text-sm text-gray-500 dark:text-gray-400">Valores en pesos colombianos (COP), calculados solo con Facturas Detalladas válidas.</p>
         <div className="custom-scrollbar max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">

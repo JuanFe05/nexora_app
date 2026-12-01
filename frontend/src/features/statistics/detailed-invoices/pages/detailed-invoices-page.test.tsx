@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import {
   act,
   cleanup,
@@ -7,12 +8,14 @@ import {
   screen,
   fireEvent,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http/api-error";
 import { httpClient } from "@/lib/http/http-client";
 import DetailedInvoicesPage from "./detailed-invoices-page";
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({
   httpClient: { get: vi.fn(), getWithMeta: vi.fn() },
 }));
@@ -37,7 +40,7 @@ beforeEach(() => {
   });
 });
 function mount() {
-  render(<DetailedInvoicesPage />);
+  render(<DetailedInvoicesPage />, { wrapper: ToastProvider });
 }
 it("orders filters and uses a responsive five-filter grid", async () => {
   mount();
@@ -53,7 +56,7 @@ it("retries product-line catalog failures with an accessible icon button", async
     return [{ id: 11, nombre: "Norte" }];
   });
   mount();
-  expect(await screen.findByRole("alert")).toHaveTextContent("Error al cargar opciones");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("Error al cargar opciones");
   expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled();
   const retry = screen.getByRole("button", { name: "Reintentar Línea de Producto" });
   expect(retry.querySelector("svg")).not.toBeNull();
@@ -61,7 +64,7 @@ it("retries product-line catalog failures with an accessible icon button", async
   vi.mocked(httpClient.get).mockResolvedValue([{ id: 11, nombre: "Norte" }]);
   fireEvent.click(retry);
   await filterReady(/Línea de Producto/);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reintentar Línea de Producto" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled();
 });
 function pickDate(label: RegExp, iso: string) {
@@ -211,7 +214,7 @@ it.each([502, 503])(
       expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(
       "No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.",
     );
     expect(
@@ -251,14 +254,14 @@ it("enables Limpiar only when there is something to clear and shows a spinner wh
   fireEvent.click(clear);
   expect(clear).toBeDisabled();
 });
-it("retries catalog failures inline and shows an empty successful result", async () => {
+it("retries a catalog failure reported as a toast and shows an empty successful result", async () => {
   vi.mocked(httpClient.get).mockRejectedValueOnce(new Error("internal"));
   vi.mocked(httpClient.getWithMeta).mockResolvedValue({
     data: [],
     headers: new Headers({ "X-Total-Count": "0" }),
   });
   mount();
-  expect(await screen.findByRole("alert")).toHaveTextContent(
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(
     "Error al cargar opciones",
   );
   fireEvent.click(screen.getByRole("button", { name: "Reintentar Sede" }));
@@ -269,4 +272,15 @@ it("retries catalog failures inline and shows an empty successful result", async
   expect(screen.queryByText(/registros encontrados/)).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("Mostrando 0 a 0 de 0 registros");
   expect(screen.getByText("No hay facturas para este período.")).toBeVisible();
+});
+
+it("deduplicates identical catalog alerts and keeps each retry control", async () => {
+  vi.mocked(httpClient.get).mockRejectedValue(new Error("private detail"));
+  mount();
+  for (const name of ["Sede", "Empresa", "Línea de Producto"]) {
+    expect(await screen.findByRole("button", { name: `Reintentar ${name}` })).toBeVisible();
+  }
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent("Error al cargar opciones");
+  expect(screen.getAllByText("Error al cargar opciones")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled();
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { ExportMenu } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { CartIcon } from "@/icons";
 import { ApiError } from "@/lib/http/api-error";
-import { downloadBlob, ExportError, type ExportColumn, type ExportFormat } from "@/lib/table-export";
+import { downloadBlob, type ExportColumn, type ExportFormat } from "@/lib/table-export";
 import { reportError } from "../../shared/report-utils";
 import type { ReportFilters as Filters } from "../../shared/types";
 import { generalConsumptionApi } from "../api/general-consumption-api";
@@ -23,9 +24,10 @@ type State = { status: "idle" | "loading" } | { status: "error"; message: string
 export default function GeneralConsumptionPage() {
   const [applied, setApplied] = useState<{ filters: Filters; revision: number } | null>(null);
   const [state, setState] = useState<State>({ status: "idle" });
+  useErrorToast(state.status === "error" ? state.message : undefined);
   const [serLaboral, setSerLaboral] = useState<SerLaboralReport | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const [tab, setTab] = useState<string>("analisis");
   const [visible, setVisible] = useState<string[]>(defaultConsumptionColumns);
   const input = useRef<HTMLInputElement>(null);
@@ -47,7 +49,7 @@ export default function GeneralConsumptionPage() {
   function discardUpload() {
     uploadController.current?.abort();
     uploadController.current = null;
-    setUploading(false); setUploadError(null); setSerLaboral(null);
+    setUploading(false); setSerLaboral(null);
     if (input.current) input.current.value = "";
   }
   function consult(filters: Filters) {
@@ -59,12 +61,12 @@ export default function GeneralConsumptionPage() {
     if (uploading) return;
     const controller = new AbortController();
     uploadController.current = controller;
-    setUploading(true); setUploadError(null);
+    setUploading(true);
     try {
       const result = await generalConsumptionApi.uploadSerLaboral(file, controller.signal);
       if (!controller.signal.aborted) { setSerLaboral(result); setTab("ser-laboral"); }
     } catch (error) {
-      if (!controller.signal.aborted) setUploadError(error instanceof ApiError && (error.status === 422 || error.status === 413) ? error.message : "No se pudo cargar el CSV Ser Laboral. Intenta de nuevo.");
+      if (!controller.signal.aborted) notifyError(error instanceof ApiError && (error.status === 422 || error.status === 413) ? error.message : "No se pudo cargar el CSV Ser Laboral. Intenta de nuevo.");
     } finally {
       if (uploadController.current === controller) { uploadController.current = null; setUploading(false); }
     }
@@ -78,8 +80,8 @@ export default function GeneralConsumptionPage() {
     } catch (error) {
       if (!signal.aborted && error instanceof ApiError && error.status === 410) {
         setSerLaboral(null);
-        if (table === "ser_laboral") setUploadError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
-        throw new ExportError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+        notifyError("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+        return;
       }
       throw error;
     }
@@ -105,13 +107,12 @@ export default function GeneralConsumptionPage() {
           {uploading ? "Cargando CSV…" : "Cargar CSV Ser Laboral"}
         </Button>
       } onConsult={consult} onClear={() => { discardUpload(); setApplied(null); setState({ status: "idle" }); setTab("analisis"); }} />
-      {uploadError && <p role="alert" className="text-sm text-error-600 dark:text-error-400">{uploadError}</p>}
       {ready && <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
         <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Admisiones{serLaboral ? " + Ser Laboral" : ""} en un solo archivo.</p>
         <ExportMenu key={applied?.revision ?? "idle"} label="Exportar datos unidos" columns={generalConsumptionExportColumns} visibleIds={visible} disabled={!ready || uploading} exportFile={exportData} />
       </section>}
       {consulting && <Card role="status" aria-live="polite" className="flex items-center gap-3"><Spinner aria-hidden="true" role="presentation" /><span className="text-sm text-gray-500 dark:text-gray-400">Consultando y procesando registros…</span></Card>}
-      {state.status === "error" && <Card role="alert" className="space-y-3"><p className="text-sm text-error-600 dark:text-error-400">{state.message}</p><button type="button" onClick={() => { if (applied) consult(applied.filters); }} className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Reintentar</button></Card>}
+      {state.status === "error" && <Card className="space-y-3"><button type="button" onClick={() => { if (applied) consult(applied.filters); }} className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Reintentar</button></Card>}
       {(report || serLaboral) && <div className="min-w-0 space-y-4">
         {report && report.advertencias.length > 0 && <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400"><p className="font-medium">Validaciones del procesamiento</p><ul className="mt-1 list-disc pl-5">{report.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul></div>}
         <Tabs value={currentTab} onValueChange={(value) => setTab(String(value))} className="min-w-0">

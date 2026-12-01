@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { httpClient } from "@/lib/http/http-client";
@@ -8,6 +9,7 @@ import { ApiError } from "@/lib/http/api-error";
 import { downloadBlob } from "@/lib/table-export";
 import { defaultVisibleColumns, generalBillingColumns, generalBillingExportColumns } from "../columns";
 import GeneralBillingPage from "./general-billing-page";
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 afterEach(cleanup);
@@ -26,7 +28,7 @@ function dates(start = "2026-01-01", end = "2026-01-31") {
 const consult = () => screen.getByRole("button", { name: "Consultar" });
 const ready = () => waitFor(() => expect(consult()).toBeEnabled());
 it("waits for Consultar, validates required dates and preserves filter order", async () => {
-  render(<GeneralBillingPage />);
+  render(<GeneralBillingPage />, { wrapper: ToastProvider });
   await ready();
   expect(screen.getByRole("heading", { name: "Facturación General" })).toBeVisible();
   expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
@@ -44,7 +46,7 @@ it("waits for Consultar, validates required dates and preserves filter order", a
 });
 it("shows compact headers, makes all 44 columns selectable and paginates only applied dates", async () => {
   const user = userEvent.setup();
-  render(<GeneralBillingPage />);
+  render(<GeneralBillingPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   expect(httpClient.getWithMeta).not.toHaveBeenCalled();
@@ -70,7 +72,7 @@ it("shows compact headers, makes all 44 columns selectable and paginates only ap
 });
 it.each(["csv", "xlsx"] as const)("exports %s with applied filters and chosen visible or all columns", async (format) => {
   const user = userEvent.setup();
-  render(<GeneralBillingPage />);
+  render(<GeneralBillingPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   for (const label of ["Sede", "Empresa", "Línea de Producto"]) {
@@ -106,11 +108,11 @@ it.each(["csv", "xlsx"] as const)("exports %s with applied filters and chosen vi
 }, 15000);
 it("shows safe 502 errors, retries and displays the Spanish empty state", async () => {
   vi.mocked(httpClient.getWithMeta).mockRejectedValueOnce(new ApiError(502, "private detail", null)).mockResolvedValue({ data: [], headers: new Headers({ "X-Total-Count": "0" }) });
-  render(<GeneralBillingPage />);
+  render(<GeneralBillingPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   fireEvent.click(consult());
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ExportError, type ExportColumn } from "@/lib/table-export";
+import { ToastProvider } from "../toast/toast-provider";
 import { ExportMenu } from "./export-menu";
 
 afterEach(() => {
@@ -63,19 +64,16 @@ it("shows safe errors, keeps the button usable and supports being disabled", asy
     .mockRejectedValueOnce(new ExportError("Demasiados registros."))
     .mockRejectedValueOnce(new Error("internal detail"));
   const { rerender } = render(
-    <ExportMenu columns={columns} visibleIds={["a"]} exportFile={exportFile} />,
+    <ToastProvider><ExportMenu columns={columns} visibleIds={["a"]} exportFile={exportFile} /></ToastProvider>,
   );
+  const alerts = () => within(screen.getByRole("region", { name: "Notificaciones" }));
   await choose(/Todas las columnas/, "CSV");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados registros.");
+  expect(await alerts().findByText("Demasiados registros.")).toBeInTheDocument();
   await choose(/Todas las columnas/, "CSV");
-  await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "No se pudo exportar la información. Intenta de nuevo.",
-    ),
-  );
+  expect(await alerts().findByText("No se pudo exportar la información. Intenta de nuevo.")).toBeInTheDocument();
   expect(screen.queryByText(/internal detail/)).not.toBeInTheDocument();
   rerender(
-    <ExportMenu columns={columns} visibleIds={["a"]} exportFile={exportFile} disabled />,
+    <ToastProvider><ExportMenu columns={columns} visibleIds={["a"]} exportFile={exportFile} disabled /></ToastProvider>,
   );
   expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
 });

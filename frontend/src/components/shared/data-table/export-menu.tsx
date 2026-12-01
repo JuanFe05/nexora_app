@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown";
 import { Spinner } from "@/components/ui/spinner";
 import { ChevronDownIcon } from "@/icons";
+import { useNotifyError } from "../toast/use-error-toast";
 import { ExportError, type ExportColumn, type ExportFormat } from "@/lib/table-export";
 
 const defaultFormats: { format: ExportFormat; label: string }[] = [
@@ -41,7 +42,7 @@ export function ExportMenu({
   disabled?: boolean;
 }) {
   const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const controller = useRef<AbortController | null>(null);
   const visible = columns.filter((column) => visibleIds.includes(column.id));
 
@@ -50,13 +51,12 @@ export function ExportMenu({
   async function run(scope: readonly ExportColumn[], format: ExportFormat) {
     const abort = new AbortController();
     controller.current = abort;
-    setError(null);
     setExporting(true);
     try {
       await exportFile(scope, format, abort.signal);
     } catch (failure) {
       if (abort.signal.aborted) return;
-      setError(
+      notifyError(
         failure instanceof ExportError
           ? failure.message
           : "No se pudo exportar la información. Intenta de nuevo.",
@@ -116,11 +116,6 @@ export function ExportMenu({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {error && (
-        <p role="alert" className="w-full text-sm text-red-500 dark:text-red-400">
-          {error}
-        </p>
-      )}
     </>
   );
 }

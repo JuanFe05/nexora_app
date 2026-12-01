@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { httpClient } from "@/lib/http/http-client";
 import { downloadBlob } from "@/lib/table-export";
 import QualitySurveysPage from "./quality-surveys-page";
 
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 afterEach(cleanup);
@@ -29,7 +31,7 @@ function dates(start = "2024-01-01", end = "2024-01-31") {
 }
 
 async function openPage() {
-  render(<QualitySurveysPage />);
+  render(<QualitySurveysPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
 }
 
@@ -62,10 +64,13 @@ it("applies site and company values without applying product-line filters", asyn
   vi.mocked(httpClient.get).mockResolvedValue([{ id: 3, nombre: "Norte" }, { id: 4, nombre: "Sur" }, { id: 5, nombre: "Centro" }]);
   await openPage();
   for (const label of ["Sede", "Empresa"]) {
-    await user.click(screen.getByRole("combobox", { name: `${label}: 0 seleccionadas` }));
-    await user.click(screen.getByRole("option", { name: "Norte" }));
+    const trigger = screen.getByRole("combobox", { name: `${label}: 0 seleccionadas` });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("option", { name: "Norte" }));
     await user.click(screen.getByRole("option", { name: "Sur" }));
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
   }
   vi.mocked(httpClient.get).mockResolvedValueOnce({ rows: [], total: 0 });
   dates();
@@ -124,7 +129,7 @@ it("handles a failed query, retries, and clears an empty result", async () => {
   vi.mocked(httpClient.get).mockRejectedValueOnce(new Error("detalle privado"));
   dates();
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. Intenta de nuevo.");
   expect(screen.queryByText("detalle privado")).not.toBeInTheDocument();
   vi.mocked(httpClient.get).mockResolvedValueOnce({ rows: [], total: 0 });
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -134,4 +139,15 @@ it("handles a failed query, retries, and clears an empty result", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   expect(httpClient.getBlob).not.toHaveBeenCalled();
+});
+
+it("toasts a failed export without placing an error in the results", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  vi.mocked(httpClient.getBlob).mockRejectedValueOnce(new Error("detalle privado"));
+  await consult();
+  await user.click(screen.getByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo exportar la información. Intenta de nuevo.");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(downloadBlob).not.toHaveBeenCalled();
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -50,19 +51,18 @@ function fileBase(title: string) {
 /** Ambos botones exportan el mismo resultado procesado que se muestra abajo; el backend no vuelve a consultar SQL Server. */
 function ExportActions({ report }: { report: SivigilaReport }) {
   const [exporting, setExporting] = useState<ExportKind | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function run(kind: ExportKind) {
     const abort = new AbortController();
     controller.current = abort;
-    setError(null);
     setExporting(kind);
     try {
       const file = kind === "pdf" ? await sivigilaApi.exportAnalysisPdf(report, abort.signal) : await sivigilaApi.exportWorkbook(report, abort.signal);
       if (!abort.signal.aborted) downloadBlob(file, `${fileBase(report.titulo)}.${kind}`);
     } catch {
-      if (!abort.signal.aborted) setError("No se pudo exportar la información. Intenta de nuevo.");
+      if (!abort.signal.aborted) notifyError("No se pudo exportar la información. Intenta de nuevo.");
     } finally {
       if (controller.current === abort) {
         controller.current = null;
@@ -80,7 +80,6 @@ function ExportActions({ report }: { report: SivigilaReport }) {
         {exporting === "xlsx" && <Spinner aria-hidden="true" role="presentation" />}
         {exporting === "xlsx" ? "Exportando Excel…" : "Exportar a Excel"}
       </Button>
-      {error && <p role="alert" className="w-full text-right text-sm text-error-600 dark:text-error-400">{error}</p>}
     </div>
   );
 }

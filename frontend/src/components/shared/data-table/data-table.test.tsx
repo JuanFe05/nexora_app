@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "../toast/toast-provider";
 import { DataTable, type DataTableProps } from "./data-table";
 import { RowActionButton } from "./row-action-button";
 
@@ -70,14 +71,15 @@ describe("DataTable", () => {
   });
   it("shows error and invokes retry without empty state", () => {
     const onRetry = vi.fn();
-    render(<DataTable {...props({ rows: [], error: { message: "No se pudo cargar", onRetry } })} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo cargar");
+    render(<ToastProvider><DataTable {...props({ rows: [], error: { message: "No se pudo cargar", onRetry } })} /></ToastProvider>);
+    const region = screen.getByRole("region", { name: "Notificaciones" });
+    expect(within(region).getByRole("alert")).toHaveTextContent("No se pudo cargar");
+    expect(screen.getByRole("table", { name: /.*/ })).not.toHaveTextContent("No se pudo cargar");
     const retry = screen.getByRole("button", { name: "Reintentar" });
     expect(retry).toHaveAttribute("title", "Reintentar");
     expect(retry.textContent).toBe("");
     expect(screen.queryByText("Reintentar")).not.toBeInTheDocument();
     expect(retry.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByRole("alert")).toHaveClass("flex", "justify-between", "items-center");
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledOnce();
     expect(screen.queryByText("No hay registros")).not.toBeInTheDocument();

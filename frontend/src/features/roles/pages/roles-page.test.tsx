@@ -618,7 +618,8 @@ describe("Roles page", () => {
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
     change("Código", "VENTAS"); change("Nombre", "Ventas");
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo cargar el catálogo de permisos. Sesión expirada.");
+    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo cargar el catálogo de permisos. Sesión expirada.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("No se pudo cargar el catálogo de permisos.");
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
     expect(api.createRole).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar catálogo" }));

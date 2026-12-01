@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -27,6 +28,7 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 /** Se monta al consultar: una solicitud alimenta todas las pestañas, así que cambiar de pestaña no vuelve a consultar. */
 function SivigilaResults({ filters, onLoadingChange }: { filters: Filters; onLoadingChange: (loading: boolean) => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  useErrorToast(state.status === "error" ? state.message : undefined);
   const [tab, setTab] = useState<string>("analisis");
   const [revision, setRevision] = useState(0);
   const retry = useCallback(() => { setState({ status: "loading" }); setRevision((value) => value + 1); }, []);
@@ -50,8 +52,8 @@ function SivigilaResults({ filters, onLoadingChange }: { filters: Filters; onLoa
     </Card>
   );
   if (state.status === "error") return (
-    <Card role="alert" className="space-y-3">
-      <p className="text-sm text-error-600 dark:text-error-400">{state.message}</p>
+    <Card className="space-y-3">
+
       <button type="button" onClick={retry} className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Reintentar</button>
     </Card>
   );

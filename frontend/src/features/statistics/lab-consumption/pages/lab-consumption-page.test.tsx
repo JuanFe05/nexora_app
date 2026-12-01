@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { labConsumptionApi } from "../api/lab-consumption-api";
 import type { LabConsumptionReport, LabConsumptionRow } from "../types";
 import LabConsumptionPage from "./lab-consumption-page";
 
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), post: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 vi.mock("../api/lab-consumption-api", async (original) => ({ labConsumptionApi: { ...(await original<typeof import("../api/lab-consumption-api")>()).labConsumptionApi, uploadSerLaboral: vi.fn(), uploadAnnarLab: vi.fn() } }));
@@ -35,7 +37,7 @@ function dates() {
   }
 }
 async function query() {
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
@@ -57,7 +59,7 @@ async function exportCsv(user: ReturnType<typeof userEvent.setup>, label = "Expo
 }
 it("matches import styling to Consultar and preserves both imports made before the first consultation", async () => {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   expect(screen.getByRole("button", { name: "Importar archivos" }).className).toBe(screen.getByRole("button", { name: "Consultar" }).className);
   const dialog = await open();
@@ -75,7 +77,7 @@ it("matches import styling to Consultar and preserves both imports made before t
   expect(downloadBlob).toHaveBeenCalledTimes(1);
 });
 it.each(["Ser Laboral", "ANNAR LAB"] as const)("reveals all tabs and %s results without a query, with empty query views and an explicit reset", async (source) => {
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   const tabLabel = source === "ANNAR LAB" ? "Annar Lab" : source;
   const dialog = await open(source === "Ser Laboral", source === "ANNAR LAB");
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
@@ -102,13 +104,14 @@ it.each(["Ser Laboral", "ANNAR LAB"] as const)("reveals all tabs and %s results 
   expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
 });
 it.each(["Ser Laboral", "ANNAR LAB"] as const)("keeps successful %s data when the other import fails without a query", async (source) => {
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   const tabLabel = source === "ANNAR LAB" ? "Annar Lab" : source;
   if (source === "Ser Laboral") vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(422, "Archivo inválido", null));
   else vi.mocked(labConsumptionApi.uploadSerLaboral).mockRejectedValueOnce(new ApiError(422, "Archivo inválido", null));
   const dialog = await open();
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
-  expect(await within(dialog).findByText("Archivo inválido")).toBeVisible();
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Archivo inválido")).toBeVisible();
+  expect(within(dialog).queryByText("Archivo inválido")).not.toBeInTheDocument();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeEnabled());
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
   expect(screen.getByRole("tab", { name: new RegExp(`^${tabLabel}`) })).toHaveAttribute("aria-selected", "true");
@@ -117,12 +120,13 @@ it.each(["Ser Laboral", "ANNAR LAB"] as const)("keeps successful %s data when th
   if (source === "Ser Laboral") vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(422, "Otro error", null));
   else vi.mocked(labConsumptionApi.uploadSerLaboral).mockRejectedValueOnce(new ApiError(422, "Otro error", null));
   fireEvent.click(within(failed).getByRole("button", { name: "Importar" }));
-  expect(await within(failed).findByText("Otro error")).toBeVisible();
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Otro error")).toBeVisible();
+  expect(within(failed).queryByText("Otro error")).not.toBeInTheDocument();
   fireEvent.click(within(failed).getByRole("button", { name: "Cancelar" }));
   expect(screen.getByText(source === "Ser Laboral" ? "OTRA DESCRIPCIÓN" : "GLUCOSA")).toBeVisible();
 });
 it("protects the active upload from reopening the modal", async () => {
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   let resolve!: (value: ReturnType<typeof annar>) => void;
   vi.mocked(labConsumptionApi.uploadAnnarLab).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const dialog = await open(false, true);
@@ -134,7 +138,7 @@ it("protects the active upload from reopening the modal", async () => {
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
 });
 it("renders the combined export bar only for a successfully loaded report", async () => {
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   function expectHidden() {
     expect(screen.queryByRole("button", { name: "Exportar datos unidos", hidden: true })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Exportación de datos unidos", hidden: true })).not.toBeInTheDocument();
@@ -151,7 +155,7 @@ it("renders the combined export bar only for a successfully loaded report", asyn
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   expectHidden();
   await act(async () => reject(new ApiError(502, "private detail", null)));
-  await screen.findByRole("alert");
+  await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert");
   expectHidden();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expectHidden();
@@ -194,7 +198,8 @@ it("requires at least one file and starts both uploads in parallel, keeping per-
   await waitFor(() => expect(labConsumptionApi.uploadAnnarLab).toHaveBeenCalledTimes(1));
   expect(labConsumptionApi.uploadSerLaboral).toHaveBeenCalledTimes(1);
   expect(within(dialog).getByRole("button", { name: "Importando…" })).toBeDisabled();
-  expect(await within(dialog).findByText("Falta Seccion")).toBeVisible();
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Falta Seccion")).toBeVisible();
+  expect(within(dialog).queryByText("Falta Seccion")).not.toBeInTheDocument();
   await act(async () => resolve(ser()));
   expect(await within(dialog).findByText(/Ser Laboral: 1 registros importados/)).toBeVisible();
   expect(within(dialog).getByText("Advertencia CSV")).toBeVisible();
@@ -205,12 +210,13 @@ it("requires at least one file and starts both uploads in parallel, keeping per-
   expect(screen.getByRole("tab", { name: /^Annar Lab/ })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText("GLUCOSA")).toBeVisible();
 });
-it.each([413, 422])("keeps upload %s details inside the modal and permits Excel alone", async (status) => {
+it.each([413, 422])("keeps upload %s details in notifications and permits Excel alone", async (status) => {
   await query();
   vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(status, "Detalle del Excel", null));
   const dialog = await open(false, true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
-  expect(await within(dialog).findByText("Detalle del Excel")).toBeVisible();
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Detalle del Excel")).toBeVisible();
+  expect(within(dialog).queryByText("Detalle del Excel")).not.toBeInTheDocument();
   expect(labConsumptionApi.uploadSerLaboral).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -269,7 +275,8 @@ it.each(["ser_laboral", "annar_lab", "united"] as const)("discards imported data
   await user.click(screen.getByRole("tab", { name: table === "ser_laboral" ? /^Ser Laboral/ : /^Annar Lab/ }));
   vi.mocked(httpClient.getWithMeta).mockRejectedValueOnce(new ApiError(410, "private detail", null));
   await exportCsv(user, table === "united" ? "Exportar datos unidos" : "Exportar");
-  await waitFor(() => expect(screen.getAllByRole("alert").some((alert) => /expiró; cárgalo de nuevo/.test(alert.textContent ?? ""))).toBe(true));
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("Un archivo importado expiró; cárgalo de nuevo.");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Exportar" })).not.toBeInTheDocument();
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(downloadBlob).not.toHaveBeenCalled();
@@ -344,13 +351,13 @@ it("keeps import available after a consultation failure and on successful retry"
     if (url.startsWith(`${path}?`)) throw new ApiError(502, "private detail", null);
     return [];
   });
-  render(<LabConsumptionPage />);
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   expect(screen.getByText("La fecha inicial es obligatoria.")).toBeVisible();
   expect(screen.getByText("La fecha final es obligatoria.")).toBeVisible();
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
@@ -385,7 +392,7 @@ it("preserves successful sources during a failed requery and retry, then clears 
   expect(screen.getAllByRole("tab")).toHaveLength(5);
   expect(within(screen.getByRole("table", { name: "Datos Aplicativo" })).getAllByRole("row")[1]).toHaveTextContent("901HEMOGRAMA9");
   await act(async () => reject(new ApiError(502, "private detail", null)));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
   for (const [tabLabel, text] of [["Ser Laboral", "OTRA DESCRIPCIÓN"], ["Annar Lab", "GLUCOSA"]]) {

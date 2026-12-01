@@ -9,11 +9,20 @@ const MAX_VISIBLE = 5;
 export function ToastProvider({ children, duration = DEFAULT_TOAST_DURATION }: { children: ReactNode; duration?: number }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const counter = useRef(0);
-  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
+  const toastsRef = useRef<ToastItem[]>([]);
+  const dismiss = useCallback((id: number) => {
+    toastsRef.current = toastsRef.current.filter((toast) => toast.id !== id);
+    setToasts(toastsRef.current);
+  }, []);
   const api = useMemo<ToastApi>(() => {
     const notify: ToastApi["notify"] = (input) => {
+      // Un mismo error visible no se repite: se reutiliza la alerta existente.
+      const same = (toast: ToastItem) => toast.variant === input.variant && toast.message === input.message && toast.title === input.title;
+      const existing = input.variant === "error" ? toastsRef.current.find(same) : undefined;
+      if (existing) return existing.id;
       const id = ++counter.current;
-      setToasts((current) => [...current, { ...input, id }].slice(-MAX_VISIBLE));
+      toastsRef.current = [...toastsRef.current, { ...input, id }].slice(-MAX_VISIBLE);
+      setToasts(toastsRef.current);
       return id;
     };
     return {

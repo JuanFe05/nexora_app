@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { CheckIcon, DocumentTextIcon, LoaderCircleIcon, XIcon } from "@/icons";
 import { CircleAlertIcon } from "@/icons/circle-alert";
@@ -35,10 +36,10 @@ export function FileDropCard({ id, title, inputLabel, accept, hint, file, onFile
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [validationError, setValidationError] = useState<string>();
-  const error = validationError ?? (result?.status === "error" ? result.message : undefined);
+  useErrorToast(result?.status === "error" ? result.message : undefined);
   const processing = result?.status === "processing";
   const locked = disabled || processing;
-  const description = `${id}-hint${error ? ` ${id}-error` : ""}`;
+  const description = `${id}-hint${validationError ? ` ${id}-error` : ""}`;
 
   function select(file?: File) {
     if (locked || !file) return;
@@ -52,7 +53,7 @@ export function FileDropCard({ id, title, inputLabel, accept, hint, file, onFile
   }
 
   return (
-    <section role="group" aria-labelledby={`${id}-title`} className={cn("min-w-0 space-y-4 rounded-2xl border bg-white p-5 shadow-theme-xs dark:bg-gray-900/40", error ? "border-error-300 dark:border-error-500/50" : "border-gray-200 dark:border-gray-800")}>
+    <section role="group" aria-labelledby={`${id}-title`} className={cn("min-w-0 space-y-4 rounded-2xl border bg-white p-5 shadow-theme-xs dark:bg-gray-900/40", validationError ? "border-error-300 dark:border-error-500/50" : "border-gray-200 dark:border-gray-800")}>
       <div className="flex items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400" aria-hidden="true">{icon ?? <DocumentTextIcon className="size-6" />}</span>
         <div className="min-w-0">
@@ -60,7 +61,7 @@ export function FileDropCard({ id, title, inputLabel, accept, hint, file, onFile
           <p id={`${id}-hint`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p>
         </div>
       </div>
-      <input ref={inputRef} id={id} type="file" accept={accept} aria-label={inputLabel} aria-describedby={description} aria-invalid={Boolean(error)} disabled={locked} className="sr-only" tabIndex={-1} onChange={(event) => {
+      <input ref={inputRef} id={id} type="file" accept={accept} aria-label={inputLabel} aria-describedby={description} aria-invalid={Boolean(validationError)} disabled={locked} className="sr-only" tabIndex={-1} onChange={(event) => {
         select(event.target.files?.[0]);
         event.target.value = "";
       }} />
@@ -75,7 +76,7 @@ export function FileDropCard({ id, title, inputLabel, accept, hint, file, onFile
         className={cn(
           "flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-4 py-5 text-center transition-colors focus-within:ring-3 focus-within:ring-brand-500/20",
           locked ? "cursor-not-allowed border-gray-200 bg-gray-50 opacity-60 dark:border-gray-700 dark:bg-gray-800/40" : "hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-500/5",
-          !locked && dragging ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : error ? "border-error-300 bg-error-50/40 dark:border-error-500/50 dark:bg-error-500/5" : "border-gray-300 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-800/20",
+          !locked && dragging ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : validationError ? "border-error-300 bg-error-50/40 dark:border-error-500/50 dark:bg-error-500/5" : "border-gray-300 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-800/20",
         )}
       >
         {file ? <>
@@ -91,7 +92,7 @@ export function FileDropCard({ id, title, inputLabel, accept, hint, file, onFile
       </div>
       {processing && <p role="status" className="flex items-center gap-2 text-sm text-brand-600 dark:text-brand-400"><LoaderCircleIcon aria-hidden="true" className="size-5 shrink-0 animate-spin motion-reduce:animate-none" />Subiendo y procesando archivo…</p>}
       {result?.status === "success" && <div role="status" className="flex items-start gap-2 rounded-xl bg-success-50 p-3 text-sm text-success-700 dark:bg-success-500/10 dark:text-success-400"><CheckIcon aria-hidden="true" className="size-5 shrink-0" /><div><p>{resultLabel}: {result.total} registros importados.{result.omitidas !== undefined && ` Omitidas: ${result.omitidas}.`}</p>{result.warnings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4">{result.warnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>}</div></div>}
-      {error && <p id={`${id}-error`} role="alert" className="flex items-start gap-2 text-sm text-error-600 dark:text-error-400"><CircleAlertIcon aria-hidden="true" className="size-5 shrink-0" />{error}</p>}
+      {validationError && <p id={`${id}-error`} role="alert" className="flex items-start gap-2 text-sm text-error-600 dark:text-error-400"><CircleAlertIcon aria-hidden="true" className="size-5 shrink-0" />{validationError}</p>}
     </section>
   );
 }

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { httpClient } from "@/lib/http/http-client";
 import { ApiError } from "@/lib/http/api-error";
 import { downloadBlob } from "@/lib/table-export";
 import VitalSignsPage from "./vital-signs-page";
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 afterEach(cleanup);
@@ -25,7 +27,7 @@ const consult = () => screen.getByRole("button", { name: "Consultar" });
 const ready = () => waitFor(() => expect(consult()).toBeEnabled());
 function params() { return new URLSearchParams(vi.mocked(httpClient.getWithMeta).mock.calls.at(-1)![0].split("?")[1]); }
 it("starts without a query, validates exact date messages and orders the filters", async () => {
-  render(<VitalSignsPage />);
+  render(<VitalSignsPage />, { wrapper: ToastProvider });
   await ready();
   expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
   expect(screen.getAllByRole("combobox", { name: /seleccionadas/ }).map((element) => element.getAttribute("aria-label"))).toEqual(["Sede: 0 seleccionadas", "Empresa: 0 seleccionadas", "Línea de Producto: 0 seleccionadas"]);
@@ -39,7 +41,7 @@ it("starts without a query, validates exact date messages and orders the filters
 });
 it.each([1, 2, 3])("applies %s product lines, omits all, paginates applied filters and clears", async (count) => {
   const user = userEvent.setup();
-  render(<VitalSignsPage />);
+  render(<VitalSignsPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   await user.click(screen.getByRole("combobox", { name: /Línea de Producto/ }));
@@ -81,7 +83,7 @@ it.each(["csv", "xlsx"] as const)("shows brachial perimeter by default and expor
   const file = new Blob(["synthetic"]);
   vi.mocked(httpClient.getWithMeta).mockResolvedValue({ data: [{ prmtro_brql: "12.5", pso: 72.5, nmro_idntfccn: "00123" }, { prmtro_brql: "0.0" }], headers: new Headers({ "X-Total-Count": "2" }) });
   vi.mocked(httpClient.getBlob).mockResolvedValue(file);
-  render(<VitalSignsPage />);
+  render(<VitalSignsPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   await user.click(consult());
@@ -113,8 +115,8 @@ it("retries a product-line catalog failure via an icon and enables Consultar", a
     if (url.endsWith("product-lines")) throw new Error("private detail");
     return [];
   });
-  render(<VitalSignsPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Error al cargar opciones");
+  render(<VitalSignsPage />, { wrapper: ToastProvider });
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("Error al cargar opciones");
   expect(consult()).toBeDisabled();
   const retry = screen.getByRole("button", { name: "Reintentar Línea de Producto" });
   expect(retry.querySelector("svg")).not.toBeNull();
@@ -122,15 +124,15 @@ it("retries a product-line catalog failure via an icon and enables Consultar", a
   vi.mocked(httpClient.get).mockResolvedValue([]);
   fireEvent.click(retry);
   await ready();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reintentar Línea de Producto" })).not.toBeInTheDocument();
 });
 it.each([502, 503, 422, 500])("shows safe %s errors, icon retry and an empty result", async (status) => {
   vi.mocked(httpClient.getWithMeta).mockRejectedValueOnce(new ApiError(status, "private detail", null)).mockResolvedValue({ data: [], headers: new Headers({ "X-Total-Count": "0" }) });
-  render(<VitalSignsPage />);
+  render(<VitalSignsPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   fireEvent.click(consult());
-  expect(await screen.findByRole("alert")).toHaveTextContent(status === 502 || status === 503 ? "No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo." : status === 422 ? "Revisa el período seleccionado. La fecha inicial no puede ser posterior a la fecha final." : "No se pudo consultar el informe. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(status === 502 || status === 503 ? "No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo." : status === 422 ? "Revisa el período seleccionado. La fecha inicial no puede ser posterior a la fecha final." : "No se pudo consultar el informe. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   const retry = screen.getByRole("button", { name: "Reintentar" });
   expect(retry.querySelector("svg")).not.toBeNull();

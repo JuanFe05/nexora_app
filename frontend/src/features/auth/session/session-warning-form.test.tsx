@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionExpiryDialog } from "../../../components/shared/session-expiry-dialog";
@@ -59,15 +59,19 @@ it("Continuar sesión comparte una sola renovación y cierra sin perder formular
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(); expect(screen.getByRole("textbox")).toBe(input); expect(input).toHaveValue("trabajo sin guardar");
   expect(session.getWarningSnapshot()).toEqual({ open: false, deadlineAt: 210_000 });
 });
-it("fallo transitorio muestra error inline sin borrar auth y permite reintentar", async () => {
+it("fallo transitorio muestra un aviso global sin borrar auth y permite reintentar", async () => {
   const { api, session, input } = await setup(); const state = session.getSnapshot(); api.refresh.mockRejectedValue(new ApiError(503, "temporal", null));
   fireEvent.click(screen.getByRole("button", { name: "Continuar sesión" }));
   await act(async () => { await vi.advanceTimersByTimeAsync(750); });
-  expect(screen.getByRole("alert")).toHaveTextContent("No se pudo renovar la sesión. Intenta de nuevo."); expect(api.refresh).toHaveBeenCalledTimes(3);
+  const message = "No se pudo renovar la sesión. Intenta de nuevo.";
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByRole("alertdialog")).not.toHaveTextContent(message);
+  expect(api.refresh).toHaveBeenCalledTimes(3);
   expect(screen.getByRole("alertdialog")).toBeVisible(); expect(session.getSnapshot()).toBe(state); expect(input).toHaveValue("trabajo sin guardar");
   expect(screen.queryByText("Login")).not.toBeInTheDocument();
   api.refresh.mockResolvedValue(tokens); await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Continuar sesión" })); });
-  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(); expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(api.refresh).toHaveBeenCalledTimes(4);
 });
 it("si refresh funciona pero /me falla temporalmente, la sesión ya se renovó: cierra el aviso sin perder auth ni formulario", async () => {
   const { api, session, input, router } = await setup(); const state = session.getSnapshot();

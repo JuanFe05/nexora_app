@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import { generalConsumptionColumns } from "../columns";
 import type { GeneralConsumptionReport, GeneralConsumptionRow } from "../types";
 import GeneralConsumptionPage from "./general-consumption-page";
 
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn(), post: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 vi.mock("../api/general-consumption-api", async (original) => ({ generalConsumptionApi: { ...(await original<typeof import("../api/general-consumption-api")>()).generalConsumptionApi, uploadSerLaboral: vi.fn() } }));
@@ -43,7 +45,7 @@ async function upload() {
 }
 const reportCalls = () => vi.mocked(httpClient.get).mock.calls.filter(([url]) => url.startsWith(`${path}?`));
 async function queryReport() {
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   dates();
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
@@ -51,7 +53,7 @@ async function queryReport() {
 }
 
 it("renders the combined export bar only for a successfully loaded report", async () => {
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   function expectHidden() {
     expect(screen.queryByRole("button", { name: "Exportar datos unidos", hidden: true })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Exportación de datos unidos", hidden: true })).not.toBeInTheDocument();
@@ -68,7 +70,7 @@ it("renders the combined export bar only for a successfully loaded report", asyn
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   expectHidden();
   await act(async () => reject(new ApiError(502, "private detail", null)));
-  await screen.findByRole("alert");
+  await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert");
   expectHidden();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expectHidden();
@@ -79,7 +81,7 @@ it("renders the combined export bar only for a successfully loaded report", asyn
 });
 
 it("validates five filters and waits for Consultar before making one report request", async () => {
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   expect(screen.getAllByRole("combobox", { name: /seleccionadas/ }).map((element) => element.getAttribute("aria-label"))).toEqual(["Sede: 0 seleccionadas", "Empresa: 0 seleccionadas", "Línea de Producto: 0 seleccionadas"]);
   expect(reportCalls()).toHaveLength(0);
@@ -190,10 +192,10 @@ it("reports a safe error, retries, and clears results", async () => {
     if (url.startsWith(`${path}?`)) throw new ApiError(502, "private detail", null);
     return [];
   });
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
@@ -207,7 +209,7 @@ it("reports a safe error, retries, and clears results", async () => {
 });
 
 it("keeps upload available before and during consultation, placed immediately before Consultar", async () => {
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   const load = screen.getByRole("button", { name: "Cargar CSV Ser Laboral" });
   expect(load).toBeEnabled();
   expect(load.nextElementSibling).toHaveTextContent("Consultar");
@@ -259,7 +261,7 @@ it("renders the empty Ser Laboral tab, uploads with loading state, totals, warni
 
 it("uploads Ser Laboral before any consultation and shows only its tab", async () => {
   vi.mocked(generalConsumptionApi.uploadSerLaboral).mockResolvedValue(serResult());
-  render(<GeneralConsumptionPage />);
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
   expect(await screen.findByText("Ser Laboral prueba 1")).toBeVisible();
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, ""))).toEqual(["Ser Laboral"]);
@@ -272,7 +274,7 @@ it.each([422, 413])("shows upload %s detail without changing the loaded data", a
   await upload();
   vi.mocked(generalConsumptionApi.uploadSerLaboral).mockRejectedValue(new ApiError(status, "Detalle CSV de prueba", null));
   fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
-  expect(await screen.findByRole("alert")).toHaveTextContent("Detalle CSV de prueba");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("Detalle CSV de prueba");
   expect(screen.getByText("Ser Laboral prueba 1")).toBeVisible();
   expect(screen.getByText("Total: 11 · Omitidas: 3")).toBeVisible();
   expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeEnabled();
@@ -293,7 +295,7 @@ it("exports from the action bar with the uploaded token, clears it on 410 and ex
     fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
   }
   await exportCsv();
-  expect(await screen.findByRole("alert")).toHaveTextContent("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
   expect(new URLSearchParams(vi.mocked(httpClient.getBlob).mock.calls[0][0].split("?")[1]).get("ser_laboral_id")).toBe("opaque-test-token");
   expect(screen.queryByText("Ser Laboral prueba 1")).not.toBeInTheDocument();
   expect(bar).not.toHaveTextContent("+ Ser Laboral");
@@ -400,7 +402,7 @@ it("clears an expired individual Ser Laboral export and requires reloading the C
   await user.click(screen.getByRole("button", { name: "Exportar" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /Todas las columnas/ }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("El archivo de Ser Laboral expiró; cárgalo de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   const params = new URLSearchParams(vi.mocked(httpClient.getBlob).mock.calls[0][0].split("?")[1]);
   expect(params.getAll("tablas")).toEqual(["ser_laboral"]);
@@ -419,7 +421,7 @@ it("shows safe analysis export failures and re-enables buttons", async () => {
   vi.mocked(httpClient.post).mockRejectedValue(new Error("private detail"));
   await queryReport();
   await user.click(screen.getByRole("button", { name: "Exportar PDF" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo exportar la información. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo exportar la información. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar PDF" })).toBeEnabled();
   expect(downloadBlob).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http/api-error";
@@ -14,7 +15,7 @@ const csv = () => new File(["csv"], "informe.csv");
 const xls = () => new File(["xls"], "informe.xls");
 function setup() {
   const props = { onClose: vi.fn(), controller: new AbortController(), onPending: vi.fn(), onSerLaboral: vi.fn(), onAnnarLab: vi.fn(), onSuccess: vi.fn() };
-  render(<ImportDialog {...props} />);
+  render(<ImportDialog {...props} />, { wrapper: ToastProvider });
   return props;
 }
 function select(label: string, file: File) { fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } }); }
@@ -101,7 +102,7 @@ it("starts parallel uploads, displays individual outcomes, and retries only the 
   expect(within(card).getByText("Advertencia CSV")).toBeVisible();
   expect(within(card).queryByText("Subiendo y procesando archivo…")).not.toBeInTheDocument();
   await act(async () => b.reject(new ApiError(422, "Falta Seccion", null)));
-  expect(screen.getByRole("alert")).toHaveTextContent("Falta Seccion");
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent("Falta Seccion");
   expect(props.onSuccess).not.toHaveBeenCalled();
   expect(props.onPending.mock.calls).toEqual([[true], [false]]);
   fireEvent.click(screen.getByRole("button", { name: "Importar" }));
@@ -138,9 +139,9 @@ it("shows server errors and safe network fallback, then allows replacement", asy
   setup(); select("CSV Ser Laboral", csv()); select("Excel ANNAR LAB", xls());
   fireEvent.click(screen.getByRole("button", { name: "Importar" }));
   await act(async () => {});
-  expect(screen.getAllByRole("alert").map((el) => el.textContent)).toEqual(["Archivo demasiado grande", "No se pudo importar el archivo. Intenta de nuevo."]);
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getAllByRole("alert").map((el) => el.textContent)).toEqual(["Archivo demasiado grande", "No se pudo importar el archivo. Intenta de nuevo."]);
   select("CSV Ser Laboral", new File(["new"], "nuevo.csv"));
-  expect(screen.queryByText("Archivo demasiado grande")).not.toBeInTheDocument();
+  expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Importar" }));
   await act(async () => {});
   expect(labConsumptionApi.uploadSerLaboral).toHaveBeenLastCalledWith(expect.objectContaining({ name: "nuevo.csv" }), expect.any(AbortSignal));

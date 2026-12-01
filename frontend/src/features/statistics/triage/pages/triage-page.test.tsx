@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { httpClient } from "@/lib/http/http-client";
@@ -8,6 +9,7 @@ import { ApiError } from "@/lib/http/api-error";
 import { downloadBlob } from "@/lib/table-export";
 import { triageExportColumns, defaultVisibleColumns } from "../columns";
 import TriagePage from "./triage-page";
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 afterEach(cleanup);
@@ -29,7 +31,7 @@ const consult = () => screen.getByRole("button", { name: "Consultar" });
 const ready = () => waitFor(() => expect(consult()).toBeEnabled());
 function params() { return new URLSearchParams(vi.mocked(httpClient.getWithMeta).mock.calls.at(-1)![0].split("?")[1]); }
 it("validates dates without querying and omits the product-line filter and catalog", async () => {
-  render(<TriagePage />);
+  render(<TriagePage />, { wrapper: ToastProvider });
   await ready();
   expect(screen.getByRole("heading", { name: "Triaje" })).toBeVisible();
   expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
@@ -47,7 +49,7 @@ it("validates dates without querying and omits the product-line filter and catal
 });
 it("applies only sites and companies, paginates the applied period and clears", async () => {
   const user = userEvent.setup();
-  render(<TriagePage />);
+  render(<TriagePage />, { wrapper: ToastProvider });
   await ready();
   dates();
   for (const label of [/Sede: 0/, /Empresa: 0/]) {
@@ -87,21 +89,21 @@ it("still requires the site catalog and retries it", async () => {
     if (url.endsWith("sites")) throw new Error("private detail");
     return [];
   });
-  render(<TriagePage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Error al cargar opciones");
+  render(<TriagePage />, { wrapper: ToastProvider });
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("Error al cargar opciones");
   expect(consult()).toBeDisabled();
   vi.mocked(httpClient.get).mockResolvedValue([]);
   fireEvent.click(screen.getByRole("button", { name: "Reintentar Sede" }));
   await ready();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reintentar Sede" })).not.toBeInTheDocument();
 });
 it.each([502, 503, 422, 500])("shows safe %s errors, retries and shows an empty result", async (status) => {
   vi.mocked(httpClient.getWithMeta).mockRejectedValueOnce(new ApiError(status, "private detail", null)).mockResolvedValue({ data: [], headers: new Headers({ "X-Total-Count": "0" }) });
-  render(<TriagePage />);
+  render(<TriagePage />, { wrapper: ToastProvider });
   await ready();
   dates();
   fireEvent.click(consult());
-  expect(await screen.findByRole("alert")).toHaveTextContent(status === 502 || status === 503 ? "No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo." : status === 422 ? "Revisa el período seleccionado. La fecha inicial no puede ser posterior a la fecha final." : "No se pudo consultar el informe. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(status === 502 || status === 503 ? "No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo." : status === 422 ? "Revisa el período seleccionado. La fecha inicial no puede ser posterior a la fecha final." : "No se pudo consultar el informe. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expect(await screen.findByText("No hay triajes para este período.")).toBeVisible();
@@ -112,7 +114,7 @@ it("exports applied filters and visible/all columns to CSV/XLSX without lineas",
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   const file = new Blob(["synthetic"]);
   vi.mocked(httpClient.getBlob).mockResolvedValue(file);
-  render(<TriagePage />);
+  render(<TriagePage />, { wrapper: ToastProvider });
   await ready();
   dates();
   await user.click(screen.getByRole("combobox", { name: /Sede: 0/ }));

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -118,4 +119,12 @@ it("blocks changes while disabled including drops", () => {
   expect(screen.getByRole("button", { name: "Quitar listo.xls" })).toBeDisabled();
   drop(new File(["other"], "otro.xls"));
   expect(onFileChange).not.toHaveBeenCalled();
+});
+
+it("toasts a server failure without marking the file field invalid", () => {
+  const message = "El archivo no pudo procesarse.";
+  render(<Harness result={{ status: "error", message }} />, { wrapper: ToastProvider });
+  expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent(message);
+  expect(within(screen.getByRole("group", { name: "ANNAR LAB" })).queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Excel ANNAR LAB")).toHaveAttribute("aria-invalid", "false");
 });

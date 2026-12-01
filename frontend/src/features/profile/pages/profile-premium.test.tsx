@@ -150,7 +150,9 @@ describe.each([false, true])("premium profile (dark=%s)", (dark) => {
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await act(async () => reject(new ApiError(0, "private", null)));
-    expect(screen.getByText("No se pudo conectar con el servidor. Intenta de nuevo.")).toBeInTheDocument();
+    const message = "No se pudo conectar con el servidor. Intenta de nuevo.";
+    expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("region", { name: "Sesiones activas" })).not.toHaveTextContent(message);
     expect(logoutAll).toBeEnabled();
     vi.mocked(api.listSessions).mockResolvedValue([]);
     await user.click(screen.getByRole("button", { name: "Reintentar" }));

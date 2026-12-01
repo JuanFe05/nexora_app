@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { ExportMenu } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { FlaskIcon } from "@/icons";
 import { ApiError } from "@/lib/http/api-error";
-import { downloadBlob, ExportError, type ExportColumn, type ExportFormat } from "@/lib/table-export";
+import { downloadBlob, type ExportColumn, type ExportFormat } from "@/lib/table-export";
 import { reportError } from "../../shared/report-utils";
 import type { ReportFilters } from "../../shared/types";
 import { labConsumptionApi } from "../api/lab-consumption-api";
@@ -22,13 +23,14 @@ type State = { status: "idle" | "loading" | "ready" } | { status: "error"; messa
 export default function LabConsumptionPage() {
   const [applied, setApplied] = useState<{ filters: ReportFilters; revision: number } | null>(null);
   const [state, setState] = useState<State>({ status: "idle" });
+  useErrorToast(state.status === "error" ? state.message : undefined);
   const [report, setReport] = useState<LabConsumptionReport | null>(null);
   const [serLaboral, setSerLaboral] = useState<SerLaboralReport | null>(null);
   const [annarLab, setAnnarLab] = useState<AnnarLabReport | null>(null);
   const [uploading, setUploading] = useState(false);
   const [importController, setImportController] = useState<AbortController | null>(null);
   const uploadController = useRef<AbortController | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const notifyError = useNotifyError();
   const [tab, setTab] = useState("analisis");
   const [visible, setVisible] = useState<string[]>(defaultLabColumns);
   const [annarVisible, setAnnarVisible] = useState<string[]>(defaultAnnarColumns);
@@ -46,10 +48,10 @@ export default function LabConsumptionPage() {
     uploadController.current?.abort(); uploadController.current = null;
     setImportController(null); setUploading(false);
   }
-  function discardImports() { closeImport(); setSerLaboral(null); setAnnarLab(null); setUploadError(null); }
+  function discardImports() { closeImport(); setSerLaboral(null); setAnnarLab(null); }
   function consult(filters: ReportFilters) {
     // A query replaces only application results; successful imports keep their own lifecycle.
-    closeImport(); setUploadError(null);
+    closeImport();
     setTab("analisis"); setVisible(defaultLabColumns); setAnnarVisible(defaultAnnarColumns);
     setState({ status: "loading" });
     setApplied((current) => ({ filters, revision: (current?.revision ?? 0) + 1 }));
@@ -65,7 +67,8 @@ export default function LabConsumptionPage() {
         // A grouped export can reference either token; the response need not identify the expired one.
         setSerLaboral(null); setAnnarLab(null);
         const message = "Un archivo importado expiró; cárgalo de nuevo. Vuelve a importar Ser Laboral y ANNAR LAB.";
-        setUploadError(message); throw new ExportError(message);
+        notifyError(message);
+        return;
       }
       throw error;
     }
@@ -79,13 +82,12 @@ export default function LabConsumptionPage() {
   return <div className="min-w-0 space-y-6">
     <PageHeader icon={<FlaskIcon />} title="Consumo de Laboratorio" description="Consulta y analiza el consumo de laboratorio del aplicativo, Ser Laboral y ANNAR LAB." />
     <ConsumptionFilters consulting={state.status === "loading"} hasResults={Boolean(applied) || hasResults} beforeConsult={<Button type="button" className="min-w-36" onClick={() => { if (uploading) return; const controller = new AbortController(); uploadController.current = controller; setImportController(controller); }}>Importar archivos</Button>} onConsult={consult} onClear={() => { discardImports(); setApplied(null); setReport(null); setState({ status: "idle" }); setTab("analisis"); }} />
-    {importController && <ImportDialog controller={importController} onClose={closeImport} onPending={setUploading} onSerLaboral={(result) => { setSerLaboral(result); setTab("ser-laboral"); }} onAnnarLab={(result) => { setAnnarLab(result); setTab("annar-lab"); }} onSuccess={(value) => { closeImport(); setTab(value); setUploadError(null); }} />}
-    {uploadError && <p role="alert" className="text-sm text-error-600 dark:text-error-400">{uploadError}</p>}
+    {importController && <ImportDialog controller={importController} onClose={closeImport} onPending={setUploading} onSerLaboral={(result) => { setSerLaboral(result); setTab("ser-laboral"); }} onAnnarLab={(result) => { setAnnarLab(result); setTab("annar-lab"); }} onSuccess={(value) => { closeImport(); setTab(value); }} />}
     {ready && <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
       <ExportMenu key={applied?.revision ?? "idle"} label="Exportar datos unidos" columns={labExportColumns} visibleIds={visible} disabled={!ready || uploading} exportFile={exportData} />
     </section>}
     {state.status === "loading" && <Card role="status" className="flex items-center gap-3"><Spinner aria-hidden="true" role="presentation" /><span className="text-sm text-gray-500 dark:text-gray-400">Consultando y procesando registros…</span></Card>}
-    {state.status === "error" && <Card role="alert" className="space-y-3"><p className="text-sm text-error-600 dark:text-error-400">{state.message}</p><Button variant="outline" onClick={() => { if (applied) consult(applied.filters); }}>Reintentar</Button></Card>}
+    {state.status === "error" && <Card className="space-y-3"><Button variant="outline" onClick={() => { if (applied) consult(applied.filters); }}>Reintentar</Button></Card>}
     {hasResults && <div className="min-w-0 space-y-4">
       {report && report.advertencias.length > 0 && <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400"><ul className="list-disc pl-5">{report.advertencias.map((warning, i) => <li key={`${i}-${warning}`}>{warning}</li>)}</ul></div>}
       <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="min-w-0">

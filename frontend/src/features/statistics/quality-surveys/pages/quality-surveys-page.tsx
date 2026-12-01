@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState(false);
+  const notifyError = useNotifyError();
   const exportController = useRef<AbortController | null>(null);
   useEffect(() => () => exportController.current?.abort(), []);
 
@@ -46,14 +47,13 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
     const controller = new AbortController();
     exportController.current = controller;
     setExporting(true);
-    setExportError(false);
     try {
       const file = await qualitySurveysApi.download(filters, reportExportColumns(columns), format, controller.signal);
       if (!controller.signal.aborted) {
         downloadBlob(file, `encuestas-de-calidad_${filters.startDate}_${filters.endDate}.${format}`);
       }
     } catch {
-      if (!controller.signal.aborted) setExportError(true);
+      if (!controller.signal.aborted) notifyError("No se pudo exportar la información. Intenta de nuevo.");
     } finally {
       exportController.current = null;
       if (!controller.signal.aborted) setExporting(false);
@@ -88,7 +88,6 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
             {formats.map(([format, label]) => <DropdownMenuItem key={format} onClick={() => void exportData(format)}>{label}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
-        {exportError && <p role="alert" className="w-full text-sm text-error-600 dark:text-error-400">No se pudo exportar la información. Intenta de nuevo.</p>}
       </>}
     />
   );
@@ -97,6 +96,7 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
 export default function QualitySurveysPage() {
   const [applied, setApplied] = useState<{ filters: Filters } | null>(null);
   const [state, setState] = useState<State>({ status: "idle" });
+  useErrorToast(state.status === "error" ? state.message : undefined);
   const consulting = state.status === "loading";
 
   useEffect(() => {
@@ -119,8 +119,7 @@ export default function QualitySurveysPage() {
       <ReportFilters idPrefix="quality-surveys" api={qualitySurveysApi} productLineFilter={false} consulting={consulting} hasResults={Boolean(applied)} onConsult={consult} onClear={() => { setApplied(null); setState({ status: "idle" }); }} />
       {state.status === "idle" && <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2><p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p></Card>}
       {consulting && <Card role="status" className="flex items-center gap-3"><Spinner aria-hidden="true" role="presentation" /><span className="text-sm text-gray-500 dark:text-gray-400">Consultando registros…</span></Card>}
-      {state.status === "error" && <Card role="alert" className="space-y-3">
-        <p className="text-sm text-error-600 dark:text-error-400">{state.message}</p>
+      {state.status === "error" && <Card className="space-y-3">
         <Button type="button" variant="outline" onClick={() => { if (applied) consult(applied.filters); }}>Reintentar</Button>
       </Card>}
       {state.status === "ready" && applied && <SurveyResults report={state.report} filters={applied.filters} />}

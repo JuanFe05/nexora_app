@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PERMISSIONS as P } from "@/features/auth/permissions";
@@ -165,6 +165,25 @@ describe("independent user permissions", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(screen.queryByText(password)).not.toBeInTheDocument();
     expect(screen.queryByText("Contraseña temporal asignada.")).not.toBeInTheDocument();
+  });
+
+  it("shows a reset operation failure only in notifications and allows another attempt", async () => {
+    permissions([P.usersView, P.usersResetPassword]);
+    vi.mocked(api.resetUserPassword).mockRejectedValueOnce(new ApiError(403, "private", null)).mockResolvedValue(undefined);
+    render(<ToastProvider><UsersPage /></ToastProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de ana" }));
+    const input = screen.getByLabelText("Contraseña temporal");
+    const submit = screen.getByRole("button", { name: "Restablecer" });
+    fireEvent.change(input, { target: { value: "Temporal123!" } });
+    await userEvent.click(submit);
+    const message = "No tienes permiso para restablecer la contraseña de este usuario.";
+    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(message);
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "Temporal123!" } });
+    await userEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.resetUserPassword).toHaveBeenCalledTimes(2);
   });
 
   it("delete alone confirms and deletes without implying other mutations", async () => {

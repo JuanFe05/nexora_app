@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { useErrorToast } from "../toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -67,6 +68,8 @@ export function MultiSelect({
   onRetry,
 }: MultiSelectProps) {
   const [search, setSearch] = useState("");
+  // Un error de catálogo (con reintento) se comunica con una alerta; la validación de campo sigue junto al campo.
+  useErrorToast(onRetry ? error : undefined);
   const unavailable = disabled || loading || Boolean(error);
   const allSelected =
     options.length > 0 &&
@@ -235,23 +238,23 @@ export function MultiSelect({
           </SelectContent>
         </Select>
       )}
-      {error && (
-        <div role="alert" className="flex items-center justify-between gap-3 text-sm text-red-500 dark:text-red-400">
-          <span>{error}</span>
-          {onRetry && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="shrink-0 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-              disabled={disabled || loading}
-              aria-label={`Reintentar ${label}`}
-              title={`Reintentar ${label}`}
-              onClick={onRetry}
-            >
-              <RefreshCwIcon aria-hidden="true" className="size-4" />
-            </Button>
-          )}
+      {error && !onRetry && (
+        <div role="alert" className="text-sm text-red-500 dark:text-red-400">{error}</div>
+      )}
+      {error && onRetry && (
+        <div className="flex items-center justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            disabled={disabled || loading}
+            aria-label={`Reintentar ${label}`}
+            title={`Reintentar ${label}`}
+            onClick={onRetry}
+          >
+            <RefreshCwIcon aria-hidden="true" className="size-4" />
+          </Button>
         </div>
       )}
     </Field>

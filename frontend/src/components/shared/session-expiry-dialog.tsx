@@ -1,5 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { authSession } from "@/features/auth/session/session";
 
@@ -16,7 +17,7 @@ export function SessionExpiryDialog({ session = authSession }: { session?: Warni
 function WarningDialog({ session, deadlineAt }: { session: WarningSession; deadlineAt: number }) {
   const [now, setNow] = useState(Date.now);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const notifyError = useNotifyError();
   const continueRef = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
   const mounted = useRef(false);
@@ -31,9 +32,10 @@ function WarningDialog({ session, deadlineAt }: { session: WarningSession; deadl
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    setError("");
     try { await session.refresh(); } catch {
-      if (mounted.current) setError("No se pudo renovar la sesión. Intenta de nuevo.");
+      if (mounted.current && session.getSnapshot().status === "authenticated" && session.getWarningSnapshot().open) {
+        notifyError("No se pudo renovar la sesión. Intenta de nuevo.");
+      }
     } finally {
       busy.current = false;
       if (mounted.current) setPending(false);
@@ -49,7 +51,6 @@ function WarningDialog({ session, deadlineAt }: { session: WarningSession; deadl
           <AlertDialog.Description className="mt-2 text-sm text-gray-500 dark:text-gray-400">
             Tiempo restante: <span role="timer" aria-live="off" aria-label="Tiempo restante de sesión" className="font-semibold tabular-nums">{countdown}</span>
           </AlertDialog.Description>
-          {error && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <Button type="button" variant="outline" onClick={() => { void session.logout(); }}>Cerrar sesión</Button>
             <Button ref={continueRef} type="button" disabled={pending} onClick={() => { void continueSession(); }}>Continuar sesión</Button>

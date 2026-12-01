@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,6 +10,7 @@ import { downloadBlob } from "@/lib/table-export";
 import { SIVIGILA_COLUMN_KEYS, type SivigilaRecord, type SivigilaReport } from "../types";
 import SivigilaPage from "./sivigila-page";
 
+vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn(), post: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
 afterEach(cleanup);
@@ -47,7 +49,7 @@ const consult = () => screen.getByRole("button", { name: "Consultar" });
 const ready = () => waitFor(() => expect(consult()).toBeEnabled());
 const reportCalls = () => vi.mocked(httpClient.get).mock.calls.filter(([url]) => url.startsWith(`${path}?`));
 async function queryReport() {
-  render(<SivigilaPage />);
+  render(<SivigilaPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   fireEvent.click(consult());
@@ -55,7 +57,7 @@ async function queryReport() {
 }
 
 it("does not query before Consultar and preserves date validation and filter order", async () => {
-  render(<SivigilaPage />);
+  render(<SivigilaPage />, { wrapper: ToastProvider });
   await ready();
   expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
   expect(screen.getAllByRole("combobox", { name: /seleccionadas/ }).map((element) => element.getAttribute("aria-label"))).toEqual(["Sede: 0 seleccionadas", "Empresa: 0 seleccionadas", "Línea de Producto: 0 seleccionadas"]);
@@ -113,11 +115,11 @@ it("shows the safe 502 error and retries the same report", async () => {
     if (url.startsWith(`${path}?`)) throw new ApiError(502, "private detail", null);
     return [];
   });
-  render(<SivigilaPage />);
+  render(<SivigilaPage />, { wrapper: ToastProvider });
   await ready();
   dates();
   fireEvent.click(consult());
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(reportCalls()).toHaveLength(1);
   vi.mocked(httpClient.get).mockResolvedValue(report);
@@ -152,7 +154,7 @@ it("reports an export failure without leaking details", async () => {
   vi.mocked(httpClient.post).mockRejectedValue(new ApiError(500, "private detail", null));
   await queryReport();
   await user.click(screen.getByRole("button", { name: "Exportar a PDF" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo exportar la información. Intenta de nuevo.");
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo exportar la información. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(downloadBlob).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Exportar a PDF" })).toBeEnabled();

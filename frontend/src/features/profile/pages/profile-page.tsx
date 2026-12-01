@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { InlineAlert } from "@/components/shared/inline-alert";
-import { useToast } from "@/components/shared/toast/use-toast";
+import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsPanel } from "@/components/ui/tabs";
@@ -51,12 +51,11 @@ function ProfileContent({ profile, update }: { profile: Profile; update: (profil
 
 export default function ProfilePage() {
   const { profile, loading, error, retry, update } = useProfile();
-  const toast = useToast();
-  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useErrorToast(error);
   return <>
     <h1 className="mb-6 text-title-lg font-semibold text-gray-800 dark:text-white/90">Perfil de usuario</h1>
     {loading && <InlineAlert>Cargando perfil…</InlineAlert>}
-    {error && <Card><p className="text-sm text-gray-500 dark:text-gray-400">No se pudo cargar tu perfil.</p><Button onClick={retry} className="self-start">Reintentar</Button></Card>}
+    {error && <Card><Button onClick={retry} className="self-start">Reintentar</Button></Card>}
     {profile && <ProfileContent key={profile.id} profile={profile} update={update} />}
   </>;
 }

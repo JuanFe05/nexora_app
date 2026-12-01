@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { changePassword } from "@/features/profile/api/profile-api";
 import userEvent from "@testing-library/user-event";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProtectedRoute, PublicOnlyRoute, RequirePermission } from "./route-guards";
@@ -41,6 +41,9 @@ it("does not mount protected content until the server confirms the password chan
   const retry = await screen.findByRole("button", { name: "Verificar acceso" });
   expect(changePassword).toHaveBeenCalledExactlyOnceWith({ contrasena_actual: "Temporal123!", contrasena_nueva: "Personal123!" });
   expect(screen.queryByRole("heading", { name: "Privado" })).not.toBeInTheDocument();
+  const message = "No se pudo confirmar el acceso. Vuelve a verificar o inicia sesión con tu nueva contraseña.";
+  expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByRole("main")).not.toHaveTextContent(message);
   await userEvent.click(retry);
   expect(await screen.findByRole("heading", { name: "Privado" })).toBeVisible();
   expect(changePassword).toHaveBeenCalledTimes(1);

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { useAuth } from "@/features/auth/use-auth";
 import { ApiError } from "@/lib/http/api-error";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export function SessionsSection() {
   const { logoutAll } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  useErrorToast(state.error);
 
   async function confirmLogoutAll() {
     if (logoutAllPending) return;
@@ -79,7 +81,7 @@ export function SessionsSection() {
       </div>
       <p className="text-sm text-gray-500 dark:text-gray-400">Consulta los dispositivos con acceso a tu cuenta y revoca los que no reconozcas.</p>
       {state.loading && <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Cargando sesiones…</p>}
-      {state.error && <div className="space-y-3"><p className="text-sm text-red-600 dark:text-red-400">{state.error}</p><Button variant="outline" size="sm" onClick={refresh}>Reintentar</Button></div>}
+      {state.error && <Button variant="outline" size="sm" onClick={refresh}>Reintentar</Button>}
       {!state.loading && !state.error && !state.items.length && <p className="text-sm text-gray-500 dark:text-gray-400">No hay sesiones activas disponibles.</p>}
       {!state.loading && !state.error && state.items.length > 0 && <ul aria-label="Sesiones activas" className="space-y-4">
         {state.items.map((item) => {

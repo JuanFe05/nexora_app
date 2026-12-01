@@ -44,6 +44,19 @@ beforeEach(async () => {
 });
 afterEach(async () => { cleanup(); await authSession.logout(); });
 
+it("notifica el fallo de carga del perfil una vez y permite reintentar sin texto de error inline", async () => {
+  vi.mocked(api.getProfile).mockRejectedValueOnce(new ApiError(0, "private", null));
+  mount();
+  const retry = await screen.findByRole("button", { name: "Reintentar" });
+  const notifications = within(screen.getByRole("region", { name: "Notificaciones" }));
+  expect(await notifications.findByRole("alert")).toHaveTextContent("No se pudo conectar con el servidor. Intenta de nuevo.");
+  expect(notifications.getAllByRole("alert")).toHaveLength(1);
+  expect(retry.closest('[data-slot="card"]')).not.toHaveTextContent(/No se pudo/);
+  await userEvent.click(retry);
+  expect(await screen.findByRole("heading", { name: "Información personal" })).toBeVisible();
+  expect(api.getProfile).toHaveBeenCalledTimes(2);
+});
+
 describe.each([false, true])("perfil existente (dark=%s)", (dark) => {
   beforeEach(() => document.documentElement.classList.toggle("dark", dark));
   afterEach(() => document.documentElement.classList.remove("dark"));
