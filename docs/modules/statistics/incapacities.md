@@ -5,11 +5,11 @@ exigen `statistics.administrative.disability_management.view`. No hay importaci�
 
 | Ruta `GET` | Parámetros y respuesta |
 | --- | --- |
-| Prefijo del informe | `fecha_inicial`, `fecha_final` (ISO `YYYY-MM-DD`, obligatorias), `empresas` (ID repetible, opcional), `search` (término literal opcional, sin distinción de mayúsculas/minúsculas), `limit` (1–100, predeterminado 50), `offset` (desde 0). Devuelve las 28 columnas y `X-Total-Count`; la búsqueda se aplica antes del total y la paginación sobre los valores mostrados. |
+| Prefijo del informe | `fecha_inicial`, `fecha_final` (ISO `YYYY-MM-DD`, obligatorias), `empresas` (ID repetible, opcional), `search` (término literal opcional, sin distinción de mayúsculas/minúsculas), `limit` (1–100, predeterminado 50), `offset` (desde 0). Devuelve las 27 columnas y `X-Total-Count`; la búsqueda se aplica antes del total y la paginación sobre los valores mostrados. |
 | `/filters/companies` | Catálogo compartido `[{id, nombre}]` de `tbEmpresas`, sin filtrar por estado. |
 | `/export` | Mismas fechas, empresas y `search`, sin paginar. `formato=csv`, `formato=xlsx` o `formato=txt` y `columnas=clave:tipo` repetible (`text`, `number`, `date`). Las columnas salen en el orden solicitado, con el encabezado y tipo del catálogo del informe. TXT no incluye encabezado, separa los valores con `|` y conserva exactamente el orden de las columnas solicitadas. Para que cada fila sea inequívoca, el contenido de texto escapa `\\` como `\\\\`, `|` como `\\u007C` y los saltos de línea como `\\r`/`\\n`; fechas y números conservan su formato del informe. |
 
-La columna `Empresa` proviene de la misma relación de empresa asociada a cada registro (`tbAfiliadosEmpresas` → `tbEmpresas`), por lo que corresponde a los registros filtrados.
+La empresa (`tbAfiliadosEmpresas` → `tbEmpresas`) ya no se muestra como columna; solo se usa como filtro `empresas`. La consulta unifica `tbIncapacidad` y `tbIncapacidadEvolucion` (como `data_ips/Incapacidades.sql`). Segundo nombre y segundo apellido vacíos se devuelven como `NONE`; nombres, apellidos y nombre del médico se normalizan sin tildes ni diéresis (Ñ→N, Á→A, Ü→U).
 
 Las fechas limitan **el inicio de la incapacidad** (`inc.fcha_incpcdd`), no la fecha de
 solicitud; ambas son inclusivas. Omitir `empresas` incluye todas, incluso incapacidades

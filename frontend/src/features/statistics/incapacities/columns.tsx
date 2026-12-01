@@ -10,7 +10,6 @@ const catalog = [
   ["sgndo_nmbre", "Segundo nombre", "text"],
   ["prmr_aplldo", "Primer apellido", "text"],
   ["sgndo_aplldo", "Segundo apellido", "text"],
-  ["empresa", "Empresa", "text"],
   ["fcha_atncn", "Fecha de solicitud", "date"],
   ["idntfccn_sde", "Código IPS", "text"],
   ["sede", "Descripción IPS", "text"],

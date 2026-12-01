@@ -28,10 +28,9 @@ EXPECTED = {
     "tipo_idntfccn": ("Tipo de identificación", "CC"),
     "nmro_idntfccn": ("Identificación", "001"),
     "prmr_nmbre": ("Primer nombre", "Ana"),
-    "sgndo_nmbre": ("Segundo nombre", ""),
-    "prmr_aplldo": ("Primer apellido", "Pérez"),
-    "sgndo_aplldo": ("Segundo apellido", "Díaz"),
-    "empresa": ("Empresa", "Empresa Uno"),
+    "sgndo_nmbre": ("Segundo nombre", "NONE"),
+    "prmr_aplldo": ("Primer apellido", "Perez"),
+    "sgndo_aplldo": ("Segundo apellido", "Diaz"),
     "fcha_atncn": ("Fecha de solicitud", "02/01/2026"),
     "idntfccn_sde": ("Código IPS", "009"),
     "sede": ("Descripción IPS", "IPS CLINICA SALUD FLORIDA SEDE FLORIDA VALLE"),
@@ -70,6 +69,9 @@ def http(monkeypatch: pytest.MonkeyPatch) -> Iterator[Http]:
         sede="SEDE 3 CRA 19 # 10-52",
         prrga=False,
         Contingencia="Accidente de trabajo",
+        sgndo_nmbre="  ",
+        prmr_aplldo="Pérez",
+        sgndo_aplldo="Díaz",
         nmbrs="Eva",
         apllds="Gil",
         clse_atencn="Ambulatoria quirúrgica",
@@ -132,8 +134,8 @@ def test_page_and_both_exports_share_values_and_filters(http: Http) -> None:
         sheet = book.read("xl/worksheets/sheet1.xml").decode()
     assert all(f"<t>{label}</t>" in sheet for label, _ in EXPECTED.values())
     assert 'r="B2" t="inlineStr"><is><t xml:space="preserve">001</t>' in sheet
-    assert 'r="H2" t="inlineStr"><is><t xml:space="preserve">02/01/2026</t>' in sheet
-    assert 'r="M2"><v>3</v>' in sheet
+    assert 'r="G2" t="inlineStr"><is><t xml:space="preserve">02/01/2026</t>' in sheet
+    assert 'r="L2"><v>3</v>' in sheet
     assert 'r="A3"' in sheet
 
 
@@ -178,6 +180,10 @@ class SearchReader:
             db.executescript("""
                 CREATE TABLE tbIncapacidad (unco_hstra, cnsctvo_incpcdds, fcha_incpcdd,
                     ds_incpcdd, prrga, unco_clse_atncn, unco_tpo_cntngnca);
+                CREATE TABLE tbIncapacidadEvolucion (unco_rlcn_crnlgca_evlcn, cnsctvo_incpcdds,
+                    fcha_incpcdd, ds_incpcdd, prrga, unco_clse_atncn, unco_tpo_cntngnca);
+                CREATE TABLE tbRelacionCronologicaEvolucion (unco, unco_hstrs_clncs, fcha_atncn,
+                    unco_dgnstco, unco_prfsnls_sld_espcldd);
                 CREATE TABLE tbHistoriasClinicas (unco, fcha_atncn, Unco_sde_pnto_atncn,
                     Unco_afldo_emprsa, unco_dgnstco, unco_prfsnls_sld_espcldd);
                 CREATE TABLE tbSedesPuntosAtencion (unco, unco_sde);
@@ -200,6 +206,8 @@ class SearchReader:
                     (3, 3, '2026-01-31', 1, 1, NULL, NULL),
                     (4, 4, '2026-01-31', 1, 0, NULL, NULL),
                     (5, 5, '2026-02-01', 1, 0, NULL, NULL);
+                INSERT INTO tbIncapacidadEvolucion VALUES (1, 6, '2026-01-31', 1, 0, NULL, NULL);
+                INSERT INTO tbRelacionCronologicaEvolucion VALUES (1, 4, '2026-01-04', NULL, NULL);
                 INSERT INTO tbHistoriasClinicas VALUES
                     (1, '2026-01-01', NULL, 1, NULL, NULL),
                     (2, '2026-01-02', NULL, 2, NULL, NULL),
@@ -254,6 +262,12 @@ def test_search_filters_the_full_dataset_before_pagination_and_exports(
         assert result.status_code == 200
         assert result.headers["X-Total-Count"] == str(len(ids))
         assert [row["cnsctvo_incpcdds"] for row in result.json()] == ids
+
+    evolution = client.get(
+        BASE, params=params | {"empresas": [9], "search": "", "offset": 0, "limit": 10},
+        headers=AUTH,
+    )
+    assert [row["cnsctvo_incpcdds"] for row in evolution.json()] == [4, 6]
 
     params |= {"columnas": ["cnsctvo_incpcdds:text"], "offset": 1}
     response = client.get(BASE + "/export", params=params | {"formato": "csv"}, headers=AUTH)
@@ -366,3 +380,17 @@ def test_company_catalog(http: Http) -> None:
     assert response.status_code == 200
     assert response.json() == [{"id": 3, "nombre": "Empresa"}]
     assert "FROM tbEmpresas" in reader.calls[0][0].sql
+
+
+def test_names_are_normalized_and_missing_second_names_are_none() -> None:
+    from nexora.statistics.application.incapacities import transform_row
+
+    row = transform_row({
+        "prmr_nmbre": "JOSÉ", "sgndo_nmbre": None, "prmr_aplldo": "NÚÑEZ",
+        "sgndo_aplldo": "", "nmbrs": "Ángela", "apllds": "Güiza Ñ-Ó",
+    })
+    assert [row[k] for k in ("prmr_nmbre", "sgndo_nmbre", "prmr_aplldo", "sgndo_aplldo")] == [
+        "JOSE", "NONE", "NUNEZ", "NONE",
+    ]
+    assert row["nombre_medico"] == "Angela Guiza N-O"
+    assert "empresa" not in row
