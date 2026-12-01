@@ -200,6 +200,7 @@ export default function ManagementSecretariatPage() {
       <ReportFilters
         idPrefix={report.idPrefix}
         api={report.api}
+        productLineFilter={false}
         consulting={facturasStatus === "loading"}
         hasResults={hasResults || uploading || Boolean(uploadError)}
         onConsult={consult}
