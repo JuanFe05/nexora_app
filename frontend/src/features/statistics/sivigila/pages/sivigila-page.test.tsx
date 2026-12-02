@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -107,6 +108,7 @@ it("switches event group headers locally and shows an empty tab title", async ()
   }
   await user.click(screen.getByRole("tab", { name: /^Varicela/ }));
   expect(await screen.findByText("No hay atenciones de Varicela para este período.")).toBeVisible();
+  assertEmptyResults("Resultados", "Exportar a Excel");
   expect(reportCalls()).toHaveLength(1);
 });
 
@@ -119,8 +121,10 @@ it("shows the safe 502 error and retries the same report", async () => {
   await ready();
   dates();
   fireEvent.click(consult());
+  assertLoadingResults("Resultados", "Exportar a Excel");
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
+  assertEmptyResults("Resultados", "Exportar a Excel");
   expect(reportCalls()).toHaveLength(1);
   vi.mocked(httpClient.get).mockResolvedValue(report);
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -128,7 +132,7 @@ it("shows the safe 502 error and retries the same report", async () => {
   expect(reportCalls()).toHaveLength(2);
 });
 
-it("offers only PDF and Excel exports, from Análisis, using the processed report without a new query", async () => {
+it("offers PDF and Excel exports using the processed report without a new query", async () => {
   const user = userEvent.setup();
   const file = new Blob(["synthetic"]);
   vi.mocked(httpClient.post).mockResolvedValue(file);
@@ -145,7 +149,8 @@ it("offers only PDF and Excel exports, from Análisis, using the processed repor
   for (const label of ["General", "Evento IRA", "Evento EDA", "Dengue"]) {
     await user.click(screen.getByRole("tab", { name: new RegExp(`^${label}`) }));
     expect(await screen.findByRole("columnheader", { name: /^Grupo/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^Exportar/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exportar a PDF" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Exportar a Excel" })).toBeEnabled();
   }
 });
 
@@ -158,4 +163,17 @@ it("reports an export failure without leaking details", async () => {
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(downloadBlob).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Exportar a PDF" })).toBeEnabled();
+});
+
+it("shows the General results table when the report has no records", async () => {
+  report = { ...report, total_registros: 0, pestanas: { general: [], ira: [], eda: [], dengue: [], varicela: [], rabia: [] } };
+  render(<SivigilaPage />, { wrapper: ToastProvider });
+  await ready();
+  dates();
+  fireEvent.click(consult());
+  await screen.findByText("No hay atenciones para este período.");
+  assertEmptyResults("Resultados", "Exportar a Excel");
+  fireEvent.click(screen.getByRole("tab", { name: "Análisis" }));
+  assertEmptyResults("Resultados", "Exportar a Excel", true);
+  expect(screen.getByRole("table", { name: "Notificación IRA" })).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -184,6 +185,7 @@ it("shows warnings and empty datasets without another query", async () => {
   expect(await screen.findByText("No hay facturas detalladas para este período.")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: /^Admisiones/ }));
   expect(await screen.findByText("No hay admisiones para este período.")).toBeVisible();
+  assertEmptyResults("Admisiones");
   expect(reportCalls()).toHaveLength(1);
 });
 
@@ -195,8 +197,15 @@ it("reports a safe error, retries, and clears results", async () => {
   render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  assertLoadingResults("Facturas Detalladas");
+  fireEvent.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
+  assertLoadingResults("Ser Laboral");
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
+  assertEmptyResults("Ser Laboral");
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: /^Análisis/ }));
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
+  assertEmptyResults("Facturas Detalladas");
   expect(screen.getByRole("button", { name: "Cargar CSV Ser Laboral" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
   vi.mocked(httpClient.get).mockResolvedValue(report);
@@ -425,4 +434,32 @@ it("shows safe analysis export failures and re-enables buttons", async () => {
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar PDF" })).toBeEnabled();
   expect(downloadBlob).not.toHaveBeenCalled();
+});
+
+it("keeps the selected page size when the default results return zero", async () => {
+  report.facturas = []; report.admisiones = []; report.total_facturas = 0; report.total_admisiones = 0;
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
+  dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  const pageSize = screen.getByRole("combobox", { name: "Registros por página" });
+  fireEvent.change(pageSize, { target: { value: "25" } });
+  await screen.findByText("No hay facturas detalladas para este período.");
+  expect(screen.getByRole("combobox", { name: "Registros por página" })).toHaveValue("25");
+});
+
+it("keeps Admisiones active while retrying a failed query", async () => {
+  vi.mocked(httpClient.get).mockImplementation(async (url) => {
+    if (url.startsWith(`${path}?`)) throw new ApiError(502, "private detail", null);
+    return [];
+  });
+  render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
+  dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  await screen.findByRole("button", { name: "Reintentar" });
+  fireEvent.click(screen.getByRole("tab", { name: /^Admisiones/ }));
+  assertEmptyResults("Admisiones");
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  assertLoadingResults("Admisiones");
+  await screen.findByRole("button", { name: "Reintentar" });
+  assertEmptyResults("Admisiones");
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -81,6 +82,7 @@ it("shows all transformed values, scrolls horizontally and pages the applied fil
   await screen.findByText("000123");
   const table = screen.getByRole("table", { name: "Resultados" });
   expect(table.closest(".overflow-x-auto")).not.toBeNull();
+  expect(screen.queryByRole("searchbox", { name: "Buscar en Resultados" })).not.toBeInTheDocument();
   expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(headers);
   expect(within(table).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(cells);
   dates("2024-01-20");
@@ -93,37 +95,7 @@ it("shows all transformed values, scrolls horizontally and pages the applied fil
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
-it("debounces search, resets pagination and omits a blank search", async () => {
-  const user = userEvent.setup();
-  await mount();
-  dates();
-  fireEvent.click(consult());
-  await screen.findByText("000123");
-  await user.click(screen.getByRole("button", { name: "Página siguiente" }));
-  await waitFor(() => expect(httpClient.getWithMeta).toHaveBeenCalledTimes(2));
-  expect(parse(vi.mocked(httpClient.getWithMeta).mock.lastCall![0]).searchParams.get("offset")).toBe("10");
-  await screen.findByText("000123");
-
-  const search = screen.getByRole("searchbox", { name: "Buscar en Resultados" });
-  fireEvent.change(search, { target: { value: "Álv" } });
-  fireEvent.change(search, { target: { value: "  Álvarez & 001  " } });
-  expect(httpClient.getWithMeta).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
-  await waitFor(() => expect(httpClient.getWithMeta).toHaveBeenCalledTimes(3));
-  const params = parse(vi.mocked(httpClient.getWithMeta).mock.lastCall![0]).searchParams;
-  expect(params.get("search")).toBe("Álvarez & 001");
-  expect(params.get("offset")).toBe("0");
-  expect(params.get("fecha_inicial")).toBe("2024-01-01");
-  expect(params.get("fecha_final")).toBe("2024-01-31");
-  await screen.findByText("000123");
-
-  fireEvent.change(search, { target: { value: "   " } });
-  await waitFor(() => expect(httpClient.getWithMeta).toHaveBeenCalledTimes(4));
-  expect(parse(vi.mocked(httpClient.getWithMeta).mock.lastCall![0]).searchParams.has("search")).toBe(false);
-  expect(httpClient.getBlob).not.toHaveBeenCalled();
-});
-
-it.each(["csv", "xlsx"] as const)("exports all 27 columns to %s with the same applied company/date filters and search even after hiding a column", async (format) => {
+it.each(["csv", "xlsx"] as const)("exports all 27 columns to %s with the same applied company/date filters even after hiding a column", async (format) => {
   const user = userEvent.setup();
   await mount();
   dates();
@@ -134,12 +106,9 @@ it.each(["csv", "xlsx"] as const)("exports all 27 columns to %s with the same ap
   await user.keyboard("{Escape}");
   fireEvent.click(consult());
   await screen.findByText("000123");
-  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar en Resultados" }), { target: { value: "  Álvarez & 001  " } });
-  await waitFor(() => expect(httpClient.getWithMeta).toHaveBeenCalledTimes(2));
   const list = parse(vi.mocked(httpClient.getWithMeta).mock.lastCall![0]);
   expect(list.searchParams.getAll("empresas")).toEqual(["11", "22"]);
-  expect(list.searchParams.get("search")).toBe("Álvarez & 001");
-  await screen.findByText("000123");
+  expect(list.searchParams.has("search")).toBe(false);
   await user.click(screen.getByRole("button", { name: /Columnas visibles/ }));
   expect(screen.getAllByRole("checkbox")).toHaveLength(27);
   await user.click(screen.getByRole("checkbox", { name: "Descripción IPS" }));
@@ -153,13 +122,29 @@ it.each(["csv", "xlsx"] as const)("exports all 27 columns to %s with the same ap
   const [path, options] = vi.mocked(httpClient.getBlob).mock.lastCall!;
   const exported = parse(path);
   expect(exported.pathname).toBe(`${endpoint}/export`);
-  for (const key of ["fecha_inicial", "fecha_final", "empresas", "search"]) {
+  for (const key of ["fecha_inicial", "fecha_final", "empresas"]) {
     expect(exported.searchParams.getAll(key)).toEqual(list.searchParams.getAll(key));
   }
   expect(exported.searchParams.get("formato")).toBe(format);
   expect(exported.searchParams.getAll("columnas")).toEqual(exportKeys);
   const actualKeys = new Set<string>();
   exported.searchParams.forEach((_, key) => actualKeys.add(key));
-  expect(actualKeys).toEqual(new Set(["fecha_inicial", "fecha_final", "empresas", "search", "formato", "columnas"]));
+  expect(actualKeys).toEqual(new Set(["fecha_inicial", "fecha_final", "empresas", "formato", "columnas"]));
   expect(options?.signal).toBeInstanceOf(AbortSignal);
+});
+
+it("keeps the results table on a failed and empty query", async () => {
+  vi.mocked(httpClient.getWithMeta)
+    .mockRejectedValueOnce(new Error("source failed"))
+    .mockResolvedValueOnce({ data: [], headers: new Headers() });
+  await mount();
+  dates();
+  fireEvent.click(consult());
+  assertLoadingResults("Resultados");
+  const retry = await screen.findByRole("button", { name: "Reintentar" });
+  assertEmptyResults("Resultados");
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("table", { name: "Resultados" })).toHaveAttribute("aria-busy", "false"));
+  assertEmptyResults("Resultados");
 });

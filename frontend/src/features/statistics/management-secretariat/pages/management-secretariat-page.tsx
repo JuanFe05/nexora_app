@@ -19,6 +19,7 @@ import { managementSecretariatApi } from "../api/management-secretariat-api";
 import { managementSecretariatColumns, managementSecretariatExportColumns, managementSecretariatVisibleColumns, type ManagementSecretariatRow } from "../columns";
 
 const report: ReportDefinition<ManagementSecretariatRow> = {
+  stableQueryLayout: true,
   idPrefix: "management-secretariat-invoices",
   icon: <BriefcaseIcon />,
   title: "Facturas Detalladas",
@@ -29,7 +30,6 @@ const report: ReportDefinition<ManagementSecretariatRow> = {
   columns: managementSecretariatColumns,
   exportColumns: managementSecretariatExportColumns,
   defaultVisibleColumns: managementSecretariatVisibleColumns,
-  searchable: true,
 };
 
 const unifiedExportColumns: ExportColumn[] = managementSecretariatExportColumns;
@@ -38,7 +38,8 @@ type FacturasStatus = "idle" | "loading" | "success" | "error";
 type ResultTab = "facturas" | "ser-laboral";
 
 /** Tabla Ser Laboral proyectada al contrato de 30 columnas de Secretaría Gerencia. */
-function SerLaboralResults({ rows, visible, onVisibleChange }: {
+function SerLaboralResults({ rows, visible, onVisibleChange, loading }: {
+  loading: boolean;
   rows: GeneralConsumptionRow[];
   visible: string[];
   onVisibleChange: (columns: string[]) => void;
@@ -59,7 +60,8 @@ function SerLaboralResults({ rows, visible, onVisibleChange }: {
       columns={columns}
       rows={pageRows}
       getRowId={(row) => start + pageRows.indexOf(row)}
-      loading={false}
+      loading={loading}
+      stableQueryLayout
       total={rows.length}
       page={page}
       pageSize={pageSize}
@@ -96,14 +98,13 @@ export default function ManagementSecretariatPage() {
   const facturasReady = facturasStatus === "success";
   const serReady = serLaboral !== null;
   const hasResults = Boolean(applied) || serReady;
-  // Ninguna pestaña existe hasta que su proceso termina bien; si solo una existe, esa queda activa.
-  const activeTab: ResultTab = (tab === "facturas" && facturasReady) || (tab === "ser-laboral" && serReady)
-    ? tab
-    : facturasReady ? "facturas" : "ser-laboral";
+  const facturasAvailable = Boolean(applied);
+  const activeTab: ResultTab = tab === "ser-laboral" && serReady
+    ? "ser-laboral"
+    : facturasAvailable ? "facturas" : "ser-laboral";
 
   const onFacturasStatus = useCallback((status: FacturasStatus) => {
     setFacturasStatus(status);
-    if (status === "success") setTab("facturas");
   }, []);
   const onFacturasSummary = useCallback((summary: { total: number; search: string }) => {
     setFacturasSummary(summary);
@@ -115,6 +116,7 @@ export default function ManagementSecretariatPage() {
   }
 
   function consult(filters: Filters) {
+    setTab("facturas");
     setFacturasStatus("loading");
     setFacturasSummary({ total: 0, search: "" });
     setApplied((current) => ({ filters, revision: (current?.revision ?? 0) + 1 }));
@@ -223,7 +225,7 @@ export default function ManagementSecretariatPage() {
           </>
         }
       />
-      {(facturasReady || serReady) && (
+      {(facturasAvailable || serReady) && (
         <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
           <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Ser Laboral en un solo archivo.</p>
           <ExportMenu
@@ -242,7 +244,7 @@ export default function ManagementSecretariatPage() {
         <Tabs value={activeTab} onValueChange={(value) => setTab(value as ResultTab)} className="min-w-0">
           {(facturasReady || serReady) && (
             <TabsList aria-label="Pestañas de Secretaría Gerencia">
-              {facturasReady && <TabsTrigger value="facturas">Facturas Detalladas<span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{facturasSummary.total}</span></TabsTrigger>}
+              {facturasAvailable && <TabsTrigger value="facturas">Facturas Detalladas<span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{facturasSummary.total}</span></TabsTrigger>}
               {serReady && <TabsTrigger value="ser-laboral">Ser Laboral<span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{serLaboral.total}</span></TabsTrigger>}
             </TabsList>
           )}
@@ -268,7 +270,7 @@ export default function ManagementSecretariatPage() {
                   <p>Total: {serLaboral.total} · Omitidas: {serLaboral.omitidas}</p>
                   {serLaboral.advertencias.length > 0 && <ul className="mt-2 list-disc pl-5">{serLaboral.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>}
                 </div>
-                <SerLaboralResults key={serLaboral.ser_laboral_id} rows={serLaboral.filas} visible={visibleSerLaboral} onVisibleChange={setVisibleSerLaboral} />
+                <SerLaboralResults key={serLaboral.ser_laboral_id} rows={serLaboral.filas} loading={facturasStatus === "loading"} visible={visibleSerLaboral} onVisibleChange={setVisibleSerLaboral} />
               </div>
             )}
           </TabsPanel>

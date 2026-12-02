@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-error-toast";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -21,9 +21,16 @@ const formats = [["csv", "CSV"], ["xlsx", "Excel (.xlsx)"]] as const;
 
 type State = { status: "idle" | "loading" } | { status: "error"; message: string } | { status: "ready"; report: QualitySurveysReport };
 
-function SurveyResults({ report, filters }: { report: QualitySurveysReport; filters: Filters }) {
+const emptyReport: QualitySurveysReport = { rows: [], total: 0 };
+const ignoreSearch = () => {};
+
+function SurveyResults({ report, filters, loading, error }: {
+  report: QualitySurveysReport;
+  filters: Filters;
+  loading: boolean;
+  error: { message: string; onRetry: () => void } | null;
+}) {
   const [visible, setVisible] = useState(allColumnIds);
-  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
@@ -35,12 +42,8 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
     const column = columnsById.get(id);
     return column ? [column] : [];
   });
-  const term = search.trim().toLocaleLowerCase("es");
-  const matches = term ? report.rows.filter((row) =>
-    qualitySurveyColumns.some(({ id }) => String(row[id] ?? "").toLocaleLowerCase("es").includes(term)),
-  ) : report.rows;
   const start = (page - 1) * pageSize;
-  const pageRows = matches.slice(start, start + pageSize);
+  const pageRows = report.rows.slice(start, start + pageSize);
 
   async function exportData(format: QualitySurveysFormat) {
     if (exportController.current) return;
@@ -64,18 +67,21 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
     <DataTable
       compact
       title="Resultados"
-      description="La búsqueda solo afecta la tabla. La descarga usa los filtros aplicados y las columnas visibles."
+      description="La descarga usa los filtros aplicados y las columnas visibles."
       columns={columns}
       rows={pageRows}
       getRowId={(row) => start + pageRows.indexOf(row)}
-      loading={false}
-      total={term ? matches.length : report.total}
+      loading={loading}
+      stableQueryLayout
+      error={error}
+      total={report.total}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
       onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
-      search={search}
-      onSearchChange={(value) => { setSearch(value); setPage(1); }}
+      search=""
+      onSearchChange={ignoreSearch}
+      showSearch={false}
       emptyState={{ title: "No hay encuestas de calidad para este período.", description: "Prueba con otro período o modifica los filtros." }}
       headerAction={<>
         <ColumnVisibilityMenu columns={qualitySurveyColumns} value={visible} onChange={setVisible} />
@@ -94,9 +100,8 @@ function SurveyResults({ report, filters }: { report: QualitySurveysReport; filt
 }
 
 export default function QualitySurveysPage() {
-  const [applied, setApplied] = useState<{ filters: Filters } | null>(null);
+  const [applied, setApplied] = useState<{ filters: Filters; revision: number } | null>(null);
   const [state, setState] = useState<State>({ status: "idle" });
-  useErrorToast(state.status === "error" ? state.message : undefined);
   const consulting = state.status === "loading";
 
   useEffect(() => {
@@ -110,7 +115,7 @@ export default function QualitySurveysPage() {
 
   function consult(filters: Filters) {
     setState({ status: "loading" });
-    setApplied({ filters });
+    setApplied((current) => ({ filters, revision: (current?.revision ?? 0) + 1 }));
   }
 
   return (
@@ -118,11 +123,13 @@ export default function QualitySurveysPage() {
       <PageHeader icon={<CheckIcon />} title="Encuestas de Calidad" description="Consulta y exporta los registros de Facturas Detalladas y Admisiones en un mismo período." />
       <ReportFilters idPrefix="quality-surveys" api={qualitySurveysApi} productLineFilter={false} consulting={consulting} hasResults={Boolean(applied)} onConsult={consult} onClear={() => { setApplied(null); setState({ status: "idle" }); }} />
       {state.status === "idle" && <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2><p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p></Card>}
-      {consulting && <Card role="status" className="flex items-center gap-3"><Spinner aria-hidden="true" role="presentation" /><span className="text-sm text-gray-500 dark:text-gray-400">Consultando registros…</span></Card>}
-      {state.status === "error" && <Card className="space-y-3">
-        <Button type="button" variant="outline" onClick={() => { if (applied) consult(applied.filters); }}>Reintentar</Button>
-      </Card>}
-      {state.status === "ready" && applied && <SurveyResults report={state.report} filters={applied.filters} />}
+      {applied && <SurveyResults
+        key={applied.revision}
+        report={state.status === "ready" ? state.report : emptyReport}
+        filters={applied.filters}
+        loading={consulting}
+        error={state.status === "error" ? { message: state.message, onRetry: () => consult(applied.filters) } : null}
+      />}
     </div>
   );
 }

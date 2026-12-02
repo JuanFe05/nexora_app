@@ -6,7 +6,7 @@ import type { GeneralConsumptionRow } from "../types";
 const ignoreSearch = () => {};
 
 /** Ambas pestañas reutilizan claves, encabezados y celdas, derivando las 40 columnas sin duplicar definiciones. */
-export function ConsumptionTable({ title, rows, visible, onVisibleChange, emptyTitle, exportAction }: {
+export function ConsumptionTable({ title, rows, visible, onVisibleChange, emptyTitle, exportAction, error, loading = false }: {
   title: string;
   rows: GeneralConsumptionRow[];
   visible: string[];
@@ -14,6 +14,8 @@ export function ConsumptionTable({ title, rows, visible, onVisibleChange, emptyT
   emptyTitle: string;
   /** Se muestra justo después de «Columnas visibles». */
   exportAction?: ReactNode;
+  loading?: boolean;
+  error?: { message: string; onRetry: () => void } | null;
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -26,7 +28,9 @@ export function ConsumptionTable({ title, rows, visible, onVisibleChange, emptyT
       columns={generalConsumptionColumns.filter((column) => visible.includes(column.id))}
       rows={pageRows}
       getRowId={(row) => start + pageRows.indexOf(row)}
-      loading={false}
+      loading={loading}
+      stableQueryLayout
+      error={error}
       total={rows.length}
       page={page}
       pageSize={pageSize}

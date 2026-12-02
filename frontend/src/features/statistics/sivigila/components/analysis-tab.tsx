@@ -49,12 +49,13 @@ function fileBase(title: string) {
 }
 
 /** Ambos botones exportan el mismo resultado procesado que se muestra abajo; el backend no vuelve a consultar SQL Server. */
-function ExportActions({ report }: { report: SivigilaReport }) {
+export function SivigilaExportActions({ report, disabled = false }: { report: SivigilaReport | null; disabled?: boolean }) {
   const [exporting, setExporting] = useState<ExportKind | null>(null);
   const notifyError = useNotifyError();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function run(kind: ExportKind) {
+    if (!report || disabled || controller.current) return;
     const abort = new AbortController();
     controller.current = abort;
     setExporting(kind);
@@ -72,11 +73,11 @@ function ExportActions({ report }: { report: SivigilaReport }) {
   }
   return (
     <div className="flex flex-wrap items-center justify-end gap-3">
-      <Button type="button" variant="outline" onClick={() => void run("pdf")} disabled={exporting !== null} aria-busy={exporting === "pdf"}>
+      <Button type="button" variant="outline" onClick={() => void run("pdf")} disabled={disabled || !report || exporting !== null} aria-busy={exporting === "pdf"}>
         {exporting === "pdf" && <Spinner aria-hidden="true" role="presentation" />}
         {exporting === "pdf" ? "Exportando PDF…" : "Exportar a PDF"}
       </Button>
-      <Button type="button" variant="outline" onClick={() => void run("xlsx")} disabled={exporting !== null} aria-busy={exporting === "xlsx"}>
+      <Button type="button" variant="outline" onClick={() => void run("xlsx")} disabled={disabled || !report || exporting !== null} aria-busy={exporting === "xlsx"}>
         {exporting === "xlsx" && <Spinner aria-hidden="true" role="presentation" />}
         {exporting === "xlsx" ? "Exportando Excel…" : "Exportar a Excel"}
       </Button>
@@ -84,13 +85,13 @@ function ExportActions({ report }: { report: SivigilaReport }) {
   );
 }
 
-export function AnalysisTab({ report }: { report: SivigilaReport }) {
+export function AnalysisTab({ report, showHeader = true }: { report: SivigilaReport; showHeader?: boolean }) {
   return (
     <div className="min-w-0 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {showHeader && <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
-        <ExportActions report={report} />
-      </div>
+        <SivigilaExportActions report={report} />
+      </div>}
       <Card className="text-center">
         <h2 className="text-xl font-bold tracking-wide text-gray-800 dark:text-white/90">{report.titulo}</h2>
         <p className="text-sm font-semibold tracking-wider text-brand-600 dark:text-brand-400">{report.subtitulo}</p>

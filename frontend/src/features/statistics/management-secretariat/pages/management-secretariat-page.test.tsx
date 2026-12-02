@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -184,6 +185,8 @@ it("shows only the Facturas Detalladas tab after a successful consultation witho
   await consultFacturas(user);
 
   expect(await screen.findByText("Sede consultada")).toBeVisible();
+  expect(screen.queryByRole("searchbox", { name: "Buscar en Facturas Detalladas" })).not.toBeInTheDocument();
+  expect(new URLSearchParams(vi.mocked(httpClient.getWithMeta).mock.lastCall![0].split("?")[1]).has("buscar")).toBe(false);
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Facturas Detalladas1"]);
   expect(screen.getByRole("tab", { name: /^Facturas Detalladas/ })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("heading", { level: 2, name: "Resultados" })).toBeVisible();
@@ -212,10 +215,11 @@ it.each([
   expect(path).toBe("/statistics/administrative/management-secretariat/detailed-invoices/export");
   const params = new URLSearchParams(query);
   expect(params.getAll("formato")).toEqual([format]);
+  expect(params.has("buscar")).toBe(false);
   expect(params.getAll("columnas")).toEqual(columnIds);
 });
 
-it("keeps the Ser Laboral tab and its rows when the consultation fails, and hides the Facturas tab", async () => {
+it("keeps the failed Facturas table visible without discarding Ser Laboral", async () => {
   const user = userEvent.setup();
   vi.mocked(uploadSerLaboral).mockResolvedValue(serReport());
   vi.mocked(httpClient.getWithMeta).mockRejectedValue(new ApiError(500, "Fallo de la fuente", null));
@@ -227,8 +231,8 @@ it("keeps the Ser Laboral tab and its rows when the consultation fails, and hide
 
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. Intenta de nuevo.");
   expect(screen.getAllByRole("alert")).toHaveLength(1);
-  expect(screen.queryByRole("tab", { name: /^Facturas Detalladas/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: /^Ser Laboral/ })).toHaveAttribute("aria-selected", "true");
+  assertEmptyResults("Facturas Detalladas");
+  await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
   expect(screen.getByText("Sede importada")).toBeVisible();
 });
 
@@ -360,4 +364,38 @@ it("keeps a replacement Ser Laboral upload when an earlier export expires", asyn
 
   expect(screen.getByRole("tab", { name: /Ser Laboral.*2/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Exportar datos unidos" })).toBeEnabled();
+});
+
+it("keeps the results table when Facturas returns no rows", async () => {
+  vi.mocked(httpClient.getWithMeta).mockResolvedValue({ data: [], headers: new Headers() });
+  const user = userEvent.setup();
+  render(<ManagementSecretariatPage />, { wrapper: ToastProvider });
+  await consultFacturas(user);
+  await screen.findByRole("tab", { name: /^Facturas Detalladas/ });
+  await waitFor(() => expect(screen.getByRole("table", { name: "Facturas Detalladas" })).toHaveAttribute("aria-busy", "false"));
+  assertEmptyResults("Facturas Detalladas");
+});
+
+it("keeps the Facturas table and both loading indicators visible during consultation", async () => {
+  vi.mocked(httpClient.getWithMeta).mockReturnValueOnce(new Promise(() => {}));
+  const user = userEvent.setup();
+  render(<ManagementSecretariatPage />, { wrapper: ToastProvider });
+  await consultFacturas(user);
+  assertLoadingResults("Facturas Detalladas");
+});
+
+it("keeps the query indicators visible when switching to imported Ser Laboral", async () => {
+  vi.mocked(httpClient.getWithMeta).mockReturnValueOnce(new Promise(() => {}));
+  vi.mocked(uploadSerLaboral).mockResolvedValue(serReport());
+  const user = userEvent.setup();
+  render(<ManagementSecretariatPage />, { wrapper: ToastProvider });
+  fireEvent.change(screen.getByLabelText("Archivo CSV Ser Laboral"), { target: { files: [csv()] } });
+  await screen.findByText("Sede importada");
+  await consultFacturas(user);
+  await user.click(screen.getByRole("tab", { name: /^Ser Laboral/ }));
+  const panel = within(screen.getByRole("tabpanel"));
+  expect(panel.getByText("Consultando registros…")).toBeVisible();
+  const table = panel.getByRole("table", { name: "Ser Laboral" });
+  expect(within(table).getByText("Cargando registros…")).toBeVisible();
+  expect(panel.getByRole("navigation", { name: "Paginación" })).toBeVisible();
 });

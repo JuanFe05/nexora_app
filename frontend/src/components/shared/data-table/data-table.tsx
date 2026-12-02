@@ -30,15 +30,17 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   emptyState?: EmptyStateText;
   /** Smaller table typography for dense reports. */
   compact?: boolean;
+  /** Shows the report query status in the header and excludes stale totals after an error. */
+  stableQueryLayout?: boolean;
 };
 
-export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = [10, 25, 50, 100], compact = false, ...header }: DataTableProps<TRow>) {
+export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = [10, 25, 50, 100], compact = false, stableQueryLayout = false, ...header }: DataTableProps<TRow>) {
   const colSpan = columns.length + (rowActions ? 1 : 0);
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);
   return (
     <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
-      <CardHeader {...header} pageSizeOptions={pageSizeOptions} />
+      <CardHeader {...header} description={stableQueryLayout && loading ? "Consultando registros…" : header.description} pageSizeOptions={pageSizeOptions} />
       <div className="custom-scrollbar w-full overflow-x-auto">
         <Table aria-label={header.title} aria-busy={loading}>
           <TableHeader className="border-y border-gray-100 dark:border-gray-800">
@@ -58,7 +60,7 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
           </TableBody>
         </Table>
       </div>
-      <CardFooter total={total} page={page} pageSize={header.pageSize} onPageChange={onPageChange} loading={loading} />
+      <CardFooter total={stableQueryLayout && error ? 0 : total} page={stableQueryLayout && error ? 1 : page} pageSize={header.pageSize} onPageChange={onPageChange} loading={loading} />
     </section>
   );
 }

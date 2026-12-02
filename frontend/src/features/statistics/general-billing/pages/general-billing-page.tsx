@@ -5,6 +5,7 @@ import { defaultVisibleColumns, generalBillingColumns, generalBillingExportColum
 import type { GeneralBilling } from "../types";
 
 const report: ReportDefinition<GeneralBilling> = {
+  stableQueryLayout: true,
   idPrefix: "general-billing",
   icon: <ReceiptIcon />,
   title: "Facturación General",

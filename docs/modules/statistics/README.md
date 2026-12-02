@@ -4,6 +4,13 @@ Informes de ESTADISTICA. Lee datos de SQL Server (fuente externa, solo lectura) 
 capacidad reutilizable `integration_management`; PostgreSQL sigue siendo la base principal y no
 almacena los datos consultados.
 
+## Estados de resultados en Gestión Administrativa
+
+Como en **Informes → Facturas Detalladas**, la consulta muestra «Consultando registros…» en el
+encabezado de resultados y «Cargando registros…» dentro de la tabla. Si la consulta falla o no
+encuentra registros, la tabla mantiene sus columnas, controles y paginación; cuando no hay
+resultados, el contador muestra «Mostrando 0 a 0 de 0 registros».
+
 ## Informes disponibles
 
 - [Gestión de Incapacidades](incapacities.md): consulta directa, paginación y exportaciones CSV/XLSX.
@@ -506,8 +513,8 @@ selección o con varios municipios = GENERAL; sedes fuera de la tabla de equival
 asignan a una ciudad); solo rotula, los datos siguen los filtros. Las tablas IRA y EDA reproducen
 `NotificacionIRA.bas` y `NotificacionEDA.bas` (conteo por grupo de edad, por sexo F/M en EDA).
 
-Exportación (solo desde la pestaña Análisis, sin nueva consulta a SQL Server; el cliente envía el
-resultado ya procesado):
+La exportación está disponible en Análisis y en las tablas de eventos con registros. Ambos formatos
+usan el informe procesado, no solo las filas de la pestaña activa, sin consultar de nuevo SQL Server:
 
 - `POST /statistics/administrative/sivigila/export/pdf`: PDF real (`infrastructure/sivigila_pdf.py`),
   Carta horizontal, una página, solo las tablas de Análisis, centrado en ambos ejes, encabezados

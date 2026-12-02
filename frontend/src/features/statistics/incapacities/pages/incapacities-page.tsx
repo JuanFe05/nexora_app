@@ -10,6 +10,8 @@ import { incapacitiesApi as api } from "../api/incapacities-api";
 import { columns, exportColumns } from "../columns";
 import { IncapacityFilters } from "../components/incapacity-filters";
 
+const ignoreSearch = () => {};
+
 type ResultsProps = {
   filters: ReportFilters;
   visibleColumns: string[];
@@ -30,7 +32,7 @@ function IncapacityResults({ filters, visibleColumns, onVisibleColumnsChange, on
     <DataTable
       compact
       title="Resultados"
-      description={loading ? "Consultando registros…" : undefined}
+      stableQueryLayout
       columns={columns.filter(({ id }) => visibleColumns.includes(id))}
       rows={query.items}
       getRowId={(row) => query.items.indexOf(row) + (query.page - 1) * query.pageSize}
@@ -41,8 +43,9 @@ function IncapacityResults({ filters, visibleColumns, onVisibleColumnsChange, on
       pageSize={query.pageSize}
       onPageChange={query.setPage}
       onPageSizeChange={query.setPageSize}
-      search={query.search}
-      onSearchChange={query.setSearch}
+      search=""
+      onSearchChange={ignoreSearch}
+      showSearch={false}
       headerAction={<>
         <ColumnVisibilityMenu columns={columns} value={visibleColumns} onChange={onVisibleColumnsChange} />
         <ExportMenu
@@ -53,10 +56,9 @@ function IncapacityResults({ filters, visibleColumns, onVisibleColumnsChange, on
           ]}
           columns={exportColumns}
           visibleIds={visibleColumns}
-          // Loading also covers the debounce interval, so enabled exports use the term applied to the results.
           disabled={loading || Boolean(query.error) || query.total === 0}
           exportFile={async (selected, format, signal) => {
-            const file = await api.download(filters, query.search, selected, format, signal);
+            const file = await api.download(filters, "", selected, format, signal);
             if (signal.aborted) return;
             downloadBlob(file, `incapacidades_${filters.startDate}_${filters.endDate}.${format}`);
           }}

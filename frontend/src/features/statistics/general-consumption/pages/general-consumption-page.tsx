@@ -24,7 +24,6 @@ type State = { status: "idle" | "loading" } | { status: "error"; message: string
 export default function GeneralConsumptionPage() {
   const [applied, setApplied] = useState<{ filters: Filters; revision: number } | null>(null);
   const [state, setState] = useState<State>({ status: "idle" });
-  useErrorToast(state.status === "error" ? state.message : undefined);
   const [serLaboral, setSerLaboral] = useState<SerLaboralReport | null>(null);
   const [uploading, setUploading] = useState(false);
   const notifyError = useNotifyError();
@@ -90,9 +89,16 @@ export default function GeneralConsumptionPage() {
     return <ExportMenu label="Exportar" columns={generalConsumptionExportColumns} visibleIds={visible} disabled={!ready || uploading || rowCount === 0 || (table === "ser_laboral" && !serLaboral)} exportFile={(columns, format, signal) => exportData(columns, format, signal, table, filename)} />;
   }
   const report = state.status === "ready" ? state.report : null;
-  // Sin informe, la única pestaña posible es Ser Laboral, cargado antes que la consulta.
-  const visibleTabs = report ? TABS : TABS.filter(({ value }) => value === "ser-laboral");
-  const currentTab = report ? tab : "ser-laboral";
+  const queryError = state.status === "error" && applied
+    ? { message: state.message, onRetry: () => { setState({ status: "loading" }); setApplied({ ...applied }); } }
+    : null;
+  const hasQueryTables = Boolean(report || queryError || consulting);
+  const visibleTabs = hasQueryTables ? TABS : TABS.filter(({ value }) => value === "ser-laboral");
+  const currentTab = hasQueryTables ? tab : "ser-laboral";
+  useErrorToast(currentTab === "ser-laboral" ? queryError?.message : undefined);
+  const facturas = report?.facturas ?? [];
+  const admisiones = report?.admisiones ?? [];
+  const facturasTable = <ConsumptionTable title="Facturas Detalladas" rows={facturas} loading={consulting} error={queryError} exportAction={tableExport("facturas", facturas.length, "consumo-general-facturas-detalladas")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay facturas detalladas para este período." />;
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader icon={<CartIcon />} title="Consumo General" description="Consulta y analiza el consumo de Facturas Detalladas, Admisiones y Ser Laboral en un mismo período." />
@@ -111,26 +117,29 @@ export default function GeneralConsumptionPage() {
         <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Admisiones{serLaboral ? " + Ser Laboral" : ""} en un solo archivo.</p>
         <ExportMenu key={applied?.revision ?? "idle"} label="Exportar datos unidos" columns={generalConsumptionExportColumns} visibleIds={visible} disabled={!ready || uploading} exportFile={exportData} />
       </section>}
-      {consulting && <Card role="status" aria-live="polite" className="flex items-center gap-3"><Spinner aria-hidden="true" role="presentation" /><span className="text-sm text-gray-500 dark:text-gray-400">Consultando y procesando registros…</span></Card>}
-      {state.status === "error" && <Card className="space-y-3"><button type="button" onClick={() => { if (applied) consult(applied.filters); }} className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Reintentar</button></Card>}
-      {(report || serLaboral) && <div className="min-w-0 space-y-4">
+      {(hasQueryTables || serLaboral) && <div className="min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
         {report && report.advertencias.length > 0 && <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400"><p className="font-medium">Validaciones del procesamiento</p><ul className="mt-1 list-disc pl-5">{report.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul></div>}
         <Tabs value={currentTab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
           <TabsList aria-label="Pestañas de Consumo General">
             {visibleTabs.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}{value !== "analisis" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{value === "facturas" ? report?.total_facturas ?? 0 : value === "admisiones" ? report?.total_admisiones ?? 0 : serLaboral?.total ?? 0}</span>}</TabsTrigger>)}
           </TabsList>
-          {report && <TabsPanel value="analisis"><AnalysisTab indicators={report.indicadores} /></TabsPanel>}
-          {report && <TabsPanel value="facturas">
-            <ConsumptionTable title="Facturas Detalladas" rows={report.facturas} exportAction={tableExport("facturas", report.facturas.length, "consumo-general-facturas-detalladas")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay facturas detalladas para este período." />
+          {hasQueryTables && <TabsPanel value="analisis" className="space-y-4">
+            {(consulting || queryError || (facturas.length === 0 && admisiones.length === 0)) && facturasTable}
+            {report && <AnalysisTab indicators={report.indicadores} />}
           </TabsPanel>}
-          {report && <TabsPanel value="admisiones">
-            <ConsumptionTable title="Admisiones" rows={report.admisiones} exportAction={tableExport("admisiones", report.admisiones.length, "consumo-general-admisiones")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay admisiones para este período." />
+          {hasQueryTables && <TabsPanel value="facturas">{facturasTable}</TabsPanel>}
+          {hasQueryTables && <TabsPanel value="admisiones">
+            <ConsumptionTable title="Admisiones" rows={admisiones} loading={consulting} error={queryError} exportAction={tableExport("admisiones", admisiones.length, "consumo-general-admisiones")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay admisiones para este período." />
           </TabsPanel>}
-          <TabsPanel value="ser-laboral">
+          <TabsPanel value="ser-laboral" className="space-y-4">
+            {queryError && <Button variant="outline" onClick={queryError.onRetry}>Reintentar</Button>}
             {serLaboral ? <div className="space-y-4">
               <div role="status" className="text-sm text-gray-600 dark:text-gray-300"><p>Total: {serLaboral.total} · Omitidas: {serLaboral.omitidas}</p>{serLaboral.advertencias.length > 0 && <ul className="mt-2 list-disc pl-5">{serLaboral.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>}</div>
-              <ConsumptionTable key={serLaboral.ser_laboral_id} title="Ser Laboral" rows={serLaboral.filas} exportAction={tableExport("ser_laboral", serLaboral.filas.length, "consumo-general-ser-laboral")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay registros de Ser Laboral." />
-            </div> : <Card><p className="text-sm text-gray-500 dark:text-gray-400">Carga un CSV Ser Laboral para ver los registros.</p></Card>}
+              <ConsumptionTable key={serLaboral.ser_laboral_id} title="Ser Laboral" rows={serLaboral.filas} loading={consulting} exportAction={tableExport("ser_laboral", serLaboral.filas.length, "consumo-general-ser-laboral")} visible={visible} onVisibleChange={setVisible} emptyTitle="No hay registros de Ser Laboral." />
+            </div> : (consulting || queryError) ? (
+              <ConsumptionTable title="Ser Laboral" rows={[]} loading={consulting} exportAction={tableExport("ser_laboral", 0, "consumo-general-ser-laboral")} visible={visible} onVisibleChange={setVisible} emptyTitle="Carga un CSV Ser Laboral para ver los registros." />
+            ) : <Card><p className="text-sm text-gray-500 dark:text-gray-400">Carga un CSV Ser Laboral para ver los registros.</p></Card>}
           </TabsPanel>
         </Tabs>
       </div>}

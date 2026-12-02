@@ -24,6 +24,7 @@ export type ReportDefinition<TRow> = {
   exportColumns: readonly ExportColumn[];
   defaultVisibleColumns: string[];
   searchable?: boolean;
+  stableQueryLayout?: boolean;
 };
 const ignoreSearch = () => {};
 
@@ -58,7 +59,8 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
     <DataTable
       compact
       title={title}
-      description={query.loading ? "Consultando registros…" : undefined}
+      stableQueryLayout={report.stableQueryLayout}
+      description={query.loading && !report.stableQueryLayout ? "Consultando registros…" : undefined}
       columns={report.columns.filter((column) => visibleColumns.includes(column.id))}
       rows={query.items}
       // These sources have no unique line id; stable server order plus absolute position identifies each read-only row.

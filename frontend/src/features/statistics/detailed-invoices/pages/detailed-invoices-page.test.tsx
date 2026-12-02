@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http/api-error";
 import { httpClient } from "@/lib/http/http-client";
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 import DetailedInvoicesPage from "./detailed-invoices-page";
 vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({
@@ -82,6 +83,18 @@ const filterReady = (label: RegExp) =>
   waitFor(() =>
     expect(filter(label)).not.toHaveAttribute("aria-disabled", "true"),
   );
+it("shows the reference query and loading indicators without replacing the results table", async () => {
+  vi.mocked(httpClient.getWithMeta).mockResolvedValueOnce({ data: [], headers: new Headers() });
+  mount();
+  await filterReady(/Línea de Producto/);
+  dates();
+  fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  assertLoadingResults("Resultados");
+  await screen.findByText("No hay facturas para este período.");
+  assertEmptyResults("Resultados");
+  expect(screen.queryByText("Consultando registros…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Cargando registros…")).not.toBeInTheDocument();
+});
 function lastParams() {
   const calls = vi.mocked(httpClient.getWithMeta).mock.calls;
   return new URLSearchParams(calls[calls.length - 1][0].split("?")[1]);

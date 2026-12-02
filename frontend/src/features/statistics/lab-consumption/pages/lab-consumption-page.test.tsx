@@ -1,3 +1,4 @@
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -345,6 +346,7 @@ it("shows both empty analysis states and backend consultation warnings", async (
   fireEvent.click(screen.getByRole("tab", { name: /^Facturas Detalladas/ }));
   expect(await screen.findByRole("button", { name: "Exportar" })).toBeDisabled();
   expect(screen.getByText("No hay registros de Facturas Detalladas.")).toBeVisible();
+  assertEmptyResults("Facturas Detalladas");
 });
 it("keeps import available after a consultation failure and on successful retry", async () => {
   vi.mocked(httpClient.get).mockImplementation(async (url) => {
@@ -357,7 +359,16 @@ it("keeps import available after a consultation failure and on successful retry"
   expect(screen.getByText("La fecha inicial es obligatoria.")).toBeVisible();
   expect(screen.getByText("La fecha final es obligatoria.")).toBeVisible();
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  assertLoadingResults("Facturas Detalladas");
+  for (const label of ["Ser Laboral", "Annar Lab"]) {
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${label}`) }));
+    assertLoadingResults(label);
+  }
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe.");
+  assertEmptyResults("Annar Lab");
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: /^Análisis/ }));
+  assertEmptyResults("Facturas Detalladas");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Exportar datos unidos" })).not.toBeInTheDocument();
@@ -410,4 +421,21 @@ it("preserves successful sources during a failed requery and retry, then clears 
   fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
+});
+
+it("keeps Admisiones active while retrying a failed query", async () => {
+  vi.mocked(httpClient.get).mockImplementation(async (url) => {
+    if (url.startsWith(`${path}?`)) throw new ApiError(502, "private detail", null);
+    return [];
+  });
+  render(<LabConsumptionPage />, { wrapper: ToastProvider });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
+  dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  await screen.findByRole("button", { name: "Reintentar" });
+  fireEvent.click(screen.getByRole("tab", { name: /^Admisiones/ }));
+  assertEmptyResults("Admisiones");
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  assertLoadingResults("Admisiones");
+  await screen.findByRole("button", { name: "Reintentar" });
+  assertEmptyResults("Admisiones");
 });

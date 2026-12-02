@@ -1,3 +1,4 @@
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -112,11 +113,14 @@ it("shows safe 502 errors, retries and displays the Spanish empty state", async 
   await ready();
   dates();
   fireEvent.click(consult());
+  assertLoadingResults("Resultados");
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. La fuente de datos no está disponible. Intenta de nuevo.");
   expect(screen.queryByText("private detail")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
+  assertEmptyResults("Resultados");
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expect(await screen.findByText("No hay facturación general para este período.")).toBeVisible();
+  assertEmptyResults("Resultados");
   expect(screen.getByRole("status")).toHaveTextContent("Mostrando 0 a 0 de 0 registros");
   expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
   expect(httpClient.getWithMeta).toHaveBeenCalledTimes(2);

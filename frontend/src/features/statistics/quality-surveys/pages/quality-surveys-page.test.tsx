@@ -1,3 +1,4 @@
+import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -81,17 +82,15 @@ it("applies site and company values without applying product-line filters", asyn
   ]);
 });
 
-it("shows exactly the report columns and searches and pages without refetching", async () => {
+it("shows exactly the report columns and pages without a results search or refetching", async () => {
   const table = await consult();
   expect(table.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(headers);
   expect(table.getByText("Sede de prueba 1")).toBeVisible();
   expect(table.queryByText("Sede de prueba 11")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
   expect(table.getByText("Sede de prueba 11")).toBeVisible();
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "SEDE DE PRUEBA 1" } });
-  expect(table.getAllByRole("row")).toHaveLength(4);
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sin coincidencias" } });
-  expect(table.getByText("No se encontraron resultados")).toBeVisible();
+  expect(screen.queryByRole("searchbox", { name: "Buscar en Resultados" })).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Mostrando 11 a 11 de 11 registros");
   expect(queryCalls()).toHaveLength(1);
   expect(document.querySelector('input[type="file"]')).toBeNull();
 });
@@ -108,7 +107,6 @@ it.each([["csv", "CSV"], ["xlsx", "Excel (.xlsx)"]] as const)("exports only the 
   await user.keyboard("{Escape}");
   expect(table.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Sede", "Servicio", "Nombre"]);
   dates("2024-01-10", "2024-01-20");
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "11" } });
   await user.click(screen.getByRole("button", { name: "Exportar" }));
   expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["CSV", "Excel (.xlsx)"]);
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
@@ -129,11 +127,14 @@ it("handles a failed query, retries, and clears an empty result", async () => {
   vi.mocked(httpClient.get).mockRejectedValueOnce(new Error("detalle privado"));
   dates();
   fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+  assertLoadingResults("Resultados");
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo consultar el informe. Intenta de nuevo.");
   expect(screen.queryByText("detalle privado")).not.toBeInTheDocument();
+  assertEmptyResults("Resultados");
   vi.mocked(httpClient.get).mockResolvedValueOnce({ rows: [], total: 0 });
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expect(await screen.findByText("No hay encuestas de calidad para este período.")).toBeVisible();
+  assertEmptyResults("Resultados");
   expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
   expect(queryCalls().map(([url]) => url)).toEqual(Array(2).fill(`${path}?fecha_inicial=2024-01-01&fecha_final=2024-01-31`));
   fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { PulseIcon } from "@/icons";
 import { ReportFilters } from "../../shared/report-filters";
@@ -28,8 +26,7 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 /** Se monta al consultar: una solicitud alimenta todas las pestañas, así que cambiar de pestaña no vuelve a consultar. */
 function SivigilaResults({ filters, onLoadingChange }: { filters: Filters; onLoadingChange: (loading: boolean) => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
-  useErrorToast(state.status === "error" ? state.message : undefined);
-  const [tab, setTab] = useState<string>("analisis");
+  const [tab, setTab] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const retry = useCallback(() => { setState({ status: "loading" }); setRevision((value) => value + 1); }, []);
   useEffect(() => {
@@ -45,32 +42,28 @@ function SivigilaResults({ filters, onLoadingChange }: { filters: Filters; onLoa
     return () => onLoadingChange(false);
   }, [loading, onLoadingChange]);
 
-  if (state.status === "loading") return (
-    <Card role="status" aria-live="polite" className="flex items-center gap-3">
-      <Spinner aria-hidden="true" role="presentation" />
-      <span className="text-sm text-gray-500 dark:text-gray-400">Consultando y procesando registros…</span>
-    </Card>
-  );
-  if (state.status === "error") return (
-    <Card className="space-y-3">
-
-      <button type="button" onClick={retry} className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Reintentar</button>
-    </Card>
-  );
-  const { report } = state;
+  const report = state.status === "ready" ? state.report : null;
+  const queryError = state.status === "error" ? { message: state.message, onRetry: retry } : null;
+  const visibleTabs = TABS.filter(({ value }) => report || value !== "analisis");
+  const emptyReport = report?.total_registros === 0;
+  const defaultTab = report && !emptyReport ? "analisis" : "general";
+  const activeTab = tab && (tab !== "analisis" || report) ? tab : defaultTab;
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
+    <Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
       <TabsList aria-label="Pestañas de Notificación SIVIGILA">
-        {TABS.map(({ value, label }) => (
+        {visibleTabs.map(({ value, label }) => (
           <TabsTrigger key={value} value={value}>
             {label}
-            {value !== "analisis" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{report.pestanas[value].length}</span>}
+            {value !== "analisis" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{report?.pestanas[value].length ?? 0}</span>}
           </TabsTrigger>
         ))}
       </TabsList>
-      {TABS.map(({ value }) => (
-        <TabsPanel key={value} value={value}>
-          {value === "analisis" ? <AnalysisTab report={report} /> : <EventTable event={value} rows={report.pestanas[value]} />}
+      {visibleTabs.map(({ value }) => (
+        <TabsPanel key={value} value={value} className="space-y-4">
+          {value === "analisis" ? report && <>
+            {emptyReport && <EventTable event="general" report={report} loading={false} error={null} allowEmptyExport />}
+            <AnalysisTab report={report} showHeader={!emptyReport} />
+          </> : <EventTable event={value} report={report} loading={loading} error={queryError} />}
         </TabsPanel>
       ))}
     </Tabs>
