@@ -70,3 +70,42 @@ it("labels a TailAdmin date picker, shows dd/mm/aaaa, emits ISO dates and associ
   expect(input).toHaveValue("");
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it("changes month and year through the integrated selector and picks a day", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(
+    <DateField id="s" label="Fecha inicial" value="2026-12-15" onChange={onChange} />,
+  );
+  await user.click(screen.getByLabelText(/Fecha inicial/));
+  await user.click(screen.getByRole("button", { name: /Diciembre 2026/ }));
+  expect(screen.getByRole("button", { name: "Diciembre" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "Marzo" }));
+  await user.click(screen.getByRole("tab", { name: "Año" }));
+  await user.click(screen.getByRole("button", { name: "2025" }));
+  await user.click(screen.getByRole("button", { name: "Aplicar" }));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: /Marzo 2025/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("gridcell", { name: "10" }));
+  expect(onChange).toHaveBeenCalledWith("2025-03-10");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("closes on outside click and Escape, and Cancelar discards the draft", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  render(<DateField id="s" label="Fecha inicial" value="2026-12-15" onChange={vi.fn()} />);
+  await user.click(screen.getByLabelText(/Fecha inicial/));
+  await user.click(screen.getByRole("button", { name: /Diciembre 2026/ }));
+  await user.click(screen.getByRole("button", { name: "Marzo" }));
+  await user.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(screen.getByRole("button", { name: /Diciembre 2026/ })).toBeInTheDocument();
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toHaveAttribute("data-iso", "2026-12-16");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByLabelText(/Fecha inicial/));
+  await user.click(document.body);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
