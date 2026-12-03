@@ -119,7 +119,7 @@ incluyen en la imagen Docker.
 | `NEXORA_MSSQL_DRIVER` | `ODBC Driver 18 for SQL Server` | Driver ODBC (la imagen Docker instala `msodbcsql18`; en Windows hay que instalarlo) |
 | `NEXORA_MSSQL_TRUST_SERVER_CERTIFICATE` | `false` | Aceptar certificado no confiable (solo si la red lo exige) |
 | `NEXORA_MSSQL_CONNECT_TIMEOUT_SECONDS` | `10` | Tiempo de conexion |
-| `NEXORA_MSSQL_QUERY_TIMEOUT_SECONDS` | `120` | Tiempo maximo por consulta |
+| `NEXORA_MSSQL_QUERY_TIMEOUT_SECONDS` | `300` | Tiempo maximo por consulta |
 
 Ver [modulo statistics](../docs/modules/statistics/README.md).
 

@@ -33,7 +33,7 @@ class SqlServerConfig:
     driver: str = "ODBC Driver 18 for SQL Server"
     trust_server_certificate: bool = False
     connect_timeout_seconds: int = 10
-    query_timeout_seconds: int = 120
+    query_timeout_seconds: int = 300
 
 
 def _odbc_value(value: str) -> str:

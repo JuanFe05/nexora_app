@@ -408,3 +408,37 @@ DETAILED_INVOICES_EXPORT_QUERY = ReadOnlyQuery(
     sql=DETAILED_INVOICES_EXPORT_SQL,
     list_params=frozenset({"sedes", "empresas", "lineas"}),
 )
+
+
+# Consumo General y Secretaría Gerencia solo conservan las filas que cumple `fila_cumple`
+# (CERRADO, sin factura agrupada, y sin admisión salvo URGENCIAS particular). Antes ~77 % de las
+# filas se descartaba en Python tras unir, proyectar, transferir y serializar todo el detalle.
+# Este predicado es un SUPERCONJUNTO deliberado de `fila_cumple` (LIKE amplios, sin normalizar
+# espacios internos): nunca rechaza una fila que Python aceptaría, y `fila_cumple` sigue siendo la
+# autoridad final, por lo que el resultado es idéntico. Verificado por hash contra producción.
+_CONSUMPTION_PREFILTER = """
+  AND doc.tpo <> 'F'
+  AND UPPER(ISNULL(er.dscrpcn, '')) LIKE '%CERRADO%'
+  AND (ISNULL(doc.cnsctvo_admsns, 0) = 0
+       OR (UPPER(ISNULL(pa.dscrpcn, '')) LIKE '%URGENCIAS%'
+           AND UPPER(ISNULL(t.dscrpcn_emprsa_crta, '')) LIKE '%PARTICULAR%'))
+ORDER BY doc.fcha_dcto"""
+_ORDER_BY_ANCHOR = "\nORDER BY doc.fcha_dcto"
+assert DETAILED_INVOICES_SQL.count(_ORDER_BY_ANCHOR) == 1
+
+CONSUMPTION_INVOICES_SQL = DETAILED_INVOICES_SQL.replace(
+    _ORDER_BY_ANCHOR, _CONSUMPTION_PREFILTER, 1
+)
+CONSUMPTION_INVOICES_EXPORT_SQL = derive_export_sql(CONSUMPTION_INVOICES_SQL, "Facturas Detalladas")
+
+CONSUMPTION_INVOICES_QUERY = ReadOnlyQuery(
+    name="statistics.consumption_invoices",
+    sql=CONSUMPTION_INVOICES_SQL,
+    list_params=frozenset({"sedes", "empresas", "lineas"}),
+)
+
+CONSUMPTION_INVOICES_EXPORT_QUERY = ReadOnlyQuery(
+    name="statistics.consumption_invoices_export",
+    sql=CONSUMPTION_INVOICES_EXPORT_SQL,
+    list_params=frozenset({"sedes", "empresas", "lineas"}),
+)

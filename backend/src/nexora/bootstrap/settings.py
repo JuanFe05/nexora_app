@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     mssql_driver: str = "ODBC Driver 18 for SQL Server"
     mssql_trust_server_certificate: bool = False
     mssql_connect_timeout_seconds: int = Field(default=10, gt=0, le=120)
-    mssql_query_timeout_seconds: int = Field(default=120, gt=0, le=900)
+    mssql_query_timeout_seconds: int = Field(default=300, gt=0, le=900)
 
     jwt_secret: SecretStr = SecretStr(DEVELOPMENT_JWT_SECRET)
     jwt_algorithm: str = "HS256"

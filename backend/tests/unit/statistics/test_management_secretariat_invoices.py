@@ -26,7 +26,7 @@ from nexora.statistics.application.management_secretariat import (
 from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import ReportFilter
 from nexora.statistics.infrastructure.queries.detailed_invoices import (
-    DETAILED_INVOICES_EXPORT_QUERY,
+    CONSUMPTION_INVOICES_EXPORT_QUERY,
 )
 from nexora.statistics.presentation.http.v1 import router as statistics_routes
 
@@ -175,7 +175,7 @@ def test_page_maps_exact_columns_and_preserves_grouping_across_chunks(http: Any)
     ]
     assert supply["cdgo_prcdmnto"] == "0009" and "rslcn" not in supply
     assert list(supply.values())[18:27] == ["0", "0.25", "2", "0.125", "0.25", "0", "0", "0", "0"]
-    assert reader.calls == [(DETAILED_INVOICES_EXPORT_QUERY, {
+    assert reader.calls == [(CONSUMPTION_INVOICES_EXPORT_QUERY, {
         "fecha_inicial": START, "fecha_final": END, "filtrar_sedes": 1,
         "filtrar_empresas": 1, "filtrar_lineas": 1, "sedes": [3], "empresas": [9],
         "lineas": [5],
@@ -250,7 +250,7 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
     assert rows[1][4] == "31/01/2026" and rows[1][10] == "001234"
     assert rows[1][20:22] == ["1.25", AMOUNT]
     assert len(reader.calls) == 1
-    assert reader.calls[0][0] == DETAILED_INVOICES_EXPORT_QUERY
+    assert reader.calls[0][0] == CONSUMPTION_INVOICES_EXPORT_QUERY
 
 
 def test_ser_laboral_upload_uses_secretariat_permission_and_returns_cached_token(http: Any) -> None:
