@@ -1,6 +1,7 @@
 """Reutilización, vencimiento, concurrencia y limpieza del spool en disco por la API pública."""
 
 import asyncio
+import threading
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -19,6 +20,144 @@ from nexora.statistics.infrastructure.queries.detailed_invoices import (
 )
 
 FILTER = ReportFilter(START, END, (3,), (4,), (5,))
+
+
+async def test_spool_matches_existing_etl_across_chunk_boundaries() -> None:
+    from tests.unit.statistics.test_general_billing import processed
+
+    raw = [record(), record(cntdd1="0.20"), record(estado="ABIERTO"),
+           record(cnsctvo_dcto="2", emprs="PARTICULAR", vlr_frmas_pgo_tpo2="2.25")]
+    expected = await processed(raw)
+    source = GeneralBillingSource(FakeReader(raw))
+    try:
+        assert await exported(source) == expected
+        assert (await source.page(FILTER, 2, 1)).items == expected[1:3]
+    finally:
+        await source.aclose()
+
+
+async def test_etl_runs_off_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexora.statistics.application import general_billing
+
+    loop_thread = threading.get_ident()
+    clean = general_billing.clean_record
+    threads = []
+
+    def observed(raw: dict[str, Any]) -> dict[str, Any]:
+        threads.append(threading.get_ident())
+        return clean(raw)
+
+    monkeypatch.setattr(general_billing, "clean_record", observed)
+    source = GeneralBillingSource(FakeReader([record()]))
+    try:
+        assert (await source.page(FILTER, 1, 0)).total == 1
+        assert threads and all(thread != loop_thread for thread in threads)
+    finally:
+        await source.aclose()
+
+
+async def test_distinct_builds_do_not_block_cached_pages() -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class PausingReader(FakeReader):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            if args[1].get("lineas") == [6]:
+                started.set()
+                await release.wait()
+            async for chunk in super().stream(*args, **kwargs):
+                yield chunk
+
+    source = GeneralBillingSource(PausingReader([record()]))
+    pending = None
+    try:
+        expected = await source.page(FILTER, 1, 0)
+        pending = asyncio.create_task(source.page(ReportFilter(START, END, (3,), (4,), (6,)), 1, 0))
+        await asyncio.wait_for(started.wait(), 1)
+        assert await asyncio.wait_for(source.page(FILTER, 1, 0), 0.2) == expected
+    finally:
+        release.set()
+        if pending:
+            await pending
+        await source.aclose()
+
+
+async def test_build_concurrency_is_bounded_and_sql_stays_on_original_loop() -> None:
+    release, two_started = asyncio.Event(), asyncio.Event()
+    loop_thread = threading.get_ident()
+    active = peak = calls = 0
+
+    class PausingReader(FakeReader):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            nonlocal active, peak, calls
+            assert threading.get_ident() == loop_thread
+            active += 1
+            calls += 1
+            peak = max(peak, active)
+            if active == 2:
+                two_started.set()
+            try:
+                await release.wait()
+                async for chunk in super().stream(*args, **kwargs):
+                    yield chunk
+            finally:
+                active -= 1
+
+    source = GeneralBillingSource(PausingReader([record()]))
+    tasks = [asyncio.create_task(source.page(
+        ReportFilter(START, END, (3,), (4,), (line,)), 1, 0
+    )) for line in range(5, 8)]
+    try:
+        await asyncio.wait_for(two_started.wait(), 1)
+        await asyncio.sleep(0.02)
+        assert calls == 2 and peak == 2
+        release.set()
+        pages = await asyncio.gather(*tasks)
+        assert all(page == pages[0] for page in pages)
+        assert calls == 3 and peak == 2 and active == 0
+    finally:
+        release.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await source.aclose()
+
+
+async def test_cancelled_build_finishes_cleanup_before_shutdown() -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    closed = False
+
+    class PausingReader(FakeReader):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            nonlocal closed
+            try:
+                started.set()
+                await release.wait()
+                async for chunk in super().stream(*args, **kwargs):
+                    yield chunk
+            finally:
+                closed = True
+
+    source = GeneralBillingSource(PausingReader([record()]))
+    task = asyncio.create_task(source.page(FILTER, 1, 0))
+    shutdown = None
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        task.cancel()
+        shutdown = asyncio.create_task(source.aclose())
+        await asyncio.sleep(0.02)
+        assert not task.done() and not shutdown.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await shutdown
+        directory = source.spool_directory
+        assert closed and directory is not None and not directory.exists()
+        with pytest.raises(RuntimeError, match="^El spool de facturación está cerrado$"):
+            await source.page(FILTER, 1, 0)
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        if shutdown:
+            await shutdown
+        await source.aclose()
 
 
 async def exported(

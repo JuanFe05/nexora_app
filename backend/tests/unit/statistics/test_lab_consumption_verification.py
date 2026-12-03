@@ -105,7 +105,8 @@ def test_replacement_failure_at_capacity_preserves_all_public_tokens(
             assert archive.read("ANNAR_LAB.csv").decode("utf-8-sig").splitlines()[1:] == [
                 f"{index};Sección diez;E;Examen;1;Empresa;Punto",
             ]
-    assert len(invoices.calls) == len(admissions.calls) == 8
+    # Eight distinct upload tokens share the same cached SQL filter result.
+    assert len(invoices.calls) == len(admissions.calls) == 1
 
 
 def test_truncated_zip_sent_as_xls_returns_422(http):  # noqa: F811

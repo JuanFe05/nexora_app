@@ -1,9 +1,9 @@
 """Consulta y exportación de Encuestas de Calidad."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -14,7 +14,7 @@ from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.quality_surveys import QualitySurveysReport
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
 from nexora.statistics.domain.quality_surveys import COLUMNS
-from nexora.statistics.infrastructure.export_writers import WRITERS
+from nexora.statistics.infrastructure.quality_surveys_export import WRITERS
 from nexora.statistics.presentation.http.v1.report_router import _label_chunks, _parse_column
 
 PERMISSION = "statistics.administrative.quality_surveys.view"
@@ -80,12 +80,8 @@ def create_quality_surveys_router(
         if len(ids) != len(parsed):
             raise InvalidReportFilter("No se permiten columnas duplicadas.")
 
-        # Completar ambas consultas antes de iniciar la descarga, para propagar sus errores.
-        rows = await report.rows(selected)
-
-        async def chunks() -> AsyncIterator[list[dict[str, Any]]]:
-            for offset in range(0, len(rows), 2000):
-                yield rows[offset : offset + 2000]
+        # Completar y fijar el snapshot antes de iniciar la descarga para propagar errores.
+        chunks = await report.chunks(selected)
 
         writer, media_type, extension = WRITERS[formato]
         columns = [ExportColumn(LABELS[column.id], column.type) for column in parsed]
@@ -93,7 +89,7 @@ def create_quality_surveys_router(
             f"encuestas-de-calidad_{selected.fecha_inicial}_{selected.fecha_final}.{extension}"
         )
         return StreamingResponse(
-            writer(columns, _label_chunks(chunks(), parsed, LABELS)),
+            writer(columns, _label_chunks(chunks, parsed, LABELS)),
             media_type=media_type,
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',

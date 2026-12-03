@@ -1,5 +1,6 @@
 """Public HTTP contract with a synthetic SQL Server reader."""
 
+import asyncio
 import csv
 from collections.abc import Iterator
 from decimal import Decimal
@@ -18,6 +19,10 @@ from tests.unit.statistics.test_router import DATES, FakeAuthentication
 from nexora.bootstrap.app import _register_error_handlers, create_app
 from nexora.identity_access.presentation.http.v1.dependencies.auth import get_authenticate_use_case
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
+from nexora.statistics.application.management_secretariat import (
+    InvoiceFilter,
+    ManagementSecretariatReport,
+)
 from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import ReportFilter
 from nexora.statistics.infrastructure.queries.detailed_invoices import (
@@ -244,8 +249,8 @@ def test_export_headers_and_precision_with_same_filters_without_pagination(
     assert [[cell or "" for cell in row] for row in rows[1:]] == page_rows
     assert rows[1][4] == "31/01/2026" and rows[1][10] == "001234"
     assert rows[1][20:22] == ["1.25", AMOUNT]
-    assert reader.calls[0] == reader.calls[1]
-    assert reader.calls[1][0] == DETAILED_INVOICES_EXPORT_QUERY
+    assert len(reader.calls) == 1
+    assert reader.calls[0][0] == DETAILED_INVOICES_EXPORT_QUERY
 
 
 def test_ser_laboral_upload_uses_secretariat_permission_and_returns_cached_token(http: Any) -> None:
@@ -317,7 +322,7 @@ def test_unified_export_contains_invoice_and_ser_laboral_rows_only(http: Any, fo
     assert rows[-1][0] == "Sede CSV" and rows[-1][2] == "SL-01"
     assert len(rows[-1]) <= 3 or rows[-1][3] in ("", None)
     assert "CUMS-01" not in rows[-1]
-    assert len(reader.calls) == 2
+    assert len(reader.calls) == 1
 
 
 def test_unified_export_rejects_removed_ser_laboral_columns(http: Any) -> None:
@@ -385,6 +390,82 @@ def test_detailed_invoices_permission_does_not_grant_secretariat_access(
     assert result.status_code == 403
     assert result.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
     assert reader.calls == []
+
+
+async def test_snapshot_single_flight_chunk_boundaries_and_independent_rows() -> None:
+    source = Source([invoice(cnsctvo_dcto=f"{index:04d}") for index in range(1001)])
+    report = ManagementSecretariatReport(source)
+    filters = InvoiceFilter(START, END, (), ())
+    first, boundary = await asyncio.gather(
+        report.page(filters, 1, 0), report.page(filters, 3, 499),
+    )
+    assert first.total == boundary.total == 1001
+    assert [row["nmro_dcto"] for row in boundary.items] == ["0499", "0500", "0501"]
+    chunks = [chunk async for chunk in report.export_chunks(filters)]
+    assert [len(chunk) for chunk in chunks] == [500, 500, 1]
+    assert chunks[0][0] == first.items[0]
+    assert chunks[-1][0]["nmro_dcto"] == "1000"
+    first.items[0]["sede"] = "mutated by caller"
+    assert (await report.page(filters, 1, 0)).items[0] == chunks[0][0]
+    empty = await report.page(filters, 100, 2000)
+    assert empty.items == [] and empty.total == 1001
+    assert source.calls == [filters]
+
+
+async def test_snapshot_expiry_rebuilds_with_current_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "nexora.statistics.application.management_secretariat._SNAPSHOT_TTL", 0.01,
+    )
+    source = Source([invoice(cnsctvo_dcto="0001")])
+    report = ManagementSecretariatReport(source)
+    filters = InvoiceFilter(START, END, (), ())
+    first = await report.page(filters, 1, 0)
+    assert first.total == 1 and first.items[0]["nmro_dcto"] == "0001"
+    await asyncio.sleep(0.03)
+    source.rows = [invoice(cnsctvo_dcto="0002")]
+    second = await report.page(filters, 1, 0)
+    assert second.total == 1 and second.items[0]["nmro_dcto"] == "0002"
+    assert source.calls == [filters, filters]
+
+
+async def test_distinct_search_filters_and_bounded_snapshot_eviction() -> None:
+    source = Source([invoice(procedimiento="Consulta 100%")])
+    report = ManagementSecretariatReport(source)
+    filters = [InvoiceFilter(START, END, (), (), buscar=search)
+               for search in ("", "100%", "absent")]
+    results = [await report.page(current, 1, 0) for current in filters]
+    assert [result.total for result in results] == [1, 1, 0]
+    assert results[0].items == results[1].items and results[2].items == []
+    assert (await report.page(filters[0], 1, 0)) == results[0]
+    assert source.calls == [*filters, filters[0]]
+
+
+async def test_failed_build_is_not_cached_and_closes_source() -> None:
+    class FailingSource(Source):
+        closed = 0
+        fail = True
+
+        async def stream(self, filters: ReportFilter) -> Any:
+            try:
+                async for chunk in super().stream(filters):
+                    yield chunk
+                    if self.fail:
+                        raise RuntimeError("synthetic reader failure")
+            finally:
+                self.closed += 1
+
+    source = FailingSource([invoice()])
+    report = ManagementSecretariatReport(source)
+    filters = InvoiceFilter(START, END, (), ())
+    with pytest.raises(RuntimeError, match="^synthetic reader failure$"):
+        await report.page(filters, 1, 0)
+    assert source.closed == 1 and source.calls == [filters]
+    source.fail = False
+    result = await report.page(filters, 1, 0)
+    assert result.total == 1 and len(result.items) == 1
+    assert source.closed == 2 and source.calls == [filters, filters]
 
 
 def test_existing_detailed_invoice_response_is_unchanged(http: Any) -> None:

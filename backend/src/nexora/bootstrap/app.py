@@ -43,6 +43,10 @@ from nexora.statistics.infrastructure.persistence.repositories import DatabaseMo
 from nexora.statistics.presentation.http.v1.incapacities_router import incapacities_router
 from nexora.statistics.presentation.http.v1.router import (
     admissions_router,
+from nexora.statistics.infrastructure.lab_consumption_source import (
+    LabConsumptionAdmissionsSource,
+    LabConsumptionInvoicesSource,
+)
     bai_nutricion_cyd_router,
     general_billing_router,
     general_consumption_router,
@@ -77,6 +81,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             container.sqlserver.dispose()
             await container.database.dispose()
 
+            for name in ("quality_surveys_report", "management_secretariat_invoices_report"):
+                report = getattr(app.state, name, None)
+                if report is not None:
+                    await report.aclose()
 
 def _register_error_handlers(app: FastAPI) -> None:
     async def validation_handler(_: Request, exc: Exception) -> JSONResponse:
@@ -170,8 +178,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fees=DatabaseModeratorFeeSnapshot(app.state.container.database.session),
     )
     app.state.lab_consumption_report = LabConsumptionReport(
-        SqlServerDetailedInvoicesSource(app.state.container.sqlserver),
-        SqlServerAdmissionsSource(app.state.container.sqlserver),
+        LabConsumptionInvoicesSource(app.state.container.sqlserver),
+        LabConsumptionAdmissionsSource(app.state.container.sqlserver),
     )
     app.add_middleware(
         CORSMiddleware,

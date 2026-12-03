@@ -144,94 +144,106 @@ def _table(
     )
 
 
+class _Accumulator:
+    """Clasifica cada bloque sin retener las filas crudas del período."""
+
+    def __init__(self) -> None:
+        self.tabs: dict[str, list[Row]] = {tab: [] for tab in TABS}
+        self.ira_labels = [g.label for g in IRA_AGE_GROUPS]
+        self.eda_labels = [g.label for g in EDA_AGE_GROUPS]
+        self.ira_event = [0] * len(self.ira_labels)
+        self.ira_all = [0] * len(self.ira_labels)
+        self.eda_counts = {"F": [0] * len(self.eda_labels), "M": [0] * len(self.eda_labels)}
+        self.skipped = self.no_age = self.eda_no_sex = self.eda_no_age = 0
+
+    def add(self, rows: Iterable[Row]) -> None:
+        for raw in rows:
+            try:
+                if _text(raw.get("especialidad")).upper() != REQUIRED_SPECIALTY:
+                    continue  # solo cuenta MEDICINA GENERAL; las demás se ignoran
+                row, events = clean_record(raw)
+                sex = normalize_sex(raw.get("gener"))
+            except Exception:  # un registro defectuoso no debe detener el resto
+                self.skipped += 1
+                continue
+            age, kind = row["edad"], row["tipo_edad"]
+            ira, eda = ira_group(age, kind), eda_group(age, kind)
+            if not ira:
+                self.no_age += 1
+            else:
+                self.ira_all[self.ira_labels.index(ira)] += 1
+            self.tabs[GENERAL].append(row)
+            for event in events:
+                group = ira if event == EVENT_IRA else eda if event == EVENT_EDA else ""
+                self.tabs[event].append({**row, "grupo": group})
+            if EVENT_IRA in events and ira:
+                self.ira_event[self.ira_labels.index(ira)] += 1
+            if EVENT_EDA in events:
+                if not eda:
+                    self.eda_no_age += 1
+                elif not sex:
+                    self.eda_no_sex += 1
+                else:
+                    self.eda_counts[sex][self.eda_labels.index(eda)] += 1
+
+    def finish(
+        self, *, fallback_date: date, selected_sites: Sequence[str] = ()
+    ) -> SivigilaResult:
+        reference = next(
+            (parsed for row in self.tabs[GENERAL] if (parsed := parse_date(row["fecha_atencion"]))),
+            fallback_date,
+        )
+        week, period, year = epidemiological_period(reference)
+        totals = [f + m for f, m in zip(self.eda_counts["F"], self.eda_counts["M"], strict=True)]
+        warnings = []
+        if self.skipped:
+            warnings.append(f"{self.skipped} registro(s) con datos inválidos fueron omitidos.")
+        if self.no_age:
+            warnings.append(
+                f"{self.no_age} registro(s) sin edad válida no se cuentan por grupo de edad."
+            )
+        if self.eda_no_sex:
+            warnings.append(
+                f"{self.eda_no_sex} registro(s) EDA con sexo no reconocido no se asignaron."
+            )
+        if self.eda_no_age:
+            warnings.append(f"{self.eda_no_age} registro(s) EDA sin edad válida no se asignaron.")
+        return SivigilaResult(
+            titulo=notification_title(notification_location(selected_sites)),
+            subtitulo=f"SEMANA {week:02d} PERIODO {period:02d} {year}",
+            semana=week,
+            periodo=period,
+            anio=year,
+            ira=_table(
+                "Notificación IRA",
+                IRA_AGE_GROUPS,
+                [
+                    ("Total Consultas externas y urgencias (IRA)", self.ira_event),
+                    ("Total Consultas externas y urgencias", self.ira_all),
+                ],
+            ),
+            eda=_table(
+                "Notificación EDA",
+                EDA_AGE_GROUPS,
+                [
+                    ("F (Femenino)", self.eda_counts["F"]),
+                    ("M (Masculino)", self.eda_counts["M"]),
+                    ("Total general", totals),
+                ],
+            ),
+            pestanas=self.tabs,
+            advertencias=warnings,
+            total_registros=len(self.tabs[GENERAL]),
+        )
+
+
 def process_rows(
     rows: Iterable[Row], *, fallback_date: date, selected_sites: Sequence[str] = ()
 ) -> SivigilaResult:
-    """Construye análisis y pestañas desde una sola lectura.
-
-    `selected_sites` son los nombres de las sedes filtradas (vacío = todas) y solo definen el
-    encabezado; los datos ya llegan filtrados. La semana se calcula con la primera fecha de
-    atención de General (como `EscribirPeriodoEpidemiologico`); sin registros, `fallback_date`.
-    """
-    tabs: dict[str, list[Row]] = {tab: [] for tab in TABS}
-    ira_labels = [g.label for g in IRA_AGE_GROUPS]
-    eda_labels = [g.label for g in EDA_AGE_GROUPS]
-    ira_event = [0] * len(ira_labels)
-    ira_all = [0] * len(ira_labels)
-    eda_counts = {"F": [0] * len(eda_labels), "M": [0] * len(eda_labels)}
-    skipped = no_age = eda_no_sex = eda_no_age = 0
-
-    for raw in rows:
-        try:
-            if _text(raw.get("especialidad")).upper() != REQUIRED_SPECIALTY:
-                continue  # solo cuenta MEDICINA GENERAL; las demás se ignoran
-            row, events = clean_record(raw)
-            sex = normalize_sex(raw.get("gener"))
-        except Exception:  # un registro defectuoso no debe detener el resto
-            skipped += 1
-            continue
-        age, kind = row["edad"], row["tipo_edad"]
-        ira, eda = ira_group(age, kind), eda_group(age, kind)
-        if not ira:
-            no_age += 1
-        else:
-            ira_all[ira_labels.index(ira)] += 1
-        tabs[GENERAL].append(row)
-        for event in events:
-            group = ira if event == EVENT_IRA else eda if event == EVENT_EDA else ""
-            tabs[event].append({**row, "grupo": group})
-        if EVENT_IRA in events and ira:
-            ira_event[ira_labels.index(ira)] += 1
-        if EVENT_EDA in events:
-            if not eda:
-                eda_no_age += 1
-            elif not sex:
-                eda_no_sex += 1
-            else:
-                eda_counts[sex][eda_labels.index(eda)] += 1
-
-    reference = next(
-        (parsed for row in tabs[GENERAL] if (parsed := parse_date(row["fecha_atencion"]))),
-        fallback_date,
-    )
-    week, period, year = epidemiological_period(reference)
-    totals = [f + m for f, m in zip(eda_counts["F"], eda_counts["M"], strict=True)]
-    warnings = []
-    if skipped:
-        warnings.append(f"{skipped} registro(s) con datos inválidos fueron omitidos.")
-    if no_age:
-        warnings.append(f"{no_age} registro(s) sin edad válida no se cuentan por grupo de edad.")
-    if eda_no_sex:
-        warnings.append(f"{eda_no_sex} registro(s) EDA con sexo no reconocido no se asignaron.")
-    if eda_no_age:
-        warnings.append(f"{eda_no_age} registro(s) EDA sin edad válida no se asignaron.")
-    return SivigilaResult(
-        titulo=notification_title(notification_location(selected_sites)),
-        subtitulo=f"SEMANA {week:02d} PERIODO {period:02d} {year}",
-        semana=week,
-        periodo=period,
-        anio=year,
-        ira=_table(
-            "Notificación IRA",
-            IRA_AGE_GROUPS,
-            [
-                ("Total Consultas externas y urgencias (IRA)", ira_event),
-                ("Total Consultas externas y urgencias", ira_all),
-            ],
-        ),
-        eda=_table(
-            "Notificación EDA",
-            EDA_AGE_GROUPS,
-            [
-                ("F (Femenino)", eda_counts["F"]),
-                ("M (Masculino)", eda_counts["M"]),
-                ("Total general", totals),
-            ],
-        ),
-        pestanas=tabs,
-        advertencias=warnings,
-        total_registros=len(tabs[GENERAL]),
-    )
+    """Construye análisis y pestañas desde una sola lectura ya filtrada."""
+    accumulator = _Accumulator()
+    accumulator.add(rows)
+    return accumulator.finish(fallback_date=fallback_date, selected_sites=selected_sites)
 
 
 class SivigilaReport:
@@ -250,13 +262,25 @@ class SivigilaReport:
         return await self._source.product_lines()
 
     async def build(self, filter: ReportFilter) -> SivigilaResult:
-        records: list[Row] = []
+        accumulator = _Accumulator()
+        sites: dict[str, None] = {}
+        site_error: Exception | None = None
         async for chunk in self._source.stream(filter):
-            records.extend(chunk)
-        selected = await self._selected_sites(filter, records)
-        return process_rows(records, fallback_date=filter.fecha_final, selected_sites=selected)
+            # El fallback del encabezado incluye también especialidades ignoradas.
+            if filter.sedes and site_error is None:
+                try:
+                    for raw in chunk:
+                        sites.setdefault(_text(raw.get("sede")), None)
+                except Exception as exc:
+                    # Antes solo se evaluaban estas filas si fallaba el catálogo.
+                    site_error = exc
+            accumulator.add(chunk)
+        selected = await self._selected_sites(filter, list(sites), site_error)
+        return accumulator.finish(fallback_date=filter.fecha_final, selected_sites=selected)
 
-    async def _selected_sites(self, filter: ReportFilter, records: list[Row]) -> list[str]:
+    async def _selected_sites(
+        self, filter: ReportFilter, sites: list[str], site_error: Exception | None = None
+    ) -> list[str]:
         """Nombres de las sedes filtradas; vacío si no hay restricción (todas las sedes)."""
         if not filter.sedes:
             return []
@@ -267,7 +291,11 @@ class SivigilaReport:
                 names = []
         except Exception:  # sin catálogo, se identifican por las sedes presentes en los datos
             names = []
-        return names or list(dict.fromkeys(_text(r.get("sede")) for r in records))
+        if names:
+            return names
+        if site_error is not None:
+            raise site_error
+        return sites
 
 
 def ensure_consistent(report: SivigilaResult) -> None:

@@ -14,6 +14,10 @@ from nexora.statistics.infrastructure.admissions_source import SqlServerAdmissio
 from nexora.statistics.infrastructure.detailed_invoices_source import (
     SqlServerDetailedInvoicesSource,
 )
+from nexora.statistics.infrastructure.quality_surveys_source import (
+    SqlServerQualitySurveysAdmissionsSource,
+    SqlServerQualitySurveysInvoicesSource,
+)
 from nexora.statistics.infrastructure.triage_source import SqlServerTriageSource
 from nexora.statistics.infrastructure.vital_signs_source import SqlServerVitalSignsSource
 from nexora.statistics.presentation.http.v1.bai_nutricion_cyd_router import (
@@ -54,11 +58,18 @@ general_consumption_router = create_general_consumption_router(
 )
 
 
-def get_quality_surveys_report(container: ContainerDep) -> QualitySurveysReport:
-    return QualitySurveysReport(
-        SqlServerDetailedInvoicesSource(container.sqlserver),
-        SqlServerAdmissionsSource(container.sqlserver),
-    )
+async def get_quality_surveys_report(
+    request: Request, container: ContainerDep,
+) -> QualitySurveysReport:
+    # Async provider: creation is atomic on the app loop, not in FastAPI's worker pool.
+    report = getattr(request.app.state, "quality_surveys_report", None)
+    if not isinstance(report, QualitySurveysReport):
+        report = QualitySurveysReport(
+            SqlServerQualitySurveysInvoicesSource(container.sqlserver),
+            SqlServerQualitySurveysAdmissionsSource(container.sqlserver),
+        )
+        request.app.state.quality_surveys_report = report
+    return report
 
 
 quality_surveys_router = create_quality_surveys_router(provider=get_quality_surveys_report)

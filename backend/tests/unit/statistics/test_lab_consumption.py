@@ -504,7 +504,8 @@ def test_annar_missing_headers_listed_and_token_preserved(
         assert {name: saved.read(name) for name in saved.namelist()} == {
             name: original.read(name) for name in original.namelist()
         }
-    assert len(invoices.calls) == len(admissions.calls) == 2
+    # Repeated exports reuse SQL results; uploaded-token validation stays unchanged.
+    assert len(invoices.calls) == len(admissions.calls) == 1
 
 
 @pytest.mark.parametrize("suffix", ["/ser-laboral", "/annar-lab"])

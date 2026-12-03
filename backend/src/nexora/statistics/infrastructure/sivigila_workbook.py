@@ -8,7 +8,10 @@ encabezado y las dos tablas; las demás hojas contienen los registros de cada cl
 import io
 import re
 import zipfile
+from collections.abc import Iterable
 from datetime import date
+from time import localtime
+from typing import BinaryIO
 from xml.sax.saxutils import escape
 
 from nexora.statistics.application.sivigila import (
@@ -102,26 +105,30 @@ def _number_cell(ref: str, value: object, style: int) -> str:
 
 
 def _sheet(
-    rows: list[str],
+    rows: Iterable[str],
     *,
     cols: list[float],
     extra_view: str = ">",
     tail: str = "",
     props: str = "",
     dimension: str = "",
+    destination: BinaryIO | None = None,
 ) -> bytes:
     widths = "".join(
         f'<col min="{i}" max="{i}" width="{w:.1f}" customWidth="1"/>'
         for i, w in enumerate(cols, start=1)
     )
-    xml = (
+    output = destination if destination is not None else io.BytesIO()
+    output.write((
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<worksheet xmlns="{_NS}" xmlns:r="{_REL}">{props}{dimension}'
         f'<sheetViews><sheetView workbookViewId="0"{extra_view}</sheetView></sheetViews>'
-        f'<sheetFormatPr defaultRowHeight="15"/><cols>{widths}</cols>'
-        f"<sheetData>{''.join(rows)}</sheetData>{tail}</worksheet>"
-    )
-    return xml.encode("utf-8")
+        f'<sheetFormatPr defaultRowHeight="15"/><cols>{widths}</cols><sheetData>'
+    ).encode())
+    for row in rows:
+        output.write(row.encode("utf-8"))
+    output.write(f"</sheetData>{tail}</worksheet>".encode())
+    return output.getvalue() if isinstance(output, io.BytesIO) else b""
 
 
 def _analysis_sheet(report: SivigilaResult) -> bytes:
@@ -182,50 +189,58 @@ def _serial(value: object) -> int | None:
     return (parsed - _EPOCH).days if parsed else None
 
 
-def _data_sheet(key: str, records: list[Row]) -> bytes:
+def _data_sheet(key: str, records: list[Row], destination: BinaryIO | None = None) -> bytes:
     if len(records) > MAX_ROWS:
         raise ValueError("La pestaña supera el máximo de filas de una hoja de Excel.")
     label = GROUP_LABELS.get(key, "Grupo")
     titles = [label if col == "grupo" else name for col, name, _ in COLUMNS]
     head = "".join(_text_cell(f"{_col(i)}1", title, HEADER) for i, title in enumerate(titles))
-    rows = [f'<row r="1" ht="30" customHeight="1">{head}</row>']
+
     widths = [max(len(title) + 4, 10.0) for title in titles]
-    for number, record in enumerate(records, start=2):
-        cells = []
+    # Los anchos preceden a sheetData en OOXML: pasada estrecha, sin filas XML retenidas.
+    for record in records:
         for i, (column, _, kind) in enumerate(COLUMNS):
             value = record.get(column)
-            ref = f"{_col(i)}{number}"
-            if kind == "date":
-                serial = _serial(value)
-                cells.append(
-                    f'<c r="{ref}" s="{DATE}"><v>{serial}</v></c>'
-                    if serial is not None
-                    else f'<c r="{ref}" s="{DATE}"/>'
-                )
-            elif kind == "number":
-                cells.append(_number_cell(ref, value, INTEGER))
-            else:
-                cells.append(_text_cell(ref, value, TEXT))
             if kind == "text" and value:
                 widths[i] = min(max(widths[i], len(str(value)) + 2), 60.0)
-        rows.append(f'<row r="{number}">{"".join(cells)}</row>')
+
+    def rows() -> Iterable[str]:
+        yield f'<row r="1" ht="30" customHeight="1">{head}</row>'
+        for number, record in enumerate(records, start=2):
+            cells = []
+            for i, (column, _, kind) in enumerate(COLUMNS):
+                value = record.get(column)
+                ref = f"{_col(i)}{number}"
+                if kind == "date":
+                    serial = _serial(value)
+                    cells.append(
+                        f'<c r="{ref}" s="{DATE}"><v>{serial}</v></c>'
+                        if serial is not None
+                        else f'<c r="{ref}" s="{DATE}"/>'
+                    )
+                elif kind == "number":
+                    cells.append(_number_cell(ref, value, INTEGER))
+                else:
+                    cells.append(_text_cell(ref, value, TEXT))
+            yield f'<row r="{number}">{"".join(cells)}</row>'
     widths = [
         12.0 if kind == "date" else w for w, (_, _, kind) in zip(widths, COLUMNS, strict=True)
     ]
     last = f"{_col(len(COLUMNS) - 1)}{len(records) + 1}"
     pane = '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
     return _sheet(
-        rows,
+        rows(),
+        destination=destination,
         cols=widths,
         extra_view=f">{pane}",
         tail=f'<autoFilter ref="A1:{last}"/>',
     )
 
 
-def build_workbook(report: SivigilaResult) -> bytes:
-    sheets = [(_analysis_sheet(report), "Análisis")]
-    sheets += [(_data_sheet(key, report.pestanas[key]), name) for key, name in SHEETS[1:]]
-    buffer = io.BytesIO()
+def build_workbook(report: SivigilaResult, destination: BinaryIO | None = None) -> bytes:
+    """Escribe en un destino seekable; sin destino conserva la API de bytes."""
+    sheets = SHEETS
+    buffer = destination if destination is not None else io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
         overrides = "".join(
             f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
@@ -267,6 +282,12 @@ def build_workbook(report: SivigilaResult) -> bytes:
             f'{links}<Relationship Id="rId{len(sheets) + 1}" Type="{_REL}/styles" Target="styles.xml"/></Relationships>',
         )
         package.writestr("xl/styles.xml", _STYLES)
-        for i, (xml, _) in enumerate(sheets, start=1):
-            package.writestr(f"xl/worksheets/sheet{i}.xml", xml)
-    return buffer.getvalue()
+        for i, (key, _) in enumerate(sheets, start=1):
+            if key == "analisis":
+                package.writestr(f"xl/worksheets/sheet{i}.xml", _analysis_sheet(report))
+            else:
+                info = zipfile.ZipInfo(f"xl/worksheets/sheet{i}.xml", localtime()[:6])
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with package.open(info, "w") as sheet:
+                    _data_sheet(key, report.pestanas[key], sheet)
+    return buffer.getvalue() if isinstance(buffer, io.BytesIO) else b""

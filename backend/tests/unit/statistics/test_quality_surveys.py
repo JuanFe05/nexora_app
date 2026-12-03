@@ -19,10 +19,12 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     get_container,
 )
 from nexora.integration_management.application.ports import ExternalQueryFailed, ReadOnlyQuery
-from nexora.statistics.infrastructure.queries.admissions import ADMISSIONS_EXPORT_QUERY
 from nexora.statistics.infrastructure.queries.catalogs import COMPANIES, SITES
-from nexora.statistics.infrastructure.queries.detailed_invoices import (
-    DETAILED_INVOICES_EXPORT_QUERY,
+from nexora.statistics.infrastructure.queries.quality_surveys import (
+    QUALITY_SURVEYS_ADMISSIONS_QUERY as ADMISSIONS_EXPORT_QUERY,
+)
+from nexora.statistics.infrastructure.queries.quality_surveys import (
+    QUALITY_SURVEYS_INVOICES_QUERY as DETAILED_INVOICES_EXPORT_QUERY,
 )
 from nexora.statistics.presentation.http.v1.router import quality_surveys_router
 
@@ -108,7 +110,12 @@ def http() -> Iterator[Http]:
     app.dependency_overrides[get_container] = lambda: SimpleNamespace(sqlserver=reader)
     app.dependency_overrides[get_authenticate_use_case] = lambda: auth
     with TestClient(app) as client:
-        yield client, reader, auth
+        try:
+            yield client, reader, auth
+        finally:
+            report = getattr(app.state, "quality_surveys_report", None)
+            if report is not None:
+                client.portal.call(report.aclose)
 
 
 def assert_queries(reader: Reader) -> None:
@@ -166,6 +173,20 @@ def test_export_contains_only_selected_columns_in_request_order(
     assert rows == [["Nombre", "CUPS Servicio", "Número Id. Paciente", "Tipo Servicio"]] + ([] if empty else data)
 
 
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_consult_then_export_reuses_single_read(http: Http, fmt: str) -> None:
+    client, reader, _ = http
+    response = client.get(BASE, params=FILTERS, headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == {"rows": [EXPECTED_INVOICE] * 2 + [EXPECTED_ADMISSION], "total": 3}
+    assert_queries(reader)
+    test_export_contains_only_selected_columns_in_request_order(http, fmt, False)
+    again = client.get(BASE, params=FILTERS, headers=AUTH)
+    assert again.status_code == 200
+    assert again.content == response.content
+    assert_queries(reader)
+
+
 def test_excludes_disallowed_lines_from_both_sources_but_preserves_other_line_values(http: Http) -> None:
     client, reader, _ = http
     response = client.get(BASE, params=FILTERS, headers=AUTH)
@@ -176,6 +197,40 @@ def test_excludes_disallowed_lines_from_both_sources_but_preserves_other_line_va
         "medicamento", "material - insumo medico qx",
     } for row in rows)
     assert_queries(reader)
+
+
+@pytest.mark.parametrize("line", [None, "", "  Consulta  ", "İ", "MATERİAL - INSUMO MEDICO QX"])
+def test_projection_preserves_unexcluded_line_bytes(http: Http, line: str | None) -> None:
+    client, reader, _ = http
+    original = reader.stream
+
+    async def stream(query: ReadOnlyQuery, params: dict[str, Any] | None = None):
+        async for chunk in original(query, params):
+            yield [row | {"lna_prdcto": line} for row in chunk]
+
+    reader.stream = stream
+    response = client.get(BASE, params=FILTERS, headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == {
+        "rows": [EXPECTED_INVOICE | {"lna_prdcto": line or ""}] * 4
+        + [EXPECTED_ADMISSION | {"lna_prdcto": line or ""}] * 3,
+        "total": 7,
+    }
+
+
+@pytest.mark.parametrize("line", ["\tMEDICAMENTO\u00a0", " material - insumo medico qx\n"])
+def test_python_unicode_exclusion_remains_authoritative(http: Http, line: str) -> None:
+    client, reader, _ = http
+    original = reader.stream
+
+    async def stream(query: ReadOnlyQuery, params: dict[str, Any] | None = None):
+        async for chunk in original(query, params):
+            yield [row | {"lna_prdcto": line} for row in chunk]
+
+    reader.stream = stream
+    response = client.get(BASE, params=FILTERS, headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == {"rows": [], "total": 0}
 
 
 def test_empty_consult(http: Http) -> None:

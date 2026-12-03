@@ -4,9 +4,13 @@ import re
 import unicodedata
 from collections.abc import Callable
 from datetime import date
+from tempfile import TemporaryFile
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
 from nexora.statistics.application.ports import CatalogOption
@@ -83,7 +87,8 @@ def create_sivigila_router(
     )
     async def export_pdf(result: SivigilaResult) -> Response:
         ensure_consistent(result)
-        return _file(build_analysis_pdf(result), PDF, _filename(result, "pdf"))
+        content = await run_in_threadpool(build_analysis_pdf, result)
+        return _file(content, PDF, _filename(result, "pdf"))
 
     @router.post(
         "/export/xlsx",
@@ -96,11 +101,38 @@ def create_sivigila_router(
         response_class=Response,
         responses={200: {"content": {XLSX: {}}}},
     )
-    async def export_xlsx(result: SivigilaResult) -> Response:
+    async def export_xlsx(result: SivigilaResult) -> StreamingResponse:
         ensure_consistent(result)
-        return _file(build_workbook(result), XLSX, _filename(result, "xlsx"))
+        return await run_in_threadpool(_workbook_file, result)
 
     return router
+
+
+def _workbook_file(result: SivigilaResult) -> StreamingResponse:
+    # Se cierra también si la generación falla antes de enviar cabeceras.
+    output = TemporaryFile(mode="w+b")  # noqa: SIM115 -- propiedad transferida al response
+    try:
+        build_workbook(result, output)
+        size = output.tell()
+        output.seek(0)
+        def blocks():
+            try:
+                while block := output.read(64 * 1024):
+                    yield block
+            finally:
+                output.close()
+        return StreamingResponse(
+            blocks(), media_type=XLSX,
+            headers={
+                "Content-Disposition": f'attachment; filename="{_filename(result, "xlsx")}"',
+                "Cache-Control": "no-store",
+                "Content-Length": str(size),
+            },
+            background=BackgroundTask(output.close),
+        )
+    except BaseException:
+        output.close()
+        raise
 
 
 def _file(content: bytes, media_type: str, name: str) -> Response:

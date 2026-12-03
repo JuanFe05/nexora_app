@@ -2,6 +2,7 @@
 
 import io
 import re
+import threading
 import zipfile
 import zlib
 from dataclasses import asdict
@@ -22,6 +23,33 @@ from nexora.statistics.infrastructure.sivigila_pdf import build_analysis_pdf
 
 SEDE = "CORINTO-CL 7 # 7 -79"
 RECT = re.compile(r"([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re")
+
+
+@pytest.mark.parametrize("kind", ["pdf", "xlsx"])
+def test_export_generation_runs_outside_event_loop(http: Any, monkeypatch: Any, kind: str) -> None:  # noqa: F811
+    import nexora.statistics.presentation.http.v1.sivigila_router as module
+    app_thread = []
+    from nexora.statistics.application.sivigila import SivigilaReport
+    original_build = SivigilaReport.build
+    async def build(self: Any, filters: Any) -> Any:
+        app_thread.append(threading.get_ident())
+        return await original_build(self, filters)
+    monkeypatch.setattr(SivigilaReport, "build", build)
+    client, reader, _ = http
+    result = client.get(
+        BASE, params={"fecha_inicial": "2026-01-01", "fecha_final": "2026-01-31"}, headers=AUTH
+    )
+    assert result.status_code == 200
+    builder = "build_analysis_pdf" if kind == "pdf" else "build_workbook"
+    original = getattr(module, builder)
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        assert threading.get_ident() != app_thread[0]
+        return original(*args, **kwargs)
+    monkeypatch.setattr(module, builder, checked)
+    reader.calls.clear()
+    response = client.post(BASE + f"/export/{kind}", json=result.json(), headers=AUTH)
+    assert response.status_code == 200
+    assert reader.calls == []
 
 
 def test_week_rule_matches_notificaciones_bas() -> None:

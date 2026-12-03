@@ -66,9 +66,9 @@ class _Entry:
 class GeneralBillingSource:
     """Fuente de reporte con vida de aplicación, caché acotada y una sola construcción por filtro.
 
-    Un único candado de construcción acota también los escritores SQL/spool concurrentes entre
-    filtros distintos. La clave de caché es el `ReportFilter` ya validado (con sedes, empresas
-    y líneas).
+    Los candados por clave reúnen solicitudes del mismo filtro; dos construcciones como máximo
+    pueden consultar SQL a la vez, sin bloquear páginas de otras claves ya almacenadas.
+    La clave es el `ReportFilter` validado (con sedes, empresas y líneas).
     """
 
     def __init__(
@@ -80,7 +80,9 @@ class GeneralBillingSource:
         self._ttl = ttl_seconds
         self._maximum = max_entries
         self._entries: OrderedDict[ReportFilter, _Entry] = OrderedDict()
-        self._lock = asyncio.Lock()
+        self._locks: dict[ReportFilter, tuple[asyncio.Lock, int]] = {}
+        self._capacity = asyncio.Semaphore(2)
+        self._builders = 0
         self._directory: tempfile.TemporaryDirectory[str] | None = None
         self._closed = False
         self._readers = 0
@@ -109,7 +111,7 @@ class GeneralBillingSource:
             entry.path.unlink(missing_ok=True)
 
     def _cleanup_directory(self) -> None:
-        if self._closed and not self._readers and self._directory:
+        if self._closed and not self._readers and not self._builders and self._directory:
             self._directory.cleanup()
 
     async def _build(self, filter: ReportFilter) -> _Entry:
@@ -118,26 +120,79 @@ class GeneralBillingSource:
             self._directory = tempfile.TemporaryDirectory(prefix="nexora-billing-")
         offsets = array("Q")
         path: Path | None = None
-        rows = process_chunks(self._source.stream(filter))
+        loop = asyncio.get_running_loop()
+        chunks = self._source.stream(filter)
+
+        async def bridged() -> AsyncIterator[list[Row]]:
+            # SQL sigue en su loop original: no mover conexiones/candados entre loops.
+            try:
+                while True:
+                    try:
+                        yield await asyncio.wrap_future(
+                            asyncio.run_coroutine_threadsafe(anext(chunks), loop)
+                        )
+                    except StopAsyncIteration:
+                        return
+            finally:
+                await asyncio.wrap_future(
+                    asyncio.run_coroutine_threadsafe(chunks.aclose(), loop)
+                )
+
+        def write() -> tuple[Path, array[int]]:
+            return asyncio.run(write_rows())
+
+        async def write_rows() -> tuple[Path, array[int]]:
+            rows = process_chunks(bridged())
+            return await spool(rows)
+
+        async def spool(rows: AsyncIterator[Row]) -> tuple[Path, array[int]]:
+            nonlocal path
+            try:
+                with tempfile.NamedTemporaryFile(
+                    dir=self._directory.name, suffix=".jsonl", delete=False
+                ) as file:
+                    path = Path(file.name)
+                    async for row in rows:
+                        offsets.append(file.tell())
+                        file.write(_encode(row))
+                return path, offsets
+            except BaseException:
+                if path:
+                    path.unlink(missing_ok=True)
+                raise
+            finally:
+                await rows.aclose()
+
+        worker = asyncio.create_task(asyncio.to_thread(write))
         try:
-            with tempfile.NamedTemporaryFile(
-                dir=self._directory.name, suffix=".jsonl", delete=False
-            ) as file:
-                path = Path(file.name)
-                async for row in rows:
-                    offsets.append(file.tell())
-                    file.write(_encode(row))
-            return _Entry(path, offsets, asyncio.get_running_loop().time() + self._ttl)
+            path, offsets = await asyncio.shield(worker)
+            return _Entry(path, offsets, loop.time() + self._ttl)
         except BaseException:
-            if path:
-                path.unlink(missing_ok=True)
+            # No cerrar el directorio mientras el hilo aún escribe o consume SQL.
+            try:
+                await asyncio.shield(worker)
+            finally:
+                if path:
+                    path.unlink(missing_ok=True)
             raise
+
+    @asynccontextmanager
+    async def _key_lock(self, filter: ReportFilter) -> AsyncIterator[None]:
+        lock, users = self._locks.get(filter, (asyncio.Lock(), 0))
+        self._locks[filter] = lock, users + 1
+        try:
+            async with lock:
+                yield
         finally:
-            await rows.aclose()
+            _, users = self._locks[filter]
+            if users == 1:
+                self._locks.pop(filter)
+            else:
+                self._locks[filter] = lock, users - 1
 
     @asynccontextmanager
     async def _lease(self, filter: ReportFilter) -> AsyncIterator[_Entry]:
-        async with self._lock:
+        async with self._key_lock(filter):
             if self._closed:
                 raise RuntimeError("El spool de facturación está cerrado")
             loop = asyncio.get_running_loop()
@@ -146,7 +201,19 @@ class GeneralBillingSource:
                     self._retire(key, cached)
             entry = self._entries.get(filter)
             if entry is None:
-                entry = await self._build(filter)
+                self._builders += 1
+                try:
+                    async with self._capacity:
+                        if self._closed:
+                            raise RuntimeError("El spool de facturación está cerrado")
+                        entry = await self._build(filter)
+                finally:
+                    self._builders -= 1
+                    self._cleanup_directory()
+                if self._closed:
+                    entry.path.unlink(missing_ok=True)
+                    self._cleanup_directory()
+                    raise RuntimeError("El spool de facturación está cerrado")
                 while len(self._entries) >= self._maximum:
                     key, oldest = next(iter(self._entries.items()))
                     self._retire(key, oldest)
@@ -164,19 +231,30 @@ class GeneralBillingSource:
                 entry.path.unlink(missing_ok=True)
             self._cleanup_directory()
 
+    async def _read(self, entry: _Entry, limit: int, offset: int) -> list[Row]:
+        worker = asyncio.create_task(asyncio.to_thread(entry.read, limit, offset))
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # La concesión debe sobrevivir también a un lector cancelado (Windows).
+            await asyncio.shield(worker)
+            raise
+
     async def page(self, filter: ReportFilter, limit: int, offset: int) -> ReportPage:
         async with self._lease(filter) as entry:
-            return ReportPage(entry.read(limit, offset), len(entry.offsets))
+            return ReportPage(await self._read(entry, limit, offset), len(entry.offsets))
 
     async def stream(self, filter: ReportFilter) -> AsyncIterator[list[Row]]:
         async with self._lease(filter) as entry:
             for offset in range(0, len(entry.offsets), 2000):
-                yield entry.read(2000, offset)
+                yield await self._read(entry, 2000, offset)
 
     async def aclose(self) -> None:
         """Se llama al apagar; las concesiones activas limpian cuando sus lectores terminan."""
-        async with self._lock:
-            self._closed = True
-            for filter, entry in list(self._entries.items()):
-                self._retire(filter, entry)
-            self._cleanup_directory()
+        self._closed = True
+        for lock, _ in list(self._locks.values()):
+            async with lock:
+                pass
+        for filter, entry in list(self._entries.items()):
+            self._retire(filter, entry)
+        self._cleanup_directory()

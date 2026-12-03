@@ -48,6 +48,11 @@ def _search_predicate() -> str:
     )
 
 
+_SEARCH_WHERE = f"""WHERE (:search = N''
+    OR {_search_predicate()}
+)
+"""
+# Interpolation contains only trusted catalog SQL; all request values remain bound.
 INCAPACITIES_SQL = f"""
 SET NOCOUNT ON;
 WITH incapacidades AS (
@@ -135,20 +140,31 @@ LEFT JOIN tbTipoContigencia tc WITH (NOLOCK)
     ON tc.unco = inc.unco_tpo_cntngnca
 WHERE (:filtrar_empresas = 0 OR ae.unco_emprsa IN :empresas)
 )
-SELECT *, COUNT(*) OVER () AS total_registros
+-- Only raw fields consumed by transform_row; historia_id remains an ordering key.
+SELECT tipo_idntfccn, nmro_idntfccn, prmr_nmbre, sgndo_nmbre,
+    prmr_aplldo, sgndo_aplldo, fcha_atncn, idntfccn_sde, sede,
+    fcha_incpcdd, fcha_fin_incpcdd, ds_incpcdd, prrga, Contingencia,
+    tpo_idntfccn_prfsnl, idntfccn_prfsnl, rgstro_mdco, nmbrs, apllds,
+    especialidad, cdgo_dgnstco, diagnostico, clse_atencn, cnsctvo_incpcdds,
+    COUNT(*) OVER () AS total_registros
 FROM filtered
-WHERE (:search = N''
-    OR {_search_predicate()}
-)
-ORDER BY fcha_atncn ASC, historia_id, cnsctvo_incpcdds
+{_SEARCH_WHERE}ORDER BY fcha_atncn ASC, historia_id, cnsctvo_incpcdds
 OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-"""
+"""  # noqa: S608
 
-INCAPACITIES_QUERY = ReadOnlyQuery(
-    "statistics.incapacities.page", INCAPACITIES_SQL, frozenset({"empresas"})
-)
-INCAPACITIES_EXPORT_QUERY = ReadOnlyQuery(
-    "statistics.incapacities.export",
-    derive_export_sql(INCAPACITIES_SQL, "Gestión de Incapacidades"),
-    INCAPACITIES_QUERY.list_params,
-)
+
+def _queries(*, search: bool) -> tuple[ReadOnlyQuery, ReadOnlyQuery]:
+    # Empty search made the old WHERE unconditionally true. Separate SQL avoids
+    # a cached plan containing per-row CASE/CHARINDEX expressions for that case.
+    sql = INCAPACITIES_SQL if search else INCAPACITIES_SQL.replace(_SEARCH_WHERE, "")
+    page = ReadOnlyQuery("statistics.incapacities.page", sql, frozenset({"empresas"}))
+    export = ReadOnlyQuery(
+        "statistics.incapacities.export",
+        derive_export_sql(sql, "Gestión de Incapacidades"),
+        page.list_params,
+    )
+    return page, export
+
+
+INCAPACITIES_QUERY, INCAPACITIES_EXPORT_QUERY = _queries(search=True)
+INCAPACITIES_UNSEARCHED_QUERY, INCAPACITIES_UNSEARCHED_EXPORT_QUERY = _queries(search=False)

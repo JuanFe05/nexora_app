@@ -10,6 +10,7 @@ from nexora.statistics.application.annar_lab import (
     process_xlsx,
 )
 from nexora.statistics.application.general_consumption import _read_chunks, _transform
+from nexora.statistics.application.general_consumption_cache import ConsumptionCache
 from nexora.statistics.application.ports import CatalogOption, ReportSource
 from nexora.statistics.application.ser_laboral import SerLaboralCache, process_csv
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
@@ -70,7 +71,10 @@ def _admissions(file: IO[bytes]) -> list[dict[str, Any]]:
 class LabConsumptionReport:
     """Servicio de aplicación; dos consultas concurrentes, sin cuotas moderadoras.
 
-    Cada consulta usa el catálogo actual. El spool/worker compartido no retiene las dos
+    Cada operación usa el catálogo actual; consult/export reutilizan resultados por filtro
+    y líneas (TTL 60 s, dos entradas por defecto), con máximo dos builds simultáneos.
+    Los resultados en caché no esperan capacidad de construcción.
+    El spool/worker compartido no retiene las dos
     entradas SQL en memoria y cierra sus archivos/cursos incluso ante cancelación.
     """
 
@@ -79,9 +83,13 @@ class LabConsumptionReport:
         invoices: ReportSource,
         admissions: ReportSource,
         *,
+        ttl_seconds: float = 60,
+        max_entries: int = 2,
         upload_ttl_seconds: float = 1800,
         upload_max_entries: int = 8,
     ) -> None:
+        self._results = ConsumptionCache(ttl_seconds, max_entries)
+        self._build_slots = asyncio.Semaphore(2)
         self._invoices, self._admissions = invoices, admissions
         self.ser_laboral = SerLaboralCache(
             ttl_seconds=upload_ttl_seconds,
@@ -108,37 +116,46 @@ class LabConsumptionReport:
             for option in await self._invoices.product_lines()
             if "LABORATORIO" in option.nombre.upper()
         )
-        invoices: list[dict[str, Any]] = []
-        admissions: list[dict[str, Any]] = []
-        warnings = []
-        if lines:
-            selected = ReportFilter(
-                filters.fecha_inicial, filters.fecha_final, filters.sedes, filters.empresas, lines
-            )
-            tasks = [
-                asyncio.create_task(_transform(source, selected, processor))
-                for source, processor in (
-                    (self._invoices, _invoices),
-                    (self._admissions, _admissions),
-                )
-            ]
-            try:
-                invoices, admissions = await asyncio.gather(*tasks)
-            except BaseException:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                raise
-        else:
-            warnings.append("No hay líneas de producto de LABORATORIO configuradas.")
-        return {
-            "facturas": invoices,
-            "admisiones": admissions,
-            "total_facturas": len(invoices),
-            "total_admisiones": len(admissions),
-            "advertencias": warnings,
-        }
+        key = (filters, lines)
+        async with self._results.flight(key):
+            if (cached := self._results.get(key)) is not None:
+                return cached
+            async with self._build_slots:
+                invoices: list[dict[str, Any]] = []
+                admissions: list[dict[str, Any]] = []
+                warnings = []
+                if lines:
+                    selected = ReportFilter(
+                        filters.fecha_inicial, filters.fecha_final,
+                        filters.sedes, filters.empresas, lines
+                    )
+                    tasks = [
+                        asyncio.create_task(_transform(source, selected, processor))
+                        for source, processor in (
+                            (self._invoices, _invoices),
+                            (self._admissions, _admissions),
+                        )
+                    ]
+                    try:
+                        invoices, admissions = await asyncio.gather(*tasks)
+                    except BaseException:
+                        for task in tasks:
+                            task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                        raise
+                else:
+                    warnings.append("No hay líneas de producto de LABORATORIO configuradas.")
+                result = {
+                    "facturas": invoices,
+                    "admisiones": admissions,
+                    "total_facturas": len(invoices),
+                    "total_admisiones": len(admissions),
+                    "advertencias": warnings,
+                }
+                self._results.store(key, result)
+                return result
 
     async def aclose(self) -> None:
         self.ser_laboral.close()
         self.annar_lab.close()
+        await self._results.aclose()

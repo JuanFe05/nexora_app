@@ -48,8 +48,14 @@ router = APIRouter(
 )
 
 
-def get_report(container: ContainerDep) -> ManagementSecretariatReport:
-    return management_secretariat_invoices(container.sqlserver)
+async def get_report(request: Request, container: ContainerDep) -> ManagementSecretariatReport:
+    # Application-owned, isolated from other reports; do not rebuild per HTTP page.
+    state = request.app.state
+    report = getattr(state, "management_secretariat_invoices_report", None)
+    if report is None:
+        report = management_secretariat_invoices(container.sqlserver)
+        state.management_secretariat_invoices_report = report
+    return report
 
 
 def get_filters(

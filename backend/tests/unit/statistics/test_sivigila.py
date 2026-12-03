@@ -1,6 +1,8 @@
 """Notificación SIVIGILA: reglas, pipeline y HTTP con registros sintéticos y lector falso."""
 
+import asyncio
 from collections.abc import Iterator
+from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -17,7 +19,9 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     get_authenticate_use_case,
     get_container,
 )
-from nexora.statistics.application.sivigila import process_rows
+from nexora.statistics.application.ports import CatalogOption
+from nexora.statistics.application.sivigila import SivigilaReport, process_rows
+from nexora.statistics.domain.filters import ReportFilter
 from nexora.statistics.domain.sivigila import (
     DENGUE_CODES,
     EDA_CODES,
@@ -50,6 +54,69 @@ def record(**overrides: Any) -> dict[str, Any]:
         "especialidad": "MEDICINA GENERAL",
     }  # fmt: skip
     return base | overrides
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 20])
+def test_chunked_build_preserves_entire_result(chunk_size: int) -> None:
+    rows = [
+        record(fcha_atncn=""),
+        record(cdgo_dgnstco="J00X", cdgo_dgnstco_rl_1="A09X"),
+        record(especialidad="PEDIATRIA", sede="MIRANDA-CL 10 # 7-31"),
+        record(cdgo_dgnstco="A09X", gener="?"),
+        record(edad="", tipo_edad="", fcha_ncmnto=""),
+    ]
+    class Source:
+        async def stream(self, filters: Any) -> Any:
+            for start in range(0, len(rows), chunk_size):
+                yield rows[start:start + chunk_size]
+
+        async def sites(self) -> Any:
+            raise RuntimeError("catalog unavailable")
+
+    filters = ReportFilter(date(2026, 1, 1), date(2026, 12, 31), (3,), ())
+    expected = process_rows(rows, fallback_date=filters.fecha_final,
+                            selected_sites=["CORINTO CAUCA", "MIRANDA-CL 10 # 7-31"])
+    actual = asyncio.run(SivigilaReport(Source()).build(filters))  # type: ignore[arg-type]
+    assert asdict(actual) == asdict(expected)
+
+
+def test_build_classifies_before_requesting_next_chunk(monkeypatch: Any) -> None:
+    import nexora.statistics.application.sivigila as module
+    cleaned = []
+    original = module.clean_record
+    def clean(raw: Any) -> Any:
+        cleaned.append(raw)
+        return original(raw)
+    monkeypatch.setattr(module, "clean_record", clean)
+    class Source:
+        async def stream(self, filters: Any) -> Any:
+            yield [record(), record(especialidad="PEDIATRIA")]
+            assert len(cleaned) == 1
+            yield [record()]
+    result = asyncio.run(SivigilaReport(Source()).build(  # type: ignore[arg-type]
+        ReportFilter(date(2026, 1, 1), date(2026, 12, 31), (), ())))
+    assert result.total_registros == 2
+
+
+@pytest.mark.parametrize("catalog_complete", [True, False])
+def test_catalog_controls_malformed_row_site_fallback(catalog_complete: bool) -> None:
+    class Source:
+        async def stream(self, filters: Any) -> Any:
+            yield [record(), None, record()]
+
+        async def sites(self) -> Any:
+            return [CatalogOption(3, "CORINTO CAUCA")] if catalog_complete else []
+
+    build = SivigilaReport(Source()).build(  # type: ignore[arg-type]
+        ReportFilter(date(2026, 1, 1), date(2026, 12, 31), (3,), ()))
+    if catalog_complete:
+        result = asyncio.run(build)
+        assert result.total_registros == 2
+        assert result.advertencias == ["1 registro(s) con datos inválidos fueron omitidos."]
+        assert result.titulo == "NOTIFICACIÓN CORINTO CAUCA"
+    else:
+        with pytest.raises(AttributeError, match="has no attribute 'get'"):
+            asyncio.run(build)
 
 
 def test_exact_code_lists_from_bas_files() -> None:

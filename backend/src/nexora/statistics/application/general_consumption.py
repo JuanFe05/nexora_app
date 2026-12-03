@@ -7,12 +7,12 @@ filas calculadas que exige la respuesta JSON permanecen en la caché acotada de 
 import asyncio
 import pickle
 import tempfile
-from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import IO, Any
 
 from nexora.statistics.application.general_billing import COLUMNS as BILLING_COLUMNS
 from nexora.statistics.application.general_billing import Row, clean_record
+from nexora.statistics.application.general_consumption_cache import ConsumptionCache
 from nexora.statistics.application.invoice_processing import process_invoice_chunks
 from nexora.statistics.application.moderator_fees import ModeratorFeeSnapshot
 from nexora.statistics.application.ports import CatalogOption, ReportSource
@@ -189,8 +189,9 @@ def analyze(rows: list[Row], fees: Mapping[int, frozenset[int]]) -> list[Row]:
 
 
 class GeneralConsumptionReport:
-    """Servicio de vida de aplicación, single-flight; consult y export comparten resultado.
+    """Servicio de vida de aplicación, single-flight por clave; resultado consult/export común.
 
+    Máximo dos builds simultáneos; la caché no espera capacidad de construcción.
     Máximo dos filtros por defecto y vencimiento activo a los 60 segundos. No persiste datos
     clínicos en PostgreSQL. Las fuentes comparten exactamente el mismo ReportFilter.
     """
@@ -213,11 +214,8 @@ class GeneralConsumptionReport:
         self._invoices, self._admissions = invoices, admissions
         self._fees = fees
         self._fee_version: tuple[tuple[int, tuple[int, ...]], ...] | None = None
-        self._ttl, self._maximum = ttl_seconds, max_entries
-        self._cache: OrderedDict[ReportFilter, tuple[dict[str, Any], asyncio.TimerHandle]] = (
-            OrderedDict()
-        )
-        self._lock = asyncio.Lock()
+        self._results = ConsumptionCache(ttl_seconds, max_entries)
+        self._build_slots = asyncio.Semaphore(2)
 
     async def sites(self) -> list[CatalogOption]:
         return await self._invoices.sites()
@@ -228,57 +226,48 @@ class GeneralConsumptionReport:
     async def product_lines(self) -> list[CatalogOption]:
         return await self._invoices.product_lines()
 
-    def _expire(self, filters: ReportFilter) -> None:
-        if entry := self._cache.pop(filters, None):
-            entry[1].cancel()
-
     async def build(self, filters: ReportFilter) -> dict[str, Any]:
-        async with self._lock:
-            # Una lectura actual por operación: ningún TTL local oculta cambios de otro worker.
-            fees = dict(await self._fees.snapshot())
-            version = tuple(
-                sorted((year, tuple(sorted(amounts))) for year, amounts in fees.items())
-            )
-            if version != self._fee_version:
-                for key in list(self._cache):
-                    self._expire(key)
-                self._fee_version = version
-            if cached := self._cache.get(filters):
-                self._cache.move_to_end(filters)
-                return cached[0]
-            # gather inicia los dos streams simultáneamente. Ante error, cancelar y esperar
-            # ambos para cerrar los cursores y los archivos antes de propagarlo.
-            tasks = [
-                asyncio.create_task(_transform(source, filters, processor))
-                for source, processor in (
-                    (self._invoices, _invoices),
-                    (self._admissions, _admissions),
-                )
-            ]
-            try:
-                invoices, admissions = await asyncio.gather(*tasks)
-            except BaseException:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                raise
-            indicators = await _thread(analyze, invoices, fees)
-            result = {
-                "indicadores": indicators,
-                "facturas": invoices,
-                "admisiones": admissions,
-                "advertencias": [],
-                "total_facturas": len(invoices),
-                "total_admisiones": len(admissions),
-            }
-            while len(self._cache) >= self._maximum:
-                self._expire(next(iter(self._cache)))
-            timer = asyncio.get_running_loop().call_later(self._ttl, self._expire, filters)
-            self._cache[filters] = (result, timer)
-            return result
+        # Refresh fees on every operation, including cache hits.
+        fees = dict(await self._fees.snapshot())
+        version = tuple(sorted((year, tuple(sorted(amounts))) for year, amounts in fees.items()))
+        if version != self._fee_version:
+            self._results.clear()
+            self._fee_version = version
+        key = (filters, version)
+        async with self._results.flight(key):
+            if (cached := self._results.get(key)) is not None:
+                return cached
+            async with self._build_slots:
+                # gather inicia los dos streams simultáneamente. Ante error, cancelar y esperar
+                # ambos para cerrar los cursores y los archivos antes de propagarlo.
+                tasks = [
+                    asyncio.create_task(_transform(source, filters, processor))
+                    for source, processor in (
+                        (self._invoices, _invoices),
+                        (self._admissions, _admissions),
+                    )
+                ]
+                try:
+                    invoices, admissions = await asyncio.gather(*tasks)
+                except BaseException:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
+                indicators = await _thread(analyze, invoices, fees)
+                result = {
+                    "indicadores": indicators,
+                    "facturas": invoices,
+                    "admisiones": admissions,
+                    "advertencias": [],
+                    "total_facturas": len(invoices),
+                    "total_admisiones": len(admissions),
+                }
+                # An older in-flight fee snapshot must not repopulate the current cache.
+                if version == self._fee_version:
+                    self._results.store(key, result)
+                return result
 
     async def aclose(self) -> None:
         self.ser_laboral.close()
-        async with self._lock:
-            for filters in list(self._cache):
-                self._expire(filters)
+        await self._results.aclose()
