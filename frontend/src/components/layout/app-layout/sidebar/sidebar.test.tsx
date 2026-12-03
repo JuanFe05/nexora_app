@@ -27,7 +27,7 @@ function expandConfiguration() {
 }
 
 it("configura secciones e iconos tipados para cada entrada", () => {
-  expect(navigation.map((section) => section.title)).toEqual(["ESTADÍSTICA", "CONFIGURACIONES"]);
+  expect(navigation.map((section) => section.title)).toEqual(["ESTADÍSTICA", "SERVICIOS PYM", "CONFIGURACIONES"]);
   expect(navigation[0].items[0]).toMatchObject({ label: "Inicio", path: "/", icon: expect.any(Function) });
   for (const section of navigation) {
     for (const item of section.items) expect(item.icon).toEqual(expect.any(Function));
@@ -281,7 +281,6 @@ const MENUS = {
     ["Encuestas de Calidad", "statistics.administrative.quality_surveys.view"],
     ["Secretaría Gerencia", "statistics.administrative.management_secretariat.view"],
     ["Notificación SIVIGILA", "statistics.administrative.sivigila.view"],
-    ["BAI Nutrición CYD", "statistics.administrative.bai_nutricion_cyd.view"],
   ],
 } as const;
 
@@ -391,4 +390,28 @@ it("contraído: solo el isotipo, centrado, sin texto ni inicial", () => {
   expect(link).toHaveClass("flex", "items-center", "justify-center");
   expect(link.querySelector('img[src="/images/logo/Nexora_Logo.svg"]')).not.toBeNull();
   expect(link.textContent).toBe("");
+});
+
+it("SERVICIOS PYM es una sección independiente con permisos propios por informe", () => {
+  const section = navigation.find((candidate) => candidate.title === "SERVICIOS PYM");
+  expect(section?.groups?.map((group) => group.label)).toEqual(["Informes PYM"]);
+  expect(section?.groups?.[0].items.map((item) => [item.label, item.path, item.requiredPermission])).toEqual([
+    ["BAI Nutrición CYD", undefined, "pym_services.reports.bai_nutricion_cyd.view"],
+    ["Atención Gestantes", undefined, "pym_services.reports.atencion_gestantes.view"],
+  ]);
+  const administrative = navigation[0].groups?.find((group) => group.label === "Gestión Administrativa");
+  expect(administrative?.items.map((item) => item.label)).not.toContain("BAI Nutrición CYD");
+});
+
+it("los permisos de ESTADÍSTICA no abren SERVICIOS PYM y cada informe PYM se ve con su permiso", () => {
+  auth.permissions = ["statistics.administrative.general_consumption.view"];
+  const first = mount();
+  expect(screen.queryByRole("button", { name: "Informes PYM" })).not.toBeInTheDocument();
+  first.unmount();
+  auth.permissions = ["pym_services.reports.atencion_gestantes.view"];
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Informes PYM" }));
+  expect(screen.getByText("Atención Gestantes")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("link", { name: "Atención Gestantes" })).not.toBeInTheDocument();
+  expect(screen.queryByText("BAI Nutrición CYD")).not.toBeInTheDocument();
 });

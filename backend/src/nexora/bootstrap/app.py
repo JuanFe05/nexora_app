@@ -29,6 +29,10 @@ from nexora.integration_management.application.ports import (
     ExternalQueryFailed,
     ExternalSourceUnavailable,
 )
+from nexora.pym_services.presentation.http.v1.router import (
+    atencion_gestantes_router,
+    bai_nutricion_cyd_router,
+)
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
 from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.moderator_fees import FeeYearNotFound
@@ -39,15 +43,14 @@ from nexora.statistics.infrastructure.detailed_invoices_source import (
     SqlServerDetailedInvoicesSource,
 )
 from nexora.statistics.infrastructure.general_billing_source import GeneralBillingSource
-from nexora.statistics.infrastructure.persistence.repositories import DatabaseModeratorFeeSnapshot
-from nexora.statistics.presentation.http.v1.incapacities_router import incapacities_router
-from nexora.statistics.presentation.http.v1.router import (
-    admissions_router,
 from nexora.statistics.infrastructure.lab_consumption_source import (
     LabConsumptionAdmissionsSource,
     LabConsumptionInvoicesSource,
 )
-    bai_nutricion_cyd_router,
+from nexora.statistics.infrastructure.persistence.repositories import DatabaseModeratorFeeSnapshot
+from nexora.statistics.presentation.http.v1.incapacities_router import incapacities_router
+from nexora.statistics.presentation.http.v1.router import (
+    admissions_router,
     general_billing_router,
     general_consumption_router,
     lab_consumption_router,
@@ -78,13 +81,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         finally:
             await app.state.general_consumption_report.aclose()
             await app.state.lab_consumption_report.aclose()
-            container.sqlserver.dispose()
-            await container.database.dispose()
-
             for name in ("quality_surveys_report", "management_secretariat_invoices_report"):
                 report = getattr(app.state, name, None)
                 if report is not None:
                     await report.aclose()
+            container.sqlserver.dispose()
+            await container.database.dispose()
+
 
 def _register_error_handlers(app: FastAPI) -> None:
     async def validation_handler(_: Request, exc: Exception) -> JSONResponse:
@@ -197,6 +200,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(triage_router, prefix=settings.api_prefix)
     app.include_router(sivigila_router, prefix=settings.api_prefix)
     app.include_router(bai_nutricion_cyd_router, prefix=settings.api_prefix)
+    app.include_router(atencion_gestantes_router, prefix=settings.api_prefix)
     app.include_router(general_billing_router, prefix=settings.api_prefix)
     app.include_router(incapacities_router, prefix=settings.api_prefix)
     app.include_router(general_consumption_router, prefix=settings.api_prefix)

@@ -5,6 +5,7 @@ import {
   DocumentTextIcon,
   LayoutGridIcon,
   MegaphoneIcon,
+  PulseIcon,
   LockIcon,
   UsersIcon,
   type IconProps,
@@ -87,7 +88,6 @@ export const navigation: NavigationSection[] = [
           { label: "Encuestas de Calidad", path: "/estadistica/administrativa/encuestas-de-calidad", requiredPermission: PERMISSIONS.qualitySurveysView },
           { label: "Secretaría Gerencia", path: "/estadistica/administrativa/secretaria-gerencia", requiredPermission: PERMISSIONS.managementSecretariatView },
           { label: "Notificación SIVIGILA", path: "/estadistica/administrativa/notificacion-sivigila", requiredPermission: PERMISSIONS.sivigilaView },
-          { label: "BAI Nutrición CYD", requiredPermission: PERMISSIONS.baiNutricionCydView },
         ],
       },
       {
@@ -107,6 +107,20 @@ export const navigation: NavigationSection[] = [
         items: [
           { label: "Circular 06 de 2018", requiredPermission: PERMISSIONS.circular062018View },
           { label: "Circular 21 de 2026", requiredPermission: PERMISSIONS.circular212026View },
+        ],
+      },
+    ],
+  },
+  {
+    title: "SERVICIOS PYM",
+    items: [],
+    groups: [
+      {
+        label: "Informes PYM",
+        icon: PulseIcon,
+        items: [
+          { label: "BAI Nutrición CYD", requiredPermission: PERMISSIONS.baiNutricionCydView },
+          { label: "Atención Gestantes", requiredPermission: PERMISSIONS.atencionGestantesView },
         ],
       },
     ],

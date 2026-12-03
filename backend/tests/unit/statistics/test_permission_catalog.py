@@ -21,7 +21,6 @@ CODES = [
     "statistics.administrative.quality_surveys.view",
     "statistics.administrative.management_secretariat.view",
     "statistics.administrative.sivigila.view",
-    "statistics.administrative.bai_nutricion_cyd.view",
 ]
 
 
@@ -37,3 +36,13 @@ def test_catalog_codes_stay_unique() -> None:
     codes = [spec.code for spec in PERMISSION_CATALOG]
 
     assert len(codes) == len(set(codes))
+
+
+def test_bai_and_gestantes_belong_to_pym_services_not_statistics() -> None:
+    specs = {spec.code: spec for spec in PERMISSION_CATALOG}
+    for code in (
+        "pym_services.reports.bai_nutricion_cyd.view",
+        "pym_services.reports.atencion_gestantes.view",
+    ):
+        assert specs[code].module == "pym_services"
+    assert "statistics.administrative.bai_nutricion_cyd.view" not in specs

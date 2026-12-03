@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "nexora"
-CONTEXTS = ("identity_access", "statistics", "integration_management")
+CONTEXTS = ("identity_access", "statistics", "integration_management", "pym_services")
 FRAMEWORKS = (
     "fastapi",
     "sqlalchemy",
@@ -78,8 +78,10 @@ def test_la_infraestructura_no_depende_de_la_presentacion(path: Path) -> None:
         assert ".presentation" not in module, f"{path.name} importa {module}"
 
 
-@pytest.mark.parametrize("path", python_files("statistics"), ids=str)
-def test_statistics_no_importa_internos_de_identidad(path: Path) -> None:
+@pytest.mark.parametrize(
+    "path", [*python_files("statistics"), *python_files("pym_services")], ids=str
+)
+def test_reportes_no_importan_internos_de_identidad(path: Path) -> None:
     for module in imported_modules(path):
         assert not any(
             module == prefix or module.startswith(prefix + ".")
@@ -99,7 +101,7 @@ def test_infraestructura_de_reportes_no_se_importa_desde_otros_contextos(path: P
             and module == "nexora.statistics.infrastructure.persistence.models"
         ):
             continue
-        for context in ("statistics", "integration_management"):
+        for context in ("statistics", "integration_management", "pym_services"):
             prefix = f"nexora.{context}.infrastructure"
             if module == prefix or module.startswith(prefix + "."):
                 assert owner == context, f"{path.name} importa {module}"

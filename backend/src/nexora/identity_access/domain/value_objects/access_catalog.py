@@ -45,6 +45,10 @@ def _statistics(code: str, name: str) -> PermissionSpec:
     return PermissionSpec(f"statistics.{code}", name, "statistics", name)
 
 
+def _pym(code: str, name: str) -> PermissionSpec:
+    return PermissionSpec(f"pym_services.{code}", name, "pym_services", name)
+
+
 PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _identity("users.view", "Consultar usuarios"),
     _identity("users.create", "Crear usuarios"),
@@ -82,5 +86,6 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _statistics("administrative.quality_surveys.view", "Consultar Encuestas de Calidad"),
     _statistics("administrative.management_secretariat.view", "Consultar Secretaría Gerencia"),
     _statistics("administrative.sivigila.view", "Consultar Notificación SIVIGILA"),
-    _statistics("administrative.bai_nutricion_cyd.view", "Consultar BAI Nutrición CYD"),
+    _pym("reports.bai_nutricion_cyd.view", "Consultar BAI Nutrición CYD"),
+    _pym("reports.atencion_gestantes.view", "Consultar Atención Gestantes"),
 )

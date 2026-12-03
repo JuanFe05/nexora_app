@@ -20,9 +20,6 @@ from nexora.statistics.infrastructure.quality_surveys_source import (
 )
 from nexora.statistics.infrastructure.triage_source import SqlServerTriageSource
 from nexora.statistics.infrastructure.vital_signs_source import SqlServerVitalSignsSource
-from nexora.statistics.presentation.http.v1.bai_nutricion_cyd_router import (
-    create_bai_nutricion_cyd_router,
-)
 from nexora.statistics.presentation.http.v1.general_consumption_router import (
     create_general_consumption_router,
 )
@@ -142,8 +139,4 @@ sivigila_router = create_sivigila_router(
     prefix="/statistics/administrative/sivigila",
     permission="statistics.administrative.sivigila.view",
     provider=get_sivigila_report,
-)
-bai_nutricion_cyd_router = create_bai_nutricion_cyd_router(
-    prefix="/statistics/administrative/bai-nutricion-cyd",
-    permission="statistics.administrative.bai_nutricion_cyd.view",
 )
