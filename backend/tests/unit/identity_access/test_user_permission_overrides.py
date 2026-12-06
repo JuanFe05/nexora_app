@@ -217,3 +217,38 @@ async def test_only_administrators_can_change_exceptions_of_an_administrator(
     assert response.status_code == 403
     assert c.stored == {c.pid: ("custom.view", "otorgado")}
     c.tx.commit.assert_not_awaited()
+
+
+async def test_deleting_revocation_cannot_restore_permission_actor_lacks(context):
+    c = context
+    actor = AuthenticatedPrincipal(
+        user=c.actor.user,
+        session_id=c.actor.session_id,
+        permissions=frozenset({"identity.users.assign_permissions"}),
+    )
+    c.app.dependency_overrides[get_unrestricted_principal] = lambda: actor
+    c.stored[c.pid] = ("custom.view", "revocado")
+    before = dict(c.stored)
+
+    response = await c.client.delete(f"{c.path}/permissions/{c.pid}")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+    assert c.stored == before
+    c.tx.commit.assert_not_awaited()
+
+
+async def test_deleting_a_grant_never_needs_the_permission_itself(context):
+    c = context
+    actor = AuthenticatedPrincipal(
+        user=c.actor.user,
+        session_id=c.actor.session_id,
+        permissions=frozenset({"identity.users.assign_permissions"}),
+    )
+    c.app.dependency_overrides[get_unrestricted_principal] = lambda: actor
+    c.stored[c.pid] = ("custom.view", "otorgado")
+
+    response = await c.client.delete(f"{c.path}/permissions/{c.pid}")
+
+    assert response.status_code == 204
+    assert c.stored == {}

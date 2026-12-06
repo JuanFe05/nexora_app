@@ -173,7 +173,11 @@ class UserPermissionAdministration(_Base):
         await self._repo.lock_access_changes()
         await self._user(user_id)
         await self._ensure_can_manage_user(user_id, actor)
-        await self._permission(permission_id)
+        permission = await self._permission(permission_id)
+        # Quitar una revocacion restituye el permiso del rol: se rige por la regla de otorgar.
+        current = dict(await self._repo.list_user_permissions(user_id))
+        if current.get(permission.code) == "revocado":
+            self._ensure_can_delegate(permission, actor)
         if not await self._repo.delete_user_permission(user_id, permission_id):
             raise ResourceNotFound("Asignacion de permiso")
         await self._tx.commit()
