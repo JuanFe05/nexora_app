@@ -13,6 +13,12 @@ class SystemRole(StrEnum):
     ADMINISTRADOR = "ADMINISTRADOR"
     ESTADISTICA = "ESTADISTICA"
     FACTURACION = "FACTURACION"
+    COOR_ESTADISTICA = "COOR_ESTADISTICA"
+    AUX_ESTADISTICA = "AUX_ESTADISTICA"
+    COOR_FACTURACION = "COOR_FACTURACION"
+    AUX_FACTURACION = "AUX_FACTURACION"
+    COOR_ASESORES = "COOR_ASESORES"
+    AUX_ASESORES = "AUX_ASESORES"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +40,20 @@ SYSTEM_ROLES: tuple[RoleSpec, ...] = (
     RoleSpec(SystemRole.ADMINISTRADOR, "Administrador", "Gestion total de identidad y acceso"),
     RoleSpec(SystemRole.ESTADISTICA, "Estadistica", "Consulta y analisis estadistico"),
     RoleSpec(SystemRole.FACTURACION, "Facturacion", "Gestion de facturacion"),
+    RoleSpec(
+        SystemRole.COOR_ESTADISTICA, "Coordinador de estadistica", "Coordinacion de estadistica"
+    ),
+    RoleSpec(
+        SystemRole.AUX_ESTADISTICA, "Auxiliar de estadistica", "Apoyo operativo de estadistica"
+    ),
+    RoleSpec(
+        SystemRole.COOR_FACTURACION, "Coordinador de facturacion", "Coordinacion de facturacion"
+    ),
+    RoleSpec(
+        SystemRole.AUX_FACTURACION, "Auxiliar de facturacion", "Apoyo operativo de facturacion"
+    ),
+    RoleSpec(SystemRole.COOR_ASESORES, "Coordinador de asesores", "Coordinacion de asesores"),
+    RoleSpec(SystemRole.AUX_ASESORES, "Auxiliar de asesores", "Apoyo operativo de asesores"),
 )
 
 
@@ -47,6 +67,10 @@ def _statistics(code: str, name: str) -> PermissionSpec:
 
 def _pym(code: str, name: str) -> PermissionSpec:
     return PermissionSpec(f"pym_services.{code}", name, "pym_services", name)
+
+
+def _facturacion(code: str, name: str) -> PermissionSpec:
+    return PermissionSpec(f"facturacion.{code}", name, "facturacion", name)
 
 
 PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
@@ -88,4 +112,15 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _statistics("administrative.sivigila.view", "Consultar Notificación SIVIGILA"),
     _pym("reports.bai_nutricion_cyd.view", "Consultar BAI Nutrición CYD"),
     _pym("reports.atencion_gestantes.view", "Consultar Atención Gestantes"),
+    _facturacion("soportes.cargar", "Cargar soportes de facturacion"),
+    _facturacion("devoluciones.gestionar", "Gestionar devoluciones"),
+    _facturacion("devoluciones.reasignar", "Reasignar devoluciones"),
+    _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
 )
+
+#: Permisos que un rol trae por defecto (ademas de ADMINISTRADOR, que recibe todo el catalogo).
+#: Las excepciones individuales (p. ej. `facturacion.devoluciones.gestionar` para UN auxiliar)
+#: NO se modelan con roles nuevos: se otorgan en `permiso_usuario`.
+ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    SystemRole.COOR_FACTURACION: ("facturacion.sync.manual",),
+}

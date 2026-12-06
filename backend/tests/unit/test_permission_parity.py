@@ -13,7 +13,7 @@ FRONTEND = Path(__file__).resolve().parents[3] / "frontend/src/features/auth/per
 @pytest.mark.skipif(not FRONTEND.is_file(), reason="frontend sources are not in this checkout")
 def test_frontend_permission_constants_mirror_the_backend_catalog() -> None:
     source = FRONTEND.read_text("utf-8")
-    declared = set(re.findall(r'"((?:identity|statistics|pym_services)\.[a-z0-9_.]+)"', source))
+    declared = set(re.findall(r'"((?:identity|statistics|pym_services|facturacion)\.[a-z0-9_.]+)"', source))
 
     assert declared == {spec.code for spec in PERMISSION_CATALOG}
 

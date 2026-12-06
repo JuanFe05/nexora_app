@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -79,7 +80,19 @@ class SessionRepository(Protocol):
     ) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class AccessSources:
+    """Insumos crudos del calculo: roles activos, permisos de rol y excepciones por usuario."""
+
+    role_codes: tuple[str, ...] = ()
+    role_permissions: frozenset[str] = frozenset()
+    granted: frozenset[str] = frozenset()
+    revoked: frozenset[str] = frozenset()
+
+
 class AccessRepository(Protocol):
-    """Lectura de roles y permisos efectivos: usuario -> asignacion_rol -> rol -> permiso."""
+    """Lectura de roles y permisos efectivos: roles + otorgados directos - revocados directos."""
+
+    async def access_sources(self, user_id: UUID) -> AccessSources: ...
 
     async def effective_access(self, user_id: UUID) -> tuple[tuple[str, ...], frozenset[str]]: ...

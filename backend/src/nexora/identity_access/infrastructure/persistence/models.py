@@ -158,6 +158,39 @@ class RoleAssignmentModel(Base):
     )
 
 
+class UserPermissionModel(Base):
+    """Excepcion de permiso por usuario: `otorgado` suma, `revocado` resta al permiso del rol."""
+
+    __tablename__ = "permiso_usuario"
+    __table_args__ = (
+        CheckConstraint("tipo IN ('otorgado', 'revocado')", name="tipo_valido"),
+        Index("ix_permiso_usuario_permiso_id", "permiso_id"),
+        {"schema": IAM_SCHEMA},
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        "usuario_id",
+        PGUUID(as_uuid=True),
+        ForeignKey(f"{IAM_SCHEMA}.usuario.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    permission_id: Mapped[uuid.UUID] = mapped_column(
+        "permiso_id",
+        PGUUID(as_uuid=True),
+        ForeignKey(f"{IAM_SCHEMA}.permiso.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    kind: Mapped[str] = mapped_column("tipo", String(20), nullable=False)
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(
+        "asignado_por",
+        PGUUID(as_uuid=True),
+        ForeignKey(f"{IAM_SCHEMA}.usuario.id", ondelete="SET NULL"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        "fecha_creacion", DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class SessionModel(Base):
     """Sesion autenticada. Solo se guarda el JTI del refresh token, nunca el JWT completo."""
 

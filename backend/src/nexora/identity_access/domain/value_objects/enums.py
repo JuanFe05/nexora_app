@@ -10,6 +10,11 @@ class UserStatus(StrEnum):
     INACTIVE = "inactivo"
 
 
+class PermissionOverrideKind(StrEnum):
+    GRANTED = "otorgado"
+    REVOKED = "revocado"
+
+
 class RoleStatus(StrEnum):
     ACTIVE = "activo"
     INACTIVE = "inactivo"

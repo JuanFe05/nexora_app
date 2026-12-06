@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from nexora.identity_access.application.ports.security import Clock, PasswordHasher
 from nexora.identity_access.application.ports.seeding import AccessSeedRepository
@@ -13,6 +13,7 @@ from nexora.identity_access.domain.entities.user import User
 from nexora.identity_access.domain.exceptions.identity import AdministratorNotConfigured
 from nexora.identity_access.domain.value_objects.access_catalog import (
     PERMISSION_CATALOG,
+    ROLE_DEFAULT_PERMISSIONS,
     SYSTEM_ROLES,
     SystemRole,
 )
@@ -75,9 +76,14 @@ class InitializeAccessUseCase:
         await self._seed.acquire_seed_lock()
         role_ids = {spec.code: await self._seed.ensure_role(spec) for spec in SYSTEM_ROLES}
         admin_role_id = role_ids[SystemRole.ADMINISTRADOR]
+        permission_ids: dict[str, UUID] = {}
         for permission in PERMISSION_CATALOG:
             permission_id = await self._seed.ensure_permission(permission)
+            permission_ids[permission.code] = permission_id
             await self._seed.ensure_role_permission(admin_role_id, permission_id)
+        for role_code, codes in ROLE_DEFAULT_PERMISSIONS.items():
+            for code in codes:
+                await self._seed.ensure_role_permission(role_ids[role_code], permission_ids[code])
 
         if await self._seed.count_active_users_with_role(admin_role_id) > 0:
             return InitializationResult(admin_created=False, admin_present=True)

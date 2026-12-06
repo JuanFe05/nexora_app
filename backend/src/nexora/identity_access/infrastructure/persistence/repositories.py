@@ -11,10 +11,18 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.identity_access.application.dto.session import SessionRead
+from nexora.identity_access.application.ports.repositories import AccessSources
 from nexora.identity_access.domain.entities.session import Session, SessionUsabilityWindow
 from nexora.identity_access.domain.entities.user import User
+from nexora.identity_access.domain.services.effective_permissions import (
+    compute_effective_permissions,
+)
 from nexora.identity_access.domain.value_objects.access_catalog import PermissionSpec, RoleSpec
-from nexora.identity_access.domain.value_objects.enums import RoleStatus, UserStatus
+from nexora.identity_access.domain.value_objects.enums import (
+    PermissionOverrideKind,
+    RoleStatus,
+    UserStatus,
+)
 from nexora.identity_access.domain.value_objects.login_identifier import LoginIdentifier
 from nexora.identity_access.infrastructure.persistence.mappers import (
     session_to_domain,
@@ -29,6 +37,7 @@ from nexora.identity_access.infrastructure.persistence.models import (
     RolePermissionModel,
     SessionModel,
     UserModel,
+    UserPermissionModel,
 )
 
 
@@ -220,7 +229,7 @@ class SqlAlchemyAccessRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def effective_access(self, user_id: UUID) -> tuple[tuple[str, ...], frozenset[str]]:
+    async def access_sources(self, user_id: UUID) -> AccessSources:
         stmt = (
             select(RoleModel.code, PermissionModel.code)
             .select_from(RoleAssignmentModel)
@@ -233,9 +242,26 @@ class SqlAlchemyAccessRepository:
             )
         )
         rows = (await self._session.execute(stmt)).all()
-        roles = sorted({role_code for role_code, _ in rows})
-        permissions = {code for _, code in rows if code is not None}
-        return tuple(roles), frozenset(permissions)
+        overrides = (
+            await self._session.execute(
+                select(PermissionModel.code, UserPermissionModel.kind)
+                .join(PermissionModel, PermissionModel.id == UserPermissionModel.permission_id)
+                .where(UserPermissionModel.user_id == user_id)
+            )
+        ).all()
+        return AccessSources(
+            role_codes=tuple(sorted({role_code for role_code, _ in rows})),
+            role_permissions=frozenset(code for _, code in rows if code is not None),
+            granted=frozenset(c for c, kind in overrides if kind == PermissionOverrideKind.GRANTED),
+            revoked=frozenset(c for c, kind in overrides if kind == PermissionOverrideKind.REVOKED),
+        )
+
+    async def effective_access(self, user_id: UUID) -> tuple[tuple[str, ...], frozenset[str]]:
+        sources = await self.access_sources(user_id)
+        permissions = compute_effective_permissions(
+            sources.role_permissions, sources.granted, sources.revoked
+        )
+        return sources.role_codes, permissions
 
 
 #: Clave del advisory lock que serializa la siembra entre workers.
