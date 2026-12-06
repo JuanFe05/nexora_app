@@ -17,6 +17,7 @@ from nexora.identity_access.application.use_cases.administration import (
     PermissionAdministration,
     RoleAdministration,
     UserAdministration,
+    UserPermissionAdministration,
 )
 from nexora.identity_access.application.use_cases.authentication.authenticate_request import (
     AuthenticateRequestUseCase,
@@ -168,6 +169,14 @@ def get_user_administration(container: ContainerDep, session: SessionDep) -> Use
         transaction=SqlAlchemyTransaction(session),
         hasher=container.hasher,
         clock=container.clock,
+    )
+
+
+def get_user_permission_administration(session: SessionDep) -> UserPermissionAdministration:
+    return UserPermissionAdministration(
+        repository=SqlAlchemyAdministrationRepository(session),
+        transaction=SqlAlchemyTransaction(session),
+        access=SqlAlchemyAccessRepository(session),
     )
 
 

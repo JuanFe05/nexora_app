@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -43,6 +43,19 @@ PermissionCode = Annotated[
 
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class UserPermissionPut(Contract):
+    tipo: Literal["otorgado", "revocado"]
+
+
+class UserPermissionResponse(UserPermissionPut):
+    permiso: str
+
+
+class EffectivePermissionsResponse(Contract):
+    roles: tuple[str, ...]
+    permisos: tuple[str, ...]
 
 
 class UserCreate(Contract):

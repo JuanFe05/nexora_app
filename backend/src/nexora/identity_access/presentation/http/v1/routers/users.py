@@ -11,22 +11,85 @@ from nexora.identity_access.application.use_cases.administration import (
     NewUser,
     UserAdministration,
     UserChanges,
+    UserPermissionAdministration,
 )
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     PrincipalDep,
     get_user_administration,
+    get_user_permission_administration,
     require_any_permission,
     require_permission,
 )
 from nexora.identity_access.presentation.http.v1.schemas.administration import (
+    EffectivePermissionsResponse,
     UserCreate,
     UserPasswordReset,
+    UserPermissionPut,
+    UserPermissionResponse,
     UserResponse,
     UserUpdate,
 )
 
 router = APIRouter(prefix="/users", tags=["usuarios"])
 UseCase = Annotated[UserAdministration, Depends(get_user_administration)]
+PermissionUseCase = Annotated[
+    UserPermissionAdministration, Depends(get_user_permission_administration)
+]
+
+
+@router.get(
+    "/{id}/permissions",
+    response_model=list[UserPermissionResponse],
+    summary="Lista excepciones individuales de permisos",
+    dependencies=[Depends(require_permission("identity.users.view"))],
+)
+async def list_user_permissions(
+    id: UUID, use_case: PermissionUseCase
+) -> list[UserPermissionResponse]:
+    return [
+        UserPermissionResponse(permiso=code, tipo=kind)
+        for code, kind in await use_case.list(id)
+    ]
+
+
+@router.put(
+    "/{id}/permissions/{permission_id}",
+    response_model=UserPermissionResponse,
+    summary="Crea o cambia una excepcion individual (otorgado o revocado)",
+    dependencies=[Depends(require_permission("identity.users.assign_permissions"))],
+)
+async def set_user_permission(
+    id: UUID, permission_id: UUID, payload: UserPermissionPut,
+    principal: PrincipalDep, use_case: PermissionUseCase,
+) -> UserPermissionResponse:
+    code, kind = await use_case.set(id, permission_id, payload.tipo, actor=principal)
+    return UserPermissionResponse(permiso=code, tipo=kind)
+
+
+@router.delete(
+    "/{id}/permissions/{permission_id}",
+    status_code=204,
+    summary="Elimina una excepcion individual de permiso",
+    dependencies=[Depends(require_permission("identity.users.assign_permissions"))],
+)
+async def delete_user_permission(
+    id: UUID, permission_id: UUID, principal: PrincipalDep, use_case: PermissionUseCase,
+) -> Response:
+    await use_case.delete(id, permission_id, actor=principal)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/{id}/effective-permissions",
+    response_model=EffectivePermissionsResponse,
+    summary="Consulta permisos efectivos: roles mas otorgados menos revocados",
+    dependencies=[Depends(require_permission("identity.users.view"))],
+)
+async def effective_user_permissions(
+    id: UUID, use_case: PermissionUseCase,
+) -> EffectivePermissionsResponse:
+    roles, permissions = await use_case.effective(id)
+    return EffectivePermissionsResponse(roles=roles, permisos=permissions)
 
 
 @router.post(
@@ -85,7 +148,9 @@ async def list_users(
 async def reset_password(
     id: UUID, payload: UserPasswordReset, principal: PrincipalDep, use_case: UseCase
 ) -> Response:
-    await use_case.reset_password(id, payload.contrasena_temporal.get_secret_value(), actor=principal)
+    await use_case.reset_password(
+        id, payload.contrasena_temporal.get_secret_value(), actor=principal
+    )
     return Response(status_code=204)
 
 

@@ -81,6 +81,7 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _identity("users.delete", "Eliminar usuarios"),
     _identity("users.reset_password", "Restablecer contrasenas"),
     _identity("users.assign_roles", "Asignar y revocar roles a usuarios"),
+    _identity("users.assign_permissions", "Asignar y revocar permisos a usuarios"),
     _identity("roles.view", "Consultar roles"),
     _identity("roles.create", "Crear roles"),
     _identity("roles.update", "Editar roles"),

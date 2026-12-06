@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, CursorResult, Select, delete, func, or_, select, true
@@ -30,6 +30,7 @@ from nexora.identity_access.infrastructure.persistence.models import (
     RoleModel,
     RolePermissionModel,
     UserModel,
+    UserPermissionModel,
 )
 
 #: Serializa unicidad de identidad, proteccion de administradores y asignaciones.
@@ -283,6 +284,47 @@ class SqlAlchemyAdministrationRepository:
         return int((await self._session.execute(stmt)).scalar_one())
 
     # --- Relaciones ------------------------------------------------------------------------
+
+    async def list_user_permissions(
+        self, user_id: UUID
+    ) -> list[tuple[str, Literal["otorgado", "revocado"]]]:
+        stmt = (
+            select(PermissionModel.code, UserPermissionModel.kind)
+            .join(UserPermissionModel, UserPermissionModel.permission_id == PermissionModel.id)
+            .where(UserPermissionModel.user_id == user_id)
+            .order_by(PermissionModel.code)
+        )
+        return [
+            (code, cast('Literal["otorgado", "revocado"]', kind))
+            for code, kind in (await self._session.execute(stmt)).all()
+        ]
+
+    async def set_user_permission(
+        self, user_id: UUID, permission_id: UUID,
+        kind: Literal["otorgado", "revocado"], assigned_by: UUID,
+    ) -> None:
+        await self._session.execute(
+            pg_insert(UserPermissionModel)
+            .values(
+                user_id=user_id, permission_id=permission_id, kind=kind, assigned_by=assigned_by
+            )
+            .on_conflict_do_update(
+                index_elements=[UserPermissionModel.user_id, UserPermissionModel.permission_id],
+                set_={"tipo": kind, "asignado_por": assigned_by},
+            )
+        )
+
+    async def delete_user_permission(self, user_id: UUID, permission_id: UUID) -> bool:
+        result = cast(
+            "CursorResult[Any]",
+            await self._session.execute(
+                delete(UserPermissionModel).where(
+                    UserPermissionModel.user_id == user_id,
+                    UserPermissionModel.permission_id == permission_id,
+                )
+            ),
+        )
+        return bool(result.rowcount)
 
     async def assign_role(self, user_id: UUID, role_id: UUID, assigned_by: UUID) -> None:
         await self._session.execute(

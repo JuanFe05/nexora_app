@@ -7,12 +7,17 @@ y protegen administradores y recursos de sistema, antes de cualquier escritura.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Literal
 from uuid import UUID, uuid4
 
 from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
 from nexora.identity_access.application.dto.page import Page
 from nexora.identity_access.application.ports.administration import AdministrationRepository
-from nexora.identity_access.application.ports.repositories import SessionRepository, UserRepository
+from nexora.identity_access.application.ports.repositories import (
+    AccessRepository,
+    SessionRepository,
+    UserRepository,
+)
 from nexora.identity_access.application.ports.security import Clock, PasswordHasher
 from nexora.identity_access.application.ports.transaction import Transaction
 from nexora.identity_access.domain.entities.role import Permission, Role
@@ -21,6 +26,9 @@ from nexora.identity_access.domain.exceptions.identity import (
     ConflictError,
     PermissionDenied,
     ResourceNotFound,
+)
+from nexora.identity_access.domain.services.effective_permissions import (
+    compute_effective_permissions,
 )
 from nexora.identity_access.domain.value_objects.access_catalog import (
     PERMISSION_CATALOG,
@@ -97,6 +105,20 @@ class _Base:
         self._repo = repository
         self._tx = transaction
 
+    @staticmethod
+    def _ensure_can_delegate(permission: Permission, actor: AuthenticatedPrincipal) -> None:
+        if SystemRole.ADMINISTRADOR not in actor.roles and not actor.has_permission(
+            permission.code
+        ):
+            raise PermissionDenied(permission.code)
+
+    async def _ensure_can_manage_user(self, user_id: UUID, actor: AuthenticatedPrincipal) -> None:
+        if SystemRole.ADMINISTRADOR not in actor.roles:
+            roles = await self._repo.role_codes_by_user([user_id])
+            # Include inactive users: their administrator role remains protected.
+            if SystemRole.ADMINISTRADOR in roles.get(user_id, ()):
+                raise PermissionDenied(SystemRole.ADMINISTRADOR)
+
     async def _user(self, user_id: UUID) -> User:
         user = await self._repo.get_user(user_id)
         if user is None:
@@ -114,6 +136,55 @@ class _Base:
         if permission is None:
             raise ResourceNotFound("Permiso")
         return permission
+
+
+PermissionKind = Literal["otorgado", "revocado"]
+
+
+class UserPermissionAdministration(_Base):
+    def __init__(
+        self, *, repository: AdministrationRepository, transaction: Transaction,
+        access: AccessRepository,
+    ) -> None:
+        super().__init__(repository=repository, transaction=transaction)
+        self._access = access
+
+    async def list(self, user_id: UUID) -> list[tuple[str, PermissionKind]]:
+        await self._user(user_id)
+        return await self._repo.list_user_permissions(user_id)
+
+    async def set(
+        self, user_id: UUID, permission_id: UUID, kind: PermissionKind,
+        *, actor: AuthenticatedPrincipal,
+    ) -> tuple[str, PermissionKind]:
+        await self._repo.lock_access_changes()
+        await self._user(user_id)
+        await self._ensure_can_manage_user(user_id, actor)
+        permission = await self._permission(permission_id)
+        if kind == "otorgado":
+            self._ensure_can_delegate(permission, actor)
+        await self._repo.set_user_permission(user_id, permission_id, kind, actor.user.id)
+        await self._tx.commit()
+        return permission.code, kind
+
+    async def delete(
+        self, user_id: UUID, permission_id: UUID, *, actor: AuthenticatedPrincipal
+    ) -> None:
+        await self._repo.lock_access_changes()
+        await self._user(user_id)
+        await self._ensure_can_manage_user(user_id, actor)
+        await self._permission(permission_id)
+        if not await self._repo.delete_user_permission(user_id, permission_id):
+            raise ResourceNotFound("Asignacion de permiso")
+        await self._tx.commit()
+
+    async def effective(self, user_id: UUID) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        await self._user(user_id)
+        sources = await self._access.access_sources(user_id)
+        permissions = compute_effective_permissions(
+            sources.role_permissions, sources.granted, sources.revoked
+        )
+        return sources.role_codes, tuple(sorted(permissions))
 
 
 class UserAdministration(_Base):
@@ -242,13 +313,6 @@ class UserAdministration(_Base):
         await self._tx.commit()
         return await self.get(user_id)
 
-    async def _ensure_can_manage_user(self, user_id: UUID, actor: AuthenticatedPrincipal) -> None:
-        if SystemRole.ADMINISTRADOR not in actor.roles:
-            roles = await self._repo.role_codes_by_user([user_id])
-            # Include inactive users: their administrator role remains protected.
-            if SystemRole.ADMINISTRADOR in roles.get(user_id, ()):
-                raise PermissionDenied(SystemRole.ADMINISTRADOR)
-
     async def _ensure_unique(self, username: str, email: str, *, exclude: UUID | None) -> None:
         for other in await self._repo.find_user(username=username, email=email):
             if other.id != exclude:
@@ -329,10 +393,7 @@ class RoleAdministration(_Base):
         await self._repo.lock_access_changes()
         await self._role(role_id)
         permission = await self._permission(permission_id)
-        if SystemRole.ADMINISTRADOR not in actor.roles and not actor.has_permission(
-            permission.code
-        ):
-            raise PermissionDenied(permission.code)
+        self._ensure_can_delegate(permission, actor)
         await self._repo.assign_permission(role_id, permission_id)
         await self._tx.commit()
         return await self.get(role_id)

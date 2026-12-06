@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from nexora.identity_access.application.dto.role import RoleRead
@@ -76,6 +76,17 @@ class AdministrationRepository(Protocol):
     async def count_permissions(self, *, query: str | None = None) -> int: ...
 
     async def count_permission_roles(self, permission_id: UUID) -> int: ...
+
+    async def list_user_permissions(
+        self, user_id: UUID
+    ) -> list[tuple[str, Literal["otorgado", "revocado"]]]: ...
+
+    async def set_user_permission(
+        self, user_id: UUID, permission_id: UUID,
+        kind: Literal["otorgado", "revocado"], assigned_by: UUID,
+    ) -> None: ...
+
+    async def delete_user_permission(self, user_id: UUID, permission_id: UUID) -> bool: ...
 
     # Relaciones
     async def assign_role(self, user_id: UUID, role_id: UUID, assigned_by: UUID) -> None: ...
