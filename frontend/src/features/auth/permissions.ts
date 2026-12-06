@@ -35,6 +35,7 @@ export const PERMISSIONS = {
   usersDeactivate: "identity.users.deactivate",
   usersDelete: "identity.users.delete",
   usersAssignRoles: "identity.users.assign_roles",
+  usersAssignPermissions: "identity.users.assign_permissions",
   usersResetPassword: "identity.users.reset_password",
   rolesView: "identity.roles.view",
   rolesCreate: "identity.roles.create",

@@ -6,6 +6,7 @@ import {
   ProtectedRoute,
   PublicOnlyRoute,
   RequirePermission,
+  RequireRole,
 } from "@/features/auth/components/route-guards";
 import { PERMISSIONS } from "@/features/auth/permissions";
 
@@ -13,9 +14,10 @@ const HomePage = lazy(() => import("@/pages/home"));
 const SignInPage = lazy(() => import("@/pages/others/auth/sign-in"));
 const Error404Page = lazy(() => import("@/pages/error-404"));
 const ProfilePage = lazy(() => import("@/features/profile/pages/profile-page"));
+const UserDetailPage = lazy(() => import("@/features/users/pages/user-detail-page"));
 const UsersPage = lazy(() => import("@/features/users/pages/users-page"));
 const PermissionsPage = lazy(
-  () => import("@/features/permissions/pages/permissions-page"),
+  () => import("@/features/permissions/pages/permission-catalog-page"),
 );
 const ModeratorFeesPage = lazy(() => import("@/features/moderator-fees/pages/moderator-fees-page"));
 const RolesPage = lazy(() => import("@/features/roles/pages/roles-page"));
@@ -186,6 +188,7 @@ export const routes: RouteObject[] = [
             element: <RequirePermission permission={PERMISSIONS.usersView} />,
             children: [
               { path: "/configuracion/usuarios", element: <UsersPage /> },
+              { path: "/configuracion/usuarios/:id", element: <UserDetailPage /> },
             ],
           },
           {
@@ -193,7 +196,7 @@ export const routes: RouteObject[] = [
               <RequirePermission permission={PERMISSIONS.permissionsView} />
             ),
             children: [
-              { path: "/configuracion/permisos", element: <PermissionsPage /> },
+              { element: <RequireRole role="ADMINISTRADOR" />, children: [{ path: "/configuracion/permisos", element: <PermissionsPage /> }] },
             ],
           },
           {

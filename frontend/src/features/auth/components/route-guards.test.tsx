@@ -6,9 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { ProtectedRoute, PublicOnlyRoute, RequirePermission } from "./route-guards";
+import { ProtectedRoute, PublicOnlyRoute, RequirePermission, RequireRole } from "./route-guards";
 
-const { auth, listeners } = vi.hoisted(() => ({ listeners: new Set<() => void>(), auth: { status: "authenticated", passwordChangeRequired: false, reloadPrincipal: vi.fn(), permissions: [] as string[], hasPermission: (code: string): boolean => auth.permissions.includes(code) } }));
+const { auth, listeners } = vi.hoisted(() => ({ listeners: new Set<() => void>(), auth: { roles: [] as string[], status: "authenticated", passwordChangeRequired: false, reloadPrincipal: vi.fn(), permissions: [] as string[], hasPermission: (code: string): boolean => auth.permissions.includes(code) } }));
 vi.mock("@/features/profile/api/profile-api", { spy: true });
 vi.mock("../use-auth", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -90,4 +90,12 @@ it("tras login no recupera la ruta solicitada antes del acceso", async () => {
   act(() => { auth.status = "authenticated"; listeners.forEach((listener) => listener()); });
   expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
+});
+
+it.each([["ADMINISTRADOR", true], ["administrador", false], ["ESTADISTICA", false], ["", false]])("RequireRole checks principal role codes: %s", async (code, allowed) => {
+ auth.status = "authenticated"; auth.roles = code ? [code] : [];
+ const router = createMemoryRouter([{ path: "/", element: <h1>Inicio</h1> }, { element: <RequireRole role="ADMINISTRADOR" />, children: [{ path: "/catalogo", element: <h1>Catálogo</h1> }] }], { initialEntries: ["/catalogo"] });
+ render(<RouterProvider router={router} />);
+ expect(await screen.findByRole("heading", { name: allowed ? "Catálogo" : "Inicio" })).toBeVisible();
+ if (!allowed) expect(router.state.historyAction).toBe("REPLACE");
 });

@@ -13,6 +13,7 @@ const { auth } = vi.hoisted(() => ({
   auth: {
     status: "authenticated",
     permissions: [] as string[],
+    roles: [] as string[],
     hasPermission: (code: string): boolean => auth.permissions.includes(code),
   },
 }));
@@ -28,7 +29,7 @@ vi.mock("@/features/profile/pages/profile-page", () => ({
 vi.mock("@/features/users/pages/users-page", () => ({
   default: () => <h1>Usuarios</h1>,
 }));
-vi.mock("@/features/permissions/pages/permissions-page", () => ({
+vi.mock("@/features/permissions/pages/permission-catalog-page", () => ({
   default: () => <h1>Permisos</h1>,
 }));
 vi.mock("@/features/moderator-fees/pages/moderator-fees-page", () => ({ default: () => <h1>Cuotas Moderadoras</h1> }));
@@ -213,10 +214,18 @@ describe("páginas protegidas", () => {
         roles: "roles",
       }[path];
       auth.permissions = path === "cuotas-moderadoras" ? ["statistics.administrative.moderator_fees.view"] : resource ? [`identity.${resource}.view`] : [];
+      auth.roles = path === "permisos" ? ["ADMINISTRADOR"] : [];
       mount(`/configuracion/${path}`);
       expect(await screen.findByRole("heading", { name: title })).toBeVisible();
     },
   );
+  it("el catálogo de permisos redirige a Inicio si tiene el permiso pero no el rol ADMINISTRADOR", async () => {
+    auth.permissions = ["identity.permissions.view"];
+    auth.roles = ["COOR_FACTURACION"];
+    const router = mount("/configuracion/permisos");
+    expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/");
+  });
   it.each(["usuarios", "permisos", "roles", "cuotas-moderadoras"])(
     "sin view redirige desde %s a Inicio aunque tenga delete o manage",
     async (path) => {

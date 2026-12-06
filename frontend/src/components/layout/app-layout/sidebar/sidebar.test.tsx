@@ -7,7 +7,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { navigation } from "@/config/navigation";
 import AppSidebar from "./index";
 
-const { auth } = vi.hoisted(() => ({ auth: { permissions: [] as string[], hasPermission: (code: string): boolean => auth.permissions.includes(code) } }));
+const { auth } = vi.hoisted(() => ({ auth: { roles: ["ADMINISTRADOR"] as string[], permissions: [] as string[], hasPermission: (code: string): boolean => auth.permissions.includes(code) } }));
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => auth }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 afterEach(cleanup);
@@ -415,3 +415,5 @@ it("los permisos de ESTADÍSTICA no abren SERVICIOS PYM y cada informe PYM se ve
   expect(screen.queryByRole("link", { name: "Atención Gestantes" })).not.toBeInTheDocument();
   expect(screen.queryByText("BAI Nutrición CYD")).not.toBeInTheDocument();
 });
+
+it.each([{ roles: [], permissions: ["identity.permissions.view"], visible: false }, { roles: ["ADMINISTRADOR"], permissions: [], visible: false }, { roles: ["ADMINISTRADOR"], permissions: ["identity.permissions.view"], visible: true }])("catalog needs role AND permission: $visible", ({roles,permissions,visible}) => { auth.roles=roles; auth.permissions=permissions; mount(); expandConfiguration(); expect(!!screen.queryByRole("link", { name: "Permisos" })).toBe(visible); });

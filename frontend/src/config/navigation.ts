@@ -17,6 +17,7 @@ export type NavigationItem = {
   path: string;
   icon: ComponentType<IconProps>;
   requiredPermission?: PermissionCode;
+  requiredRole?: string;
   /** Denegación por defecto: sin `requiredPermission` la entrada solo se muestra si es `public`. */
   public?: boolean;
 };
@@ -26,6 +27,7 @@ export type NavigationGroupItem = {
   label: string;
   path?: string;
   requiredPermission?: PermissionCode;
+  requiredRole?: string;
   /** Igual que las entradas directas: sin permiso solo se muestra si es pública. */
   public?: boolean;
 };
@@ -142,7 +144,7 @@ export const navigation: NavigationSection[] = [
         icon: LockIcon,
         items: [
           { label: "Roles", path: "/configuracion/roles", requiredPermission: PERMISSIONS.rolesView },
-          { label: "Permisos", path: "/configuracion/permisos", requiredPermission: PERMISSIONS.permissionsView },
+          { label: "Permisos", path: "/configuracion/permisos", requiredPermission: PERMISSIONS.permissionsView, requiredRole: "ADMINISTRADOR" },
         ],
       },
       {

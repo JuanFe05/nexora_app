@@ -106,3 +106,6 @@ selección de tarjetas y guardados parciales. Las de adaptadores comprueban el c
 y el catálogo paginado. Se verifica estructuralmente el scroll con un catálogo de 100 roles;
 se requiere comprobación visual en navegador para ambos temas y pantallas móviles:
 jsdom no demuestra apariencia, dimensiones reales ni conectividad.
+
+## Detalle de acceso
+El nombre enlaza a /configuracion/usuarios/:id: roles múltiples, permisos efectivos de solo lectura por módulo y excepciones individuales con búsqueda, Otorgar/Revocar, Switch de Base UI para excepciones existentes y badges. Excepciones requieren identity.users.assign_permissions e identity.permissions.view. La confirmación dice «Esto afecta solo a este usuario, no a su rol [nombre del rol]», con nombres separados por coma. Cada cambio consulta de nuevo el usuario, las excepciones y los efectivos sin recarga. Quitar excepción restaura la herencia. Errores ofrecen reintento.

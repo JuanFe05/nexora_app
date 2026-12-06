@@ -1,0 +1,11 @@
+import { httpClient } from "@/lib/http/http-client";
+import type { User } from "../types";
+export type ExceptionType = "otorgado" | "revocado";
+export type UserException = { permiso: string; tipo: ExceptionType };
+export type EffectivePermissions = { roles: string[]; permisos: string[] };
+const path = (id: string) => `/users/${encodeURIComponent(id)}`;
+export const getUser = (id: string, signal?: AbortSignal) => httpClient.get<User>(path(id), { signal });
+export const getExceptions = (id: string, signal?: AbortSignal) => httpClient.get<UserException[]>(`${path(id)}/permissions`, { signal });
+export const getEffectivePermissions = (id: string, signal?: AbortSignal) => httpClient.get<EffectivePermissions>(`${path(id)}/effective-permissions`, { signal });
+export const setException = (id: string, permissionId: string, tipo: ExceptionType) => httpClient.put<UserException>(`${path(id)}/permissions/${encodeURIComponent(permissionId)}`, { body: { tipo } });
+export const removeException = (id: string, permissionId: string) => httpClient.delete<void>(`${path(id)}/permissions/${encodeURIComponent(permissionId)}`);

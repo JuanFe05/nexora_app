@@ -26,3 +26,9 @@ export function PublicOnlyRoute() {
   if (status === "authenticated") return <Navigate to="/" replace />;
   return <Outlet />;
 }
+
+export function RequireRole({ role }: { role: string }) {
+ const { roles, status } = useAuth();
+ if (status === "loading") return <SessionLoading />;
+ return roles?.includes(role) ? <Outlet /> : <Navigate to="/" replace />;
+}
