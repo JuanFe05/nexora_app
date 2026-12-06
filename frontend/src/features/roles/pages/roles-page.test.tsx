@@ -58,13 +58,13 @@ describe("granular permissions and FormDialog", () => {
     ["assign without catalog", [P.rolesAssignPermissions], false, true, false],
     ["assign with catalog", [P.rolesAssignPermissions, P.permissionsView], false, true, false],
     ["all", Object.values(P), true, true, true],
-  ] as const)("shows independent actions: %s", async (_name, codes, _create, _edit, _remove) => {
+  ] as const)("shows independent actions: %s", async (_name, codes, create, edit, remove) => {
     auth.codes = new Set([P.rolesView, ...codes]);
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await screen.findByText("VENTAS");
-    expect(!!screen.queryByRole("button", { name: "Nuevo rol" })).toBe(false);
-    expect(!!screen.queryByRole("button", { name: "Editar Ventas" })).toBe(true);
-    expect(!!screen.queryByRole("button", { name: "Eliminar Ventas" })).toBe(false);
+    expect(!!screen.queryByRole("button", { name: "Nuevo rol" })).toBe(create);
+    expect(!!screen.queryByRole("button", { name: "Editar Ventas" })).toBe(edit);
+    expect(!!screen.queryByRole("button", { name: "Eliminar Ventas" })).toBe(remove);
     expect(options.loadPermissionOptions).not.toHaveBeenCalled();
   });
 
@@ -112,7 +112,32 @@ describe("granular permissions and FormDialog", () => {
     expect(api.deleteRole).not.toHaveBeenCalled();
   });
 
-
+  it.each([
+    ["create only", [P.rolesCreate], false],
+    ["create and catalog without assign", [P.rolesCreate, P.permissionsView], false],
+    ["create and assign without catalog", [P.rolesCreate, P.rolesAssignPermissions], false],
+    ["all", Object.values(P), true],
+  ] as const)("gates creation permission selection: %s", async (_name, codes, selectable) => {
+    auth.codes = new Set([P.rolesView, ...codes]);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "VENTAS"); change("Nombre", "Ventas");
+    if (selectable) {
+      await expandPermissions();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Ver caja" }));
+    }
+    else {
+      expect(options.loadPermissionOptions).not.toHaveBeenCalled();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledExactlyOnceWith({ codigo: "VENTAS", nombre: "Ventas", descripcion: "" });
+    expect(api.updateRole).not.toHaveBeenCalled();
+    expect(api.assignPermission).toHaveBeenCalledTimes(selectable ? 1 : 0);
+    if (selectable) expect(api.assignPermission).toHaveBeenCalledWith("r1", "p3");
+    expect(api.revokePermission).not.toHaveBeenCalled();
+  });
 
   it.each(["Escape", "Cancelar", "Cerrar"])("uses centered scrollable dialog and closes via %s without writes", async method => {
     const dialog = await openEdit();
@@ -128,7 +153,19 @@ describe("granular permissions and FormDialog", () => {
     expect(api.revokePermission).not.toHaveBeenCalled();
   });
 
-
+  it("allows delete without create, update or assignment and sends only the selected id", async () => {
+    auth.codes = new Set([P.rolesView, P.rolesDelete]);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.deleteRole).toHaveBeenCalledExactlyOnceWith("r1");
+    expect(api.createRole).not.toHaveBeenCalled();
+    expect(api.updateRole).not.toHaveBeenCalled();
+    expect(api.assignPermission).not.toHaveBeenCalled();
+    expect(api.revokePermission).not.toHaveBeenCalled();
+    expect(options.loadPermissionOptions).not.toHaveBeenCalled();
+  });
 
   it("shows the backend 403 detail and preserves the edit for retry", async () => {
     vi.mocked(api.updateRole).mockRejectedValue(new ApiError(403, "No puedes cambiar este rol", {}));
@@ -142,7 +179,26 @@ describe("granular permissions and FormDialog", () => {
 });
 
 describe("role form presentation", () => {
-
+  it("creates with only crear selected, without implicitly granting ver or other actions", async () => {
+    vi.mocked(options.loadPermissionOptions).mockResolvedValue([
+      { id: "create", codigo: "identity.users.create", nombre: "Crear usuarios", modulo: "identity", descripcion: null },
+      { id: "view", codigo: "identity.users.view", nombre: "Consultar usuarios", modulo: "identity", descripcion: null },
+    ]);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "EQUIPO"); change("Nombre", "Equipo");
+    const trigger = await screen.findByRole("button", { name: "identity" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Crear usuarios" }));
+    expect(screen.getByRole("checkbox", { name: "Consultar usuarios" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledExactlyOnceWith({ codigo: "EQUIPO", nombre: "Equipo", descripcion: "" });
+    expect(api.assignPermission).toHaveBeenCalledExactlyOnceWith("r1", "create");
+    expect(api.revokePermission).not.toHaveBeenCalled();
+    expect(api.updateRole).not.toHaveBeenCalled();
+  });
 
   it("starts edit collapsed with current permissions loaded, preserving permissions outside the catalog", async () => {
     vi.mocked(api.listRoles).mockResolvedValue({ items: [{ ...role, permisos: [...role.permisos, "legacy.permission"] }], total: 1 });
@@ -162,11 +218,84 @@ describe("role form presentation", () => {
     expect(api.createRole).not.toHaveBeenCalled();
   });
 
+  it.each(["create", "edit"])("uses the same wider, responsive form and live description counter in %s", async mode => {
+    let dialog: HTMLElement;
+    if (mode === "edit") dialog = await openEdit();
+    else {
+      render(<ToastProvider><RolesPage /></ToastProvider>);
+      await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+      dialog = await screen.findByRole("dialog", { name: "Nuevo rol" });
+    }
+    expect(dialog).toHaveClass("sm:max-w-6xl");
+    const info = within(dialog).getByRole("region", { name: "Información del rol" });
+    const panel = dialog.querySelector('[data-slot="role-permissions-panel"]')!;
+    expect(info.parentElement).toBe(panel.parentElement);
+    expect(info.parentElement).toHaveClass("grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
+    expect(info).toHaveClass("border", "rounded-xl", "dark:border-gray-800");
+    expect(panel).toHaveClass("border", "rounded-xl", "dark:border-gray-800");
+    expect(info.parentElement?.firstElementChild).toBe(info);
+    const codeField = screen.getByLabelText("Código", { exact: true }).closest('[data-slot="field"]')!;
+    const nameField = screen.getByLabelText("Nombre", { exact: true }).closest('[data-slot="field"]')!;
+    expect(codeField.parentElement).toBe(nameField.parentElement);
+    expect(codeField.parentElement).toHaveClass("grid", "grid-cols-1", "sm:grid-cols-2");
+    const description = screen.getByLabelText("Descripción", { exact: true });
+    expect(description.tagName).toBe("TEXTAREA");
+    expect(description).toHaveAttribute("maxlength", "255");
+    const counter = dialog.querySelector('#role-description-counter')!;
+    expect(counter).toHaveAttribute("aria-live", "polite");
+    expect(description).toHaveAttribute("aria-describedby", "role-description-counter");
+    expect(counter).toHaveTextContent(`${mode === "edit" ? 16 : 0}/255`);
+    change("Descripción", "  😀texto  ");
+    expect(counter).toHaveTextContent("6/255");
+    change("Descripción", "d".repeat(230));
+    expect(counter).toHaveClass("text-warning-600", "dark:text-warning-400");
+    change("Descripción", "d".repeat(255));
+    expect(counter).toHaveTextContent("255/255");
+    expect(counter).toHaveClass("text-red-500", "dark:text-red-400");
+    await userEvent.type(description, "x");
+    expect(description).toHaveValue("d".repeat(255));
+    expect(api.createRole).not.toHaveBeenCalled();
+    expect(api.updateRole).not.toHaveBeenCalled();
+  });
 
+  it.each(["create", "edit"])("validates an oversized description, focuses it and blocks all writes in %s", async mode => {
+    if (mode === "edit") await openEdit();
+    else {
+      render(<ToastProvider><RolesPage /></ToastProvider>);
+      await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+      change("Código", "VENTAS"); change("Nombre", "Ventas");
+    }
+    if (mode === "create") await expandPermissions();
+    await screen.findByRole("checkbox", { name: "Ver caja" });
+    change("Descripción", "😀".repeat(256));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    const description = screen.getByLabelText("Descripción", { exact: true });
+    expect(screen.getByText("La descripción debe tener entre 1 y 255 caracteres.")).toBeVisible();
+    expect(description).toHaveAttribute("aria-invalid", "true");
+    expect(description).toHaveAttribute("aria-describedby", "role-description-counter role-descripcion-error");
+    expect(description).toHaveFocus();
+    expect(description).toHaveValue("😀".repeat(256));
+    expect(screen.getByText(`${mode === "edit" ? 1 : 0} de 2 seleccionados`)).toBeVisible();
+    expect(api.createRole).not.toHaveBeenCalled();
+    expect(api.updateRole).not.toHaveBeenCalled();
+    expect(api.assignPermission).not.toHaveBeenCalled();
+    expect(api.revokePermission).not.toHaveBeenCalled();
+  });
 
-
-
-
+  it("preserves multiline text and whitespace at the existing save boundary", async () => {
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", " VENTAS "); change("Nombre", " Ventas ");
+    change("Descripción", "  Primera línea\n😀 Segunda línea  ");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Seleccionar todos de Ventas" }));
+    expect(screen.getByText("2 de 2 seleccionados")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledExactlyOnceWith({ codigo: " VENTAS ", nombre: " Ventas ", descripcion: "  Primera línea\n😀 Segunda línea  " });
+    expect(vi.mocked(api.assignPermission).mock.calls).toEqual([["r1", "p1"], ["r1", "p2"]]);
+    expect(api.updateRole).not.toHaveBeenCalled();
+    expect(api.revokePermission).not.toHaveBeenCalled();
+  });
 
   it.each([3, 6, 7, 13, 25])("renders %i real permissions in two responsive columns and keeps select-all/counter/payload", async count => {
     const permissions = Array.from({ length: count }, (_, index) => ({ id: `p${index}`, codigo: `modulo.p${index}`, nombre: `Permiso ${index}`, modulo: "Módulo", descripcion: null }));
@@ -190,8 +319,57 @@ describe("role form presentation", () => {
 });
 
 describe("Roles page", () => {
-
-
+  it.each([1, 7, 42])("warns with %i assigned users and blocks deletion without changing the list", async count => {
+    vi.mocked(api.listRoles).mockResolvedValue({ items: [{ ...role, usuarios_asignados: count }], total: 1 });
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Eliminar rol" });
+    const message = `Este rol tiene ${count} usuario(s) asignado(s). Revoca sus asignaciones antes de eliminarlo.`;
+    expect(within(dialog).getByText(message)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+    const notifications = screen.getByRole("region", { name: "Notificaciones" });
+    expect(within(notifications).getByText(message)).toBeVisible();
+    expect(within(notifications).getByRole("alert")).toHaveAttribute("data-variant", "warning");
+    expect(dialog).toBeInTheDocument();
+    expect(api.deleteRole).not.toHaveBeenCalled();
+    expect(api.listRoles).toHaveBeenCalledTimes(1);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    const row = screen.getByText("VENTAS").closest("tr")!;
+    expect(within(row).getByLabelText(`${count} ${count === 1 ? "usuario" : "usuarios"}`)).toHaveTextContent(String(count));
+    expect(api.createRole).not.toHaveBeenCalled();
+    expect(api.updateRole).not.toHaveBeenCalled();
+    expect(api.assignPermission).not.toHaveBeenCalled();
+    expect(api.revokePermission).not.toHaveBeenCalled();
+  });
+  it("keeps zero-count deletion destructive with the trash icon, cancel focus and pending lock", async () => {
+    let resolve!: () => void;
+    vi.mocked(api.deleteRole).mockImplementation(() => new Promise<void>(done => { resolve = done; }));
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    const button = await screen.findByRole("button", { name: "Eliminar Ventas" });
+    expect(button).toHaveClass("text-red-500", "hover:bg-red-50", "hover:text-red-600", "dark:text-red-400", "dark:hover:bg-red-500/10");
+    const icon = button.querySelector("svg")!;
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon.querySelector("path")).toHaveAttribute("d", expect.stringContaining("M6.541 3.792"));
+    await userEvent.click(button);
+    const dialog = screen.getByRole("alertdialog", { name: "Eliminar rol" });
+    expect(within(dialog).getByText("¿Eliminar el rol Ventas? Esta acción no se puede deshacer.")).toBeVisible();
+    expect(within(dialog).queryByText(/Revoca sus asignaciones/)).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
+    const confirm = within(dialog).getByRole("button", { name: "Eliminar" });
+    expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    expect(within(dialog).getByRole("button", { name: "Eliminando…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Eliminando…" }));
+    expect(api.deleteRole).toHaveBeenCalledExactlyOnceWith("r1");
+    await act(async () => resolve());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Rol eliminado correctamente.")).toBeVisible();
+    await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2));
+  });
   it("shows assigned-user counts after permissions for zero, one and many users", async () => {
     vi.mocked(api.listRoles).mockResolvedValue({ items: [0, 1, 42].map((count, index) => ({ ...role, id: `r${index}`, codigo: `ROL${index}`, usuarios_asignados: count })), total: 3 });
     render(<ToastProvider><RolesPage /></ToastProvider>);
@@ -229,7 +407,7 @@ describe("Roles page", () => {
     ], total: 3 });
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await screen.findByText("VENTAS");
-    expectAdminPage("Administración de roles", "Roles", "Define los roles y los permisos que otorgan.", ["Código", "Nombre", "Descripción", "Estado", "Permisos asignados", "Usuarios asignados", "Acciones"], "Página anterior");
+    expectAdminPage("Administración de roles", "Roles", "Define los roles y los permisos que otorgan.", ["Código", "Nombre", "Descripción", "Estado", "Permisos asignados", "Usuarios asignados", "Acciones"], "Nuevo rol");
     for (const [code, count, users, title, status, variant] of [
       ["VENTAS", 1, 0, "ventas.ver", "Activo", "success"],
       ["VACIO", 0, 1, "", "Inactivo", "error"],
@@ -279,9 +457,40 @@ describe("Roles page", () => {
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(api.listRoles).toHaveBeenLastCalledWith(expect.objectContaining({ q: "venta", offset: 0 }));
   });
-
-
-
+  it("validates fields in Spanish, marks invalid and focuses first; no API writes", async () => {
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(screen.getByLabelText("Código", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Nombre", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(screen.getByLabelText("Código", { exact: true })).toHaveFocus());
+    expect(screen.getByText(/Usa de 2 a 50 caracteres/)).toBeVisible();
+    expect(api.createRole).not.toHaveBeenCalled();
+  });
+  it("creates a role and assigns selected permissions after creation", async () => {
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "VENTAS"); change("Nombre", "Ventas");
+    await expandPermissions();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver caja" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledExactlyOnceWith({ codigo: "VENTAS", nombre: "Ventas", descripcion: "" });
+    expect(api.assignPermission).toHaveBeenCalledExactlyOnceWith("r1", "p3");
+    expect(screen.getByText("Rol creado correctamente.")).toBeVisible();
+    expect(api.listRoles).toHaveBeenCalledTimes(2);
+  });
+  it("keeps duplicate 409 message in dialog without changing permissions", async () => {
+    vi.mocked(api.createRole).mockRejectedValue(new ApiError(409, "Ya existe un rol con ese código", {}));
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "VENTAS"); change("Nombre", "Ventas");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe un rol con ese código");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Código", { exact: true })).toHaveValue("VENTAS");
+    expect(api.assignPermission).not.toHaveBeenCalled();
+  });
   it("edits immutable code and saves one metadata update then the permission diff", async () => {
     await openEdit();
     expect(screen.getByLabelText("Código", { exact: true })).toHaveAttribute("readonly");
@@ -324,7 +533,22 @@ describe("Roles page", () => {
     expect(api.updateRole).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.assignPermission).mock.calls).toEqual([["r1", "p2"], ["r1", "p3"], ["r1", "p3"]]);
   });
-
+  it("retains a created role after assignment failure and never creates it twice on retry", async () => {
+    vi.mocked(api.assignPermission).mockRejectedValueOnce(new ApiError(403, "Forbidden", {})).mockResolvedValue(role);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "VENTAS"); change("Nombre", "Ventas");
+    await expandPermissions();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver caja" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("El rol se creó y se conserva.");
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo asignar el permiso Ver caja.");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledTimes(1);
+    expect(api.updateRole).not.toHaveBeenCalled();
+  });
   it("protects all system role deletions and locks ADMINISTRADOR status/permissions", async () => {
     vi.mocked(api.listRoles).mockResolvedValue({ items: ["ADMINISTRADOR", "ESTADISTICA", "FACTURACION"].map((codigo, i) => ({ ...role, id: String(i), codigo, nombre: codigo })), total: 3 });
     render(<ToastProvider><RolesPage /></ToastProvider>);
@@ -341,7 +565,23 @@ describe("Roles page", () => {
     expect(screen.getByText("Los permisos de ADMINISTRADOR están protegidos por el sistema.")).toBeVisible();
     expect(api.deleteRole).not.toHaveBeenCalled();
   });
-
+  it("delete cancel does not mutate; 409 stays visible and retry succeeds", async () => {
+    vi.mocked(api.deleteRole).mockRejectedValueOnce(new ApiError(409, "El rol tiene usuarios asignados", {})).mockResolvedValue(undefined);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.deleteRole).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar Ventas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("El rol tiene usuarios asignados");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.deleteRole).toHaveBeenLastCalledWith("r1");
+    expect(screen.getByText("Rol eliminado correctamente.")).toBeVisible();
+    await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(3));
+  });
   it("shows server error with retry then the empty state", async () => {
     vi.mocked(api.listRoles).mockRejectedValueOnce(new ApiError(403, "Forbidden", {})).mockResolvedValue({ items: [], total: 0 });
     render(<ToastProvider><RolesPage /></ToastProvider>);
@@ -373,7 +613,23 @@ describe("Roles page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.revokePermission).toHaveBeenCalledTimes(2);
   });
-
+  it("requires a complete catalog, retries loading and preserves unsaved input", async () => {
+    vi.mocked(options.loadPermissionOptions).mockRejectedValueOnce(new ApiError(401, "expired", {})).mockResolvedValue(catalog);
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo rol" }));
+    change("Código", "VENTAS"); change("Nombre", "Ventas");
+    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No se pudo cargar el catálogo de permisos. Sesión expirada.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("No se pudo cargar el catálogo de permisos.");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(api.createRole).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar catálogo" }));
+    await expandPermissions();
+    expect(screen.getByRole("checkbox", { name: "Ver caja" })).not.toBeChecked();
+    expect(screen.getByLabelText("Nombre", { exact: true })).toHaveValue("Ventas");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.createRole).toHaveBeenCalledTimes(1);
+  });
   it("locks controls and cancellation while a save is pending", async () => {
     let resolve!: (value: Role) => void;
     vi.mocked(api.updateRole).mockImplementation(() => new Promise<Role>(done => { resolve = done; }));
@@ -406,5 +662,3 @@ describe("Roles page", () => {
     expect(api.updateRole).not.toHaveBeenCalled();
   });
 });
-
-it("fixed roles never expose creation or deletion", async () => { render(<ToastProvider><RolesPage /></ToastProvider>); await screen.findByText("VENTAS"); expect(screen.queryByRole("button", { name: "Nuevo rol" })).not.toBeInTheDocument(); expect(screen.queryByRole("button", { name: "Eliminar Ventas" })).not.toBeInTheDocument(); });

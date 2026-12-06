@@ -17,7 +17,7 @@ const ProfilePage = lazy(() => import("@/features/profile/pages/profile-page"));
 const UserDetailPage = lazy(() => import("@/features/users/pages/user-detail-page"));
 const UsersPage = lazy(() => import("@/features/users/pages/users-page"));
 const PermissionsPage = lazy(
-  () => import("@/features/permissions/pages/permission-catalog-page"),
+  () => import("@/features/permissions/pages/permissions-page"),
 );
 const ModeratorFeesPage = lazy(() => import("@/features/moderator-fees/pages/moderator-fees-page"));
 const RolesPage = lazy(() => import("@/features/roles/pages/roles-page"));

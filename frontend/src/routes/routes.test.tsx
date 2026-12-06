@@ -29,7 +29,7 @@ vi.mock("@/features/profile/pages/profile-page", () => ({
 vi.mock("@/features/users/pages/users-page", () => ({
   default: () => <h1>Usuarios</h1>,
 }));
-vi.mock("@/features/permissions/pages/permission-catalog-page", () => ({
+vi.mock("@/features/permissions/pages/permissions-page", () => ({
   default: () => <h1>Permisos</h1>,
 }));
 vi.mock("@/features/moderator-fees/pages/moderator-fees-page", () => ({ default: () => <h1>Cuotas Moderadoras</h1> }));
