@@ -12,7 +12,7 @@ La página usa `space-y-6` y conserva `PageHeader` con `UsersIcon`, el título
 únicamente el título «Usuarios», sin icono ni descripción secundaria, igual que
 Roles y Permisos. Los iconos de controles y acciones se conservan. Columnas:
 **Usuario**, **Nombre completo**, **Correo electrónico**, **Roles**, **Estado** y
-**Acciones** (cuando hay permisos de mutación). El nombre completo reúne las partes
+**Acciones** (siempre incluye **Permisos**, incluso para actores de solo consulta). El nombre completo reúne las partes
 no vacías y usa «—» si faltan todas. Los roles usan `Badge variant="brand"` de texto,
 sin iconos, o «Sin roles»; el estado usa `StatusBadge` semántico.
 Buscador, tamaños **10/25/50/100**, paginación y `RowActionButton` son compartidos.
@@ -24,6 +24,8 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
 
 | Acción o sección | Permiso necesario |
 | --- | --- |
+| **Permisos** y detalle de acceso | `identity.users.view` |
+| Editar excepciones individuales | `identity.users.assign_permissions` **y** `identity.permissions.view` |
 | **Nuevo usuario** | `identity.users.create` |
 | Lápiz de edición | `identity.users.update`, `identity.users.deactivate` o `identity.users.assign_roles` |
 | Papelera | `identity.users.delete` |
@@ -108,4 +110,29 @@ se requiere comprobación visual en navegador para ambos temas y pantallas móvi
 jsdom no demuestra apariencia, dimensiones reales ni conectividad.
 
 ## Detalle de acceso
-El nombre enlaza a /configuracion/usuarios/:id: roles múltiples, permisos efectivos de solo lectura por módulo y excepciones individuales con búsqueda, Otorgar/Revocar, Switch de Base UI para excepciones existentes y badges. Excepciones requieren identity.users.assign_permissions e identity.permissions.view. La confirmación dice «Esto afecta solo a este usuario, no a su rol [nombre del rol]», con nombres separados por coma. Cada cambio consulta de nuevo el usuario, las excepciones y los efectivos sin recarga. Quitar excepción restaura la herencia. Errores ofrecen reintento.
+Cada fila ofrece el botón visible **Permisos**, con nombre accesible «Permisos de
+[nombre_usuario]», para cualquier actor que pueda consultar usuarios. Tanto ese botón
+como el nombre de usuario navegan por React Router a `/configuracion/usuarios/:id`,
+sin recargar la página.
+
+El detalle usa PageHeader con el nombre de usuario, enlace **Volver a usuarios** y
+tres tarjetas TailAdmin, compatibles con ambos temas:
+- **Rol(es) asignado(s)**: roles actuales con badges y selector múltiple.
+- **Permisos efectivos**: solo lectura, agrupados por módulo con badges.
+- **Excepciones individuales**: primero la lista **Excepciones vigentes**, con
+  «Excepción sobre el rol: Otorgado» (warning) o «Revocado» (error); después el
+  buscador de catálogo para **Agregar excepción**. Las excepciones siguen visibles
+  por código cuando no se puede consultar el catálogo.
+
+Editar exige `identity.users.assign_permissions` e `identity.permissions.view`.
+Sin permiso de asignación, un InlineAlert explica el modo de solo lectura y los
+controles Otorgar/Revocar, Switch y Quitar excepción quedan deshabilitados.
+La confirmación dice «Esto afecta solo a este usuario, no a su rol [nombre del rol]»,
+con nombres separados por coma. Cada cambio de rol o excepción consulta de nuevo
+el usuario, las excepciones y los efectivos sin recarga. **Quitar excepción**
+restaura la herencia y también actualiza los efectivos.
+
+Usuario, roles, catálogo, excepciones y efectivos se cargan independientemente.
+Un fallo del usuario muestra el error de página; los demás fallos muestran su
+propio reintento dentro de la tarjeta correspondiente sin ocultar las otras secciones.
+No se permite editar excepciones mientras su estado no esté disponible.

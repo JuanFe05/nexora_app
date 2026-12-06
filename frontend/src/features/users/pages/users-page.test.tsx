@@ -11,6 +11,8 @@ import * as api from "../api/users-api";
 import { loadRoleOptions } from "../api/role-options";
 import type { User } from "../types";
 import UsersPage from "./users-page";
+import { MemoryRouter, Route, Routes } from "react-router";
+const renderPage = () => render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
 import { expectAdminPage } from "./admin-page-test-helpers";
 
 vi.mock("../api/users-api", () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), deleteUser: vi.fn(), assignUserRole: vi.fn(), revokeUserRole: vi.fn() }));
@@ -33,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); document.documentElement.classList.remove("dark"); });
 async function openEdit() {
-  render(<ToastProvider><UsersPage /></ToastProvider>);
+  renderPage();
   await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
   return screen.findByRole("checkbox", { name: /Facturación/ });
 }
@@ -45,7 +47,7 @@ async function fillCreate() {
 }
 describe("Usuarios", () => {
   it("uses a moderately wider responsive dialog and concise help", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-3xl", "max-w-[calc(100%-2rem)]");
     expect(screen.getByLabelText(/^Contraseña/)).toHaveAccessibleDescription(/^Entre 6 y 24 caracteres\./);
@@ -54,7 +56,7 @@ describe("Usuarios", () => {
     for (const text of ["Entre 6 y 24 caracteres.", "Al menos una letra mayúscula.", "Al menos una letra minúscula.", "Al menos un número.", "Al menos un carácter especial (@, #, $, %, &, !)."]) expect(within(list).getByText(text, { exact: true })).toBeVisible();
   });
   it("toggles both secrets independently and resets visibility when cleared, reset or submitted", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     for (const [field, label] of [[screen.getByLabelText(/^Contraseña/), "contraseña"], [screen.getByLabelText(/^Confirmar contraseña/), "confirmación de contraseña"]] as const) {
       const button = screen.getByRole("button", { name: `Mostrar ${label}` });
@@ -82,7 +84,7 @@ describe("Usuarios", () => {
     for (const field of [screen.getByLabelText(/^Contraseña/), screen.getByLabelText(/^Confirmar contraseña/)]) { expect(field).toHaveValue(""); expect(field).toHaveAttribute("type", "password"); }
   });
   it("shows unmet requirements after blur or submit and computes matching live without serializing secrets", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     const password = screen.getByLabelText(/^Contraseña/);
     const confirmation = screen.getByLabelText(/^Confirmar contraseña/);
@@ -110,7 +112,7 @@ describe("Usuarios", () => {
   });
   it("shows only role names in up to four columns and falls back to the code", async () => {
     vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "admin", codigo: "ADMIN", nombre: "ADMINISTRADOR" }, { id: "fallback", codigo: "R99", nombre: "" }]);
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     const role = await screen.findByRole("checkbox", { name: "ADMINISTRADOR" });
     const fallback = screen.getByRole("checkbox", { name: "R99" });
@@ -122,7 +124,7 @@ describe("Usuarios", () => {
     expect(api.assignUserRole).not.toHaveBeenCalled();
   });
   it("keeps the Nuevo usuario name with a decorative plus and groups fields", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     const button = screen.getByRole("button", { name: "Nuevo usuario" });
     expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     await fillCreate();
@@ -135,7 +137,7 @@ describe("Usuarios", () => {
     expect(document.body.innerHTML).not.toContain("Abc123!x");
   });
   it.each(["", "Abc123!y"])("rejects missing/mismatching confirmation (%s), describes the error and focuses it without mutations", async value => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     const confirmation = screen.getByLabelText(/^Confirmar contraseña/);
     fireEvent.change(confirmation, { target: { value } });
@@ -151,7 +153,7 @@ describe("Usuarios", () => {
   it("clears both secrets immediately on submission and assigns selected role ids only", async () => {
     let resolve!: (value: User) => void;
     vi.mocked(api.createUser).mockImplementation(() => new Promise<User>(done => { resolve = done; }));
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     const billing = await screen.findByRole("checkbox", { name: /Facturación/ });
     const card = billing.closest("label");
@@ -171,7 +173,7 @@ describe("Usuarios", () => {
     expect(api.assignUserRole).toHaveBeenCalledExactlyOnceWith("u", "billing");
   });
   it("resets both uncontrolled secrets and the live requirements", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     const password = screen.getByLabelText(/^Contraseña/) as HTMLInputElement;
     const confirmation = screen.getByLabelText(/^Confirmar contraseña/);
@@ -196,7 +198,7 @@ describe("Usuarios", () => {
     expect(api.createUser).not.toHaveBeenCalled();
   });
   it("actualiza requisitos en creación sin serializar secretos y reinicia al cerrar", async () => {
-    const user = userEvent.setup(); render(<ToastProvider><UsersPage /></ToastProvider>);
+    const user = userEvent.setup(); renderPage();
     await user.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     const password = screen.getByLabelText(/^Contraseña/);
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
@@ -221,7 +223,7 @@ describe("Usuarios", () => {
   });
   it.each([false, true])("shares the administration structure and renders separate names, text-only role badges and semantic status (dark=%s)", async dark => {
     document.documentElement.classList.toggle("dark", dark);
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     expect(await screen.findByRole("button", { name: "Editar ana" })).toBeVisible();
     expect(screen.getAllByRole("heading", { name: "Usuarios" })).toHaveLength(1);
     const table = screen.getByRole("table", { name: "Usuarios" });
@@ -245,7 +247,7 @@ describe("Usuarios", () => {
       { ...ana, segundo_nombre: "Luz", segundo_apellido: "Mar", roles: ["ADMINISTRADOR", "ESTADISTICA"] },
       { ...ana, id: "empty", nombre_usuario: "sin-nombre", primer_nombre: "", primer_apellido: "", roles: [], estado: "inactivo" },
     ], total: 2 });
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     const full = (await screen.findByText("Ana Luz Sol Mar")).closest("tr")!;
     const badges = full.querySelectorAll('[data-variant="brand"]');
     expect(Array.from(badges).map(badge => badge.textContent)).toEqual(["ADMINISTRADOR", "ESTADISTICA"]);
@@ -257,7 +259,7 @@ describe("Usuarios", () => {
   });
   it("debounces search and forwards server pagination and page size", async () => {
     vi.useFakeTimers();
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await act(async () => {});
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ana" } });
     await act(async () => { vi.advanceTimersByTime(299); });
@@ -274,7 +276,7 @@ describe("Usuarios", () => {
     }
   });
   it("validates fields accessibly and focuses the first invalid field without a request", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(screen.getByLabelText(/^Nombre de usuario/)).toHaveAttribute("aria-invalid", "true");
@@ -283,7 +285,7 @@ describe("Usuarios", () => {
     expect(api.createUser).not.toHaveBeenCalled();
   });
   it("creates, closes and reloads with a status message", async () => {
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(api.createUser).toHaveBeenCalledWith({ nombre_usuario: "nueva", correo: "nueva@example.org", primer_nombre: "NUEVA", primer_apellido: "SOL", contrasena: "Abc123!x" }));
@@ -293,7 +295,7 @@ describe("Usuarios", () => {
   });
   it("shows backend duplicate detail and clears the password on create failure", async () => {
     vi.mocked(api.createUser).mockRejectedValue(new ApiError(409, "El nombre de usuario o el correo ya estan registrados", null));
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El nombre de usuario o el correo ya estan registrados");
@@ -344,7 +346,7 @@ describe("Usuarios", () => {
   });
   it("shows 422 field messages without echoing passwords", async () => {
     vi.mocked(api.createUser).mockRejectedValue(new ApiError(422, "raw secret", { detail: [{ loc: ["body", "correo"], msg: "raw secret" }] }));
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await fillCreate();
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Revisa este campo.")).toBeVisible();
@@ -353,7 +355,7 @@ describe("Usuarios", () => {
   });
   it("requires a complete role catalog before editing and offers retry", async () => {
     vi.mocked(loadRoleOptions).mockRejectedValueOnce(new ApiError(403, "No tienes permisos para consultar roles.", null));
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
     expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No tienes permisos");
     expect(screen.getByRole("dialog")).not.toHaveTextContent("No tienes permisos");
@@ -364,7 +366,7 @@ describe("Usuarios", () => {
   });
   it("cancel never deletes; confirm shows last-admin conflict and keeps the dialog open", async () => {
     vi.mocked(api.deleteUser).mockRejectedValue(new ApiError(409, "No se puede dejar al sistema sin un administrador activo", null));
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar ana" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("ana");
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
@@ -377,7 +379,7 @@ describe("Usuarios", () => {
   });
   it("deletes and clamps a now-empty last page", async () => {
     vi.mocked(api.listUsers).mockResolvedValue({ items: [ana], total: 11 });
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     await screen.findByRole("button", { name: "Eliminar ana" });
     await userEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar ana" }));
@@ -389,9 +391,19 @@ describe("Usuarios", () => {
   });
   it("shows empty state and server error with retry through DataTable", async () => {
     vi.mocked(api.listUsers).mockRejectedValueOnce(new ApiError(403, "No tienes permisos para consultar usuarios.", null)).mockResolvedValue({ items: [], total: 0 });
-    render(<ToastProvider><UsersPage /></ToastProvider>);
+    renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permisos");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("No hay usuarios")).toBeVisible();
   });
+});
+
+it("navigates to permissions with a visible action for view-only actors", async () => {
+ permissions([P.usersView]);
+ render(<ToastProvider><MemoryRouter initialEntries={["/configuracion/usuarios"]}><Routes><Route path="/configuracion/usuarios" element={<UsersPage />} /><Route path="/configuracion/usuarios/:id" element={<h1>Acceso de ana</h1>} /></Routes></MemoryRouter></ToastProvider>);
+ const action = await screen.findByRole("button", { name: "Permisos de ana" });
+ expect(action).toHaveTextContent("Permisos");
+ await userEvent.click(action);
+ expect(await screen.findByRole("heading", { name: "Acceso de ana" })).toBeVisible();
+ expect(api.updateUser).not.toHaveBeenCalled();
 });

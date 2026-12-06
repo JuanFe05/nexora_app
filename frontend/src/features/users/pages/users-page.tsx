@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { DataTable, RowActionButton, usePagedQuery } from "@/components/shared/data-table";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { useUserPermissions } from "../hooks/use-user-permissions";
 
 /** The route requires users.view; each mutation has its own independent permission. */
 export default function UsersPage() {
+  const navigate = useNavigate();
   const permissions = useUserPermissions();
   const canEdit = permissions.update || permissions.deactivate || permissions.assignRoles;
   const query = usePagedQuery({ fetcher: listUsers, initialPageSize: 10 });
@@ -30,11 +32,12 @@ export default function UsersPage() {
       search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar usuarios"
       headerAction={permissions.create ? <Button type="button" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
       emptyState={{ title: "No hay usuarios", description: "Crea el primer usuario para comenzar." }}
-      rowActions={canEdit || permissions.delete || permissions.resetPassword ? user => <>
+      rowActions={user => <>
+        <Button variant="outline" size="sm" aria-label={`Permisos de ${user.nombre_usuario}`} onClick={() => navigate(`/configuracion/usuarios/${encodeURIComponent(user.id)}`)}>Permisos</Button>
         {canEdit && <RowActionButton aria-label={`Editar ${user.nombre_usuario}`} onClick={() => { setEditor({ user }); }} />}
         {permissions.resetPassword && <RowActionButton aria-label={`Restablecer contraseña de ${user.nombre_usuario}`} onClick={() => setResetting(user)}><LockIcon aria-hidden="true" className="size-5" /></RowActionButton>}
         {permissions.delete && <RowActionButton variant="danger" aria-label={`Eliminar ${user.nombre_usuario}`} onClick={() => { setDeleting(user); }} />}
-      </> : undefined}
+      </>}
     />
     {editor && <UserDrawer user={editor.user} onClose={() => setEditor(null)} onFailed={query.reload} onSaved={() => {
       toast.success(editor.user ? "Usuario actualizado correctamente." : "Usuario creado correctamente.");
