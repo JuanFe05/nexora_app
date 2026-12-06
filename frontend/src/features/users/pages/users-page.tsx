@@ -1,6 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Pencil, ShieldCheck, Trash2 } from "lucide-react";
-import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { useState } from "react";
+import { KeyRound, Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import { UserAccessDialog } from "../components/user-access-dialog";
 
 import { DataTable, usePagedQuery } from "@/components/shared/data-table";
@@ -11,6 +10,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { listUsers } from "../api/users-api";
 import { userError } from "../api/user-error";
 import { DeleteUserDialog } from "../components/delete-user-dialog";
+import { ResetPasswordDialog } from "../components/reset-password-dialog";
+import { UserActionButton } from "../components/user-action-button";
 
 import { UserDrawer } from "../components/user-drawer";
 import { userColumns } from "../components/user-columns";
@@ -26,6 +27,7 @@ export default function UsersPage() {
   const [editor, setEditor] = useState<{ user: User | null } | null>(null);
   const [deleting, setDeleting] = useState<User | null>(null);
   const [access, setAccess] = useState<User | null>(null);
+  const [resetting, setResetting] = useState<User | null>(null);
   const toast = useToast();
   return <div className="space-y-6">
     <PageHeader icon={<UsersIcon />} title="Administración de usuarios" description="Gestiona las cuentas, los estados y los roles de acceso." />
@@ -36,9 +38,10 @@ export default function UsersPage() {
       headerAction={permissions.create ? <Button type="button" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
       emptyState={{ title: "No hay usuarios", description: "Crea el primer usuario para comenzar." }}
       rowActions={user => <>
-        {canEdit && <AccessAction label={`Editar ${user.nombre_usuario}`} tooltip="Editar" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></AccessAction>}
-        <AccessAction label={`Gestionar accesos de ${user.nombre_usuario}`} tooltip="Gestionar accesos" onClick={() => setAccess(user)}><ShieldCheck aria-hidden="true" /></AccessAction>
-        {permissions.delete && <AccessAction label={`Eliminar ${user.nombre_usuario}`} tooltip="Eliminar" danger onClick={() => setDeleting(user)}><Trash2 aria-hidden="true" /></AccessAction>}
+        {canEdit && <UserActionButton label={`Editar ${user.nombre_usuario}`} tooltip="Editar usuario" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></UserActionButton>}
+        <UserActionButton label={`Gestionar accesos de ${user.nombre_usuario}`} tooltip="Gestionar accesos" onClick={() => setAccess(user)}><ShieldCheck aria-hidden="true" /></UserActionButton>
+        {permissions.resetPassword && <UserActionButton label={`Restablecer contraseña de ${user.nombre_usuario}`} tooltip="Restablecer contraseña" onClick={() => setResetting(user)}><KeyRound aria-hidden="true" /></UserActionButton>}
+        {permissions.delete && <UserActionButton label={`Eliminar ${user.nombre_usuario}`} tooltip="Eliminar usuario" tone="danger" onClick={() => setDeleting(user)}><Trash2 aria-hidden="true" /></UserActionButton>}
       </>}
     />
     {editor && <UserDrawer user={editor.user} onClose={() => setEditor(null)} onFailed={query.reload} onSaved={() => {
@@ -47,14 +50,14 @@ export default function UsersPage() {
       query.reload();
     }} />}
     {access && <UserAccessDialog user={access} onClose={() => setAccess(null)} onSaved={() => { toast.success("Accesos actualizados correctamente."); setAccess(null); query.reload(); }} />}
+    {resetting && permissions.resetPassword && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} onReset={() => {
+      toast.success("Contraseña temporal asignada.");
+      setResetting(null);
+    }} />}
     {deleting && <DeleteUserDialog user={deleting} onClose={() => setDeleting(null)} onDeleted={() => {
       toast.success("Usuario eliminado correctamente.");
       setDeleting(null);
       query.reload();
     }} />}
   </div>;
-}
-
-function AccessAction({ label, tooltip, children, onClick, danger = false }: { label: string; tooltip: string; children: ReactNode; onClick: () => void; danger?: boolean }) {
- return <TooltipProvider><Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon" aria-label={label} onClick={onClick} className={`size-10 min-h-9 min-w-9 rounded-lg transition-colors focus-visible:ring-3 focus-visible:ring-brand-500/30 [&_svg]:size-5 ${danger ? "text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" : "text-gray-500 hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-brand-500/10"}`}>{children}</Button>} /><TooltipContent>{tooltip}</TooltipContent></Tooltip></TooltipProvider>;
 }

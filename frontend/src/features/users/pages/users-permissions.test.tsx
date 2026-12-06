@@ -52,7 +52,7 @@ describe("independent user permissions", () => {
     const has = (code: string) => codes.includes(code as typeof codes[number]);
     expect(!!screen.queryByRole("button", { name: "Nuevo usuario" })).toBe(has(P.usersCreate));
     expect(!!screen.queryByRole("button", { name: "Eliminar ana" })).toBe(has(P.usersDelete));
-    expect(screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).not.toBeInTheDocument();
+    expect(!!screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).toBe(has(P.usersResetPassword));
     const editable = has(P.usersUpdate) || has(P.usersDeactivate) || has(P.usersAssignRoles);
     expect(!!screen.queryByRole("button", { name: "Editar ana" })).toBe(editable);
     if (!editable) {
@@ -131,11 +131,13 @@ describe("independent user permissions", () => {
     expect(api.assignUserRole).not.toHaveBeenCalled();
     expect(api.revokeUserRole).not.toHaveBeenCalled();
   });
-  it("offers only access management for reset-only actors", async () => {
+  it("offers access management and password reset, nothing else, to reset-only actors", async () => {
  permissions([P.usersView, P.usersResetPassword]);
  render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
  expect(await screen.findByRole("button", { name: "Gestionar accesos de ana" })).toBeVisible();
- expect(screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).not.toBeInTheDocument();
+ expect(screen.getByRole("button", { name: "Restablecer contraseña de ana" })).toBeVisible();
+ expect(screen.queryByRole("button", { name: "Editar ana" })).not.toBeInTheDocument();
+ expect(screen.queryByRole("button", { name: "Eliminar ana" })).not.toBeInTheDocument();
  expect(api.resetUserPassword).not.toHaveBeenCalled();
  });
   it("delete alone confirms and deletes without implying other mutations", async () => {
