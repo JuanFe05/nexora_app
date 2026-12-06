@@ -12,7 +12,7 @@ La página usa `space-y-6` y conserva `PageHeader` con `UsersIcon`, el título
 únicamente el título «Usuarios», sin icono ni descripción secundaria, igual que
 Roles y Permisos. Los iconos de controles y acciones se conservan. Columnas:
 **Usuario**, **Nombre completo**, **Correo electrónico**, **Roles**, **Estado** y
-**Acciones** (siempre incluye **Permisos**, incluso para actores de solo consulta). El nombre completo reúne las partes
+**Acciones** (iconos con tooltip: Editar, Gestionar accesos y Eliminar). El nombre completo reúne las partes
 no vacías y usa «—» si faltan todas. Los roles usan `Badge variant="brand"` de texto,
 sin iconos, o «Sin roles»; el estado usa `StatusBadge` semántico.
 Buscador, tamaños **10/25/50/100**, paginación y `RowActionButton` son compartidos.
@@ -24,7 +24,7 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
 
 | Acción o sección | Permiso necesario |
 | --- | --- |
-| **Permisos** y detalle de acceso | `identity.users.view` |
+| **Gestionar accesos** | `identity.users.view` |
 | Editar excepciones individuales | `identity.users.assign_permissions` **y** `identity.permissions.view` |
 | **Nuevo usuario** | `identity.users.create` |
 | Lápiz de edición | `identity.users.update`, `identity.users.deactivate` o `identity.users.assign_roles` |
@@ -109,30 +109,14 @@ y el catálogo paginado. Se verifica estructuralmente el scroll con un catálogo
 se requiere comprobación visual en navegador para ambos temas y pantallas móviles:
 jsdom no demuestra apariencia, dimensiones reales ni conectividad.
 
-## Detalle de acceso
-Cada fila ofrece el botón visible **Permisos**, con nombre accesible «Permisos de
-[nombre_usuario]», para cualquier actor que pueda consultar usuarios. Tanto ese botón
-como el nombre de usuario navegan por React Router a `/configuracion/usuarios/:id`,
-sin recargar la página.
+## Accesos de usuario (S10)
+El escudo **Gestionar accesos** abre un modal sobre la tabla sin navegación; el usuario es texto y no existe ruta de detalle. Las acciones tienen nombres accesibles, tooltips, estados hover/focus y área de 40 px. Editar y Eliminar conservan sus permisos y la confirmación de eliminación.
+El modal centrado tiene encabezado, tres pestañas y pie fijo con cuerpo desplazable. Dialog controla foco, Escape y bloqueo del scroll del fondo. Cerrar, Cancelar o Escape con cambios pendientes pide **Descartar cambios**.
 
-El detalle usa PageHeader con el nombre de usuario, enlace **Volver a usuarios** y
-tres tarjetas TailAdmin, compatibles con ambos temas:
-- **Rol(es) asignado(s)**: roles actuales con badges y selector múltiple.
-- **Permisos efectivos**: solo lectura, agrupados por módulo con badges.
-- **Excepciones individuales**: primero la lista **Excepciones vigentes**, con
-  «Excepción sobre el rol: Otorgado» (warning) o «Revocado» (error); después el
-  buscador de catálogo para **Agregar excepción**. Las excepciones siguen visibles
-  por código cuando no se puede consultar el catálogo.
+- **Roles**: tarjetas seleccionables y badges. Editar requiere users.assign_roles y roles.view.
+- **Permisos efectivos**: cálculo local en vivo (roles + otorgados − revocados), agrupado por módulo, con nombre, código, origen y estado. Una revocación siempre gana.
+- **Excepciones**: buscador por nombre/código/módulo, vigentes primero y catálogo después; Otorgado warning, Revocado error. La confirmación aclara que afecta solo al usuario. Sin users.assign_permissions y permissions.view es solo lectura.
 
-Editar exige `identity.users.assign_permissions` e `identity.permissions.view`.
-Sin permiso de asignación, un InlineAlert explica el modo de solo lectura y los
-controles Otorgar/Revocar, Switch y Quitar excepción quedan deshabilitados.
-La confirmación dice «Esto afecta solo a este usuario, no a su rol [nombre del rol]»,
-con nombres separados por coma. Cada cambio de rol o excepción consulta de nuevo
-el usuario, las excepciones y los efectivos sin recarga. **Quitar excepción**
-restaura la herencia y también actualiza los efectivos.
-
-Usuario, roles, catálogo, excepciones y efectivos se cargan independientemente.
-Un fallo del usuario muestra el error de página; los demás fallos muestran su
-propio reintento dentro de la tarjeta correspondiente sin ocultar las otras secciones.
-No se permite editar excepciones mientras su estado no esté disponible.
+Usuario, roles, catálogo y excepciones cargan con estados/reintentos independientes. Cambiar pestaña no persiste. **Guardar cambios** envía solo diferencias por ids, secuencialmente, avanzando checkpoints después de cada éxito. Un fallo mantiene el borrador y muestra InlineAlert; reintentar no repite los pasos completados. Cancelar no revierte mutaciones ya aplicadas. Éxito notifica y recarga la tabla.
+Iconos de `lucide-react` (Pencil, ShieldCheck, Trash2, Save).
+Verificación: `npx vitest run src/features/users src/routes src/components/ui`, `npm exec -- tsc --noEmit --incremental false -p tsconfig.app.json`, `npm run lint`. Se requiere comprobación visual móvil y ambos temas; jsdom no verifica dimensiones reales.

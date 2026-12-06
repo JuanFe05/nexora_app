@@ -11,7 +11,7 @@ import * as api from "../api/users-api";
 import { loadRoleOptions } from "../api/role-options";
 import type { User } from "../types";
 import UsersPage from "./users-page";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 const renderPage = () => render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
 import { expectAdminPage } from "./admin-page-test-helpers";
 
@@ -398,12 +398,16 @@ describe("Usuarios", () => {
   });
 });
 
-it("navigates to permissions with a visible action for view-only actors", async () => {
+function Location() { return <span data-testid="location">{useLocation().pathname}</span>; }
+it("opens access modal without navigation with icon-only accessible action", async () => {
  permissions([P.usersView]);
- render(<ToastProvider><MemoryRouter initialEntries={["/configuracion/usuarios"]}><Routes><Route path="/configuracion/usuarios" element={<UsersPage />} /><Route path="/configuracion/usuarios/:id" element={<h1>Acceso de ana</h1>} /></Routes></MemoryRouter></ToastProvider>);
- const action = await screen.findByRole("button", { name: "Permisos de ana" });
- expect(action).toHaveTextContent("Permisos");
+ render(<ToastProvider><MemoryRouter initialEntries={["/configuracion/usuarios"]}><UsersPage /><Location /></MemoryRouter></ToastProvider>);
+ const action = await screen.findByRole("button", { name: "Gestionar accesos de ana" });
+ expect(action.textContent).toBe("");
+ expect(action.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+ expect(screen.queryByRole("button", { name: /Permisos de/ })).not.toBeInTheDocument();
  await userEvent.click(action);
- expect(await screen.findByRole("heading", { name: "Acceso de ana" })).toBeVisible();
+ expect(await screen.findByRole("dialog")).toHaveTextContent("Accesos de usuario");
+ expect(screen.getByTestId("location")).toHaveTextContent("/configuracion/usuarios");
  expect(api.updateUser).not.toHaveBeenCalled();
 });

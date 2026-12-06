@@ -2,7 +2,7 @@ import { MemoryRouter } from "react-router";
 // @vitest-environment jsdom
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PERMISSIONS as P } from "@/features/auth/permissions";
@@ -52,7 +52,7 @@ describe("independent user permissions", () => {
     const has = (code: string) => codes.includes(code as typeof codes[number]);
     expect(!!screen.queryByRole("button", { name: "Nuevo usuario" })).toBe(has(P.usersCreate));
     expect(!!screen.queryByRole("button", { name: "Eliminar ana" })).toBe(has(P.usersDelete));
-    expect(!!screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).toBe(has(P.usersResetPassword));
+    expect(screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).not.toBeInTheDocument();
     const editable = has(P.usersUpdate) || has(P.usersDeactivate) || has(P.usersAssignRoles);
     expect(!!screen.queryByRole("button", { name: "Editar ana" })).toBe(editable);
     if (!editable) {
@@ -131,62 +131,13 @@ describe("independent user permissions", () => {
     expect(api.assignUserRole).not.toHaveBeenCalled();
     expect(api.revokeUserRole).not.toHaveBeenCalled();
   });
-  it("validates a temporary password, submits only the reset and does not render a credential", async () => {
-    permissions([P.usersView, P.usersResetPassword]);
-    vi.mocked(api.resetUserPassword).mockResolvedValue(undefined);
-    render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
-    await userEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de ana" }));
-    const input = screen.getByLabelText("Contraseña temporal");
-    fireEvent.change(input, { target: { value: "short" } });
-    await userEvent.click(screen.getByRole("button", { name: "Restablecer" }));
-    expect(api.resetUserPassword).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toBeVisible();
-
-    const password = "Temporal123!";
-    fireEvent.change(input, { target: { value: password } });
-    await userEvent.click(screen.getByRole("button", { name: "Restablecer" }));
-    expect(api.resetUserPassword).toHaveBeenCalledExactlyOnceWith("u", password);
-    expect(api.updateUser).not.toHaveBeenCalled();
-    expect(await screen.findByText("Contraseña temporal asignada.")).toBeVisible();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByText(password)).not.toBeInTheDocument();
-  });
-
-  it("clears the input and does not expose a rejected temporary password", async () => {
-    permissions([P.usersView, P.usersResetPassword]);
-    const password = "Temporal123!";
-    vi.mocked(api.resetUserPassword).mockRejectedValueOnce(new ApiError(422, password, { detail: password }));
-    render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
-    await userEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de ana" }));
-    const input = screen.getByLabelText("Contraseña temporal");
-    fireEvent.change(input, { target: { value: password } });
-    await userEvent.click(screen.getByRole("button", { name: "Restablecer" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/La contraseña debe tener/);
-    expect(input).toHaveValue("");
-    expect(screen.getByRole("dialog")).toBeVisible();
-    expect(screen.queryByText(password)).not.toBeInTheDocument();
-    expect(screen.queryByText("Contraseña temporal asignada.")).not.toBeInTheDocument();
-  });
-
-  it("shows a reset operation failure only in notifications and allows another attempt", async () => {
-    permissions([P.usersView, P.usersResetPassword]);
-    vi.mocked(api.resetUserPassword).mockRejectedValueOnce(new ApiError(403, "private", null)).mockResolvedValue(undefined);
-    render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
-    await userEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de ana" }));
-    const input = screen.getByLabelText("Contraseña temporal");
-    const submit = screen.getByRole("button", { name: "Restablecer" });
-    fireEvent.change(input, { target: { value: "Temporal123!" } });
-    await userEvent.click(submit);
-    const message = "No tienes permiso para restablecer la contraseña de este usuario.";
-    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent(message);
-    expect(screen.getByRole("dialog")).not.toHaveTextContent(message);
-    expect(input).toHaveValue("");
-    fireEvent.change(input, { target: { value: "Temporal123!" } });
-    await userEvent.click(submit);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.resetUserPassword).toHaveBeenCalledTimes(2);
-  });
-
+  it("offers only access management for reset-only actors", async () => {
+ permissions([P.usersView, P.usersResetPassword]);
+ render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
+ expect(await screen.findByRole("button", { name: "Gestionar accesos de ana" })).toBeVisible();
+ expect(screen.queryByRole("button", { name: "Restablecer contraseña de ana" })).not.toBeInTheDocument();
+ expect(api.resetUserPassword).not.toHaveBeenCalled();
+ });
   it("delete alone confirms and deletes without implying other mutations", async () => {
     permissions([P.usersView, P.usersDelete]);
     vi.mocked(api.deleteUser).mockResolvedValue(undefined);

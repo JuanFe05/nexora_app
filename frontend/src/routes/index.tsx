@@ -14,7 +14,6 @@ const HomePage = lazy(() => import("@/pages/home"));
 const SignInPage = lazy(() => import("@/pages/others/auth/sign-in"));
 const Error404Page = lazy(() => import("@/pages/error-404"));
 const ProfilePage = lazy(() => import("@/features/profile/pages/profile-page"));
-const UserDetailPage = lazy(() => import("@/features/users/pages/user-detail-page"));
 const UsersPage = lazy(() => import("@/features/users/pages/users-page"));
 const PermissionsPage = lazy(
   () => import("@/features/permissions/pages/permissions-page"),
@@ -188,7 +187,6 @@ export const routes: RouteObject[] = [
             element: <RequirePermission permission={PERMISSIONS.usersView} />,
             children: [
               { path: "/configuracion/usuarios", element: <UsersPage /> },
-              { path: "/configuracion/usuarios/:id", element: <UserDetailPage /> },
             ],
           },
           {

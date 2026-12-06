@@ -100,6 +100,9 @@ const settings = [
   ["cuotas-moderadoras", "Cuotas Moderadoras"],
 ];
 describe("páginas protegidas", () => {
+  it("no registra una página de detalle de usuario", () => {
+    expect(JSON.stringify(routes, (key, value) => key === "element" ? undefined : value)).not.toContain("/configuracion/usuarios/:id");
+  });
   it("permite Consumo de Laboratorio con su permiso existente", async () => {
     auth.permissions = ["statistics.administrative.lab_consumption.view"];
     mount("/estadistica/administrativa/consumo-laboratorio");
