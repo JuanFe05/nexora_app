@@ -16,7 +16,9 @@ from nexora.billing.infrastructure.persistence.models import (
     PatientModel,
     SexModel,
     SourceStatusModel,
+    SyncRunDetailModel,
     SyncRunModel,
+    SyncWorkerStateModel,
 )
 from nexora.identity_access.presentation.http.v1.dependencies.auth import get_db_session
 from tests.integration.conftest import Seeder
@@ -24,6 +26,8 @@ from tests.integration.test_iam_administration import assign_seeded_role, login
 
 CATALOGS = "/api/v1/billing/catalogs"
 RUNS = "/api/v1/billing/sync/runs"
+SCHEDULE = "/api/v1/billing/sync/schedule"
+MANUAL_BODY = {"alcance": "ADMISIONES", "fecha_inicial": "2026-04-11", "fecha_final": "2026-04-12"}
 MOMENT = datetime(2026, 4, 12, 10, tzinfo=UTC)
 
 
@@ -58,16 +62,34 @@ async def billing_db(admin, app: FastAPI, db_session: AsyncSession) -> AsyncIter
 
 
 async def test_without_token_or_read_permission(client, seeder, db_session):
-    paths = (f"{CATALOGS}/empresas", RUNS)
+    paths = (f"{CATALOGS}/empresas", RUNS, f"{RUNS}/{UUID(int=1)}", SCHEDULE)
+    assert (await client.post(RUNS, json=MANUAL_BODY)).status_code == 401
     for path in paths:
         response = await client.get(path)
         assert response.status_code == 401
         assert response.json() == {"detail": "Falta el encabezado Authorization: Bearer"}
     headers = await role_headers(client, seeder, db_session, "COOR_FACTURACION")
+    assert (await client.post(RUNS, headers=headers, json=MANUAL_BODY)).status_code == 403
     for path in paths:
         response = await client.get(path, headers=headers)
         assert response.status_code == 403
         assert response.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+
+
+async def test_history_permission_does_not_allow_manual_execution(client, seeder):
+    user_id = await seeder.create_user()
+    await seeder.grant_role(
+        user_id, role_code="BILLING_READER", permissions=("facturacion.sincronizacion.ver",)
+    )
+    headers = await login(client, "jperez")
+    result = await client.get(RUNS, headers=headers)
+    assert result.status_code == 200
+    empty_page = {"items": [], "total": 0, "limit": 50, "offset": 0}
+    assert result.json() == empty_page
+    denied = await client.post(RUNS, headers=headers, json=MANUAL_BODY)
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+    assert (await client.get(RUNS, headers=headers)).json() == empty_page
 
 
 async def test_empty_pages_and_invalid_queries(client, admin):
@@ -230,13 +252,27 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
     older = MOMENT.replace(day=11)
     billing_db.add_all(
         [
-            SyncRunModel(id=UUID(int=1), query="COMPLETA", status="SUCCESS", started_at=older),
-            SyncRunModel(id=UUID(int=3), query="ADMISIONES", status="FAILED", started_at=MOMENT),
+            SyncRunModel(
+                id=UUID(int=1),
+                query="COMPLETA",
+                status="SUCCESS",
+                requested_at=older,
+                started_at=MOMENT,
+            ),
+            SyncRunModel(
+                id=UUID(int=3),
+                query="ADMISIONES",
+                status="FAILED",
+                requested_at=MOMENT,
+                run_type="AUTOMATICA",
+                scheduled_date=MOMENT.date(),
+            ),
             SyncRunModel(
                 id=UUID(int=2),
                 query="TRANSACCIONES",
                 status="PARTIAL",
-                started_at=MOMENT,
+                requested_at=MOMENT,
+                started_at=older,
                 window_start=date(2026, 4, 1),
                 window_end=date(2026, 4, 11),
                 finished_at=MOMENT,
@@ -261,7 +297,9 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
         "estado": "PARTIAL",
         "fecha_inicio_ventana": "2026-04-01",
         "fecha_fin_ventana": "2026-04-11",
-        "iniciada_en": "2026-04-12T10:00:00Z",
+        "tipo_ejecucion": "MANUAL",
+        "solicitada_en": "2026-04-12T10:00:00Z",
+        "iniciada_en": "2026-04-11T10:00:00Z",
         "finalizada_en": "2026-04-12T10:00:00Z",
         "leidos": 8,
         "insertados": 1,
@@ -270,6 +308,128 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
         "con_error": 2,
         "mensaje_error": "Falló una parte",
     }
+    assert page["items"][1]["tipo_ejecucion"] == "AUTOMATICA"
+    assert page["items"][1]["iniciada_en"] is None
     response = await client.get(RUNS, headers=admin, params={"offset": 2})
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [str(UUID(int=1))]
+    billing_db.add_all(
+        [
+            SyncRunDetailModel(
+                run_id=UUID(int=2),
+                entity="transacciones",
+                order=8,
+                status="FAILED",
+                error_message="Error de origen",
+                error_count=2,
+            ),
+            SyncRunDetailModel(run_id=UUID(int=2), entity="pacientes", order=6, status="SUCCESS"),
+        ]
+    )
+    await billing_db.flush()
+    response = await client.get(f"{RUNS}/{UUID(int=2)}", headers=admin)
+    assert response.status_code == 200
+    run = response.json()
+    details = run.pop("detalle")
+    assert run == page["items"][0]
+    assert details == [
+        {
+            "entidad": "pacientes",
+            "orden": 6,
+            "estado": "SUCCESS",
+            "leidos": 0,
+            "insertados": 0,
+            "actualizados": 0,
+            "sin_cambios": 0,
+            "con_error": 0,
+            "mensaje_error": None,
+            "iniciada_en": None,
+            "finalizada_en": None,
+        },
+        {
+            "entidad": "transacciones",
+            "orden": 8,
+            "estado": "FAILED",
+            "leidos": 0,
+            "insertados": 0,
+            "actualizados": 0,
+            "sin_cambios": 0,
+            "con_error": 2,
+            "mensaje_error": "Error de origen",
+            "iniciada_en": None,
+            "finalizada_en": None,
+        },
+    ]
+
+
+async def test_manual_sync_queue_and_conflicts(client, admin, billing_db):
+    me = await client.get("/api/v1/auth/me", headers=admin)
+    assert me.status_code == 200
+    user_id = UUID(me.json()["usuario"]["id"])
+    invalid_requests = [
+        {"alcance": "ADMISIONES", "fecha_inicial": "2026-04-11"},
+        MANUAL_BODY | {"fecha_inicial": "04/11/2026"},
+        MANUAL_BODY | {"fecha_final": "2026-04-10"},
+        MANUAL_BODY | {"alcance": "OTRO"},
+    ]
+    for body in invalid_requests:
+        response = await client.post(RUNS, headers=admin, json=body)
+        assert response.status_code == 422
+        assert (await client.get(RUNS, headers=admin)).json()["total"] == 0
+
+    response = await client.post(RUNS, headers=admin, json=MANUAL_BODY)
+    assert response.status_code == 202
+    run = response.json()
+    assert run == {
+        "id": run["id"],
+        "consulta": "ADMISIONES",
+        "tipo_ejecucion": "MANUAL",
+        "estado": "PENDING",
+        "fecha_inicio_ventana": "2026-04-11",
+        "fecha_fin_ventana": "2026-04-12",
+        "solicitada_en": run["solicitada_en"],
+        "iniciada_en": None,
+        "finalizada_en": None,
+        "leidos": 0,
+        "insertados": 0,
+        "actualizados": 0,
+        "sin_cambios": 0,
+        "con_error": 0,
+        "mensaje_error": None,
+    }
+    assert datetime.fromisoformat(run["solicitada_en"]).tzinfo is not None
+    stored = await billing_db.get(SyncRunModel, UUID(run["id"]))
+    assert stored.requested_by_user_id == user_id
+    for state in ("PENDING", "RUNNING"):
+        stored.status = state
+        await billing_db.flush()
+        conflict = await client.post(RUNS, headers=admin, json=MANUAL_BODY)
+        assert conflict.status_code == 409
+        assert conflict.json() == {"detail": "Ya hay una sincronización en curso o pendiente"}
+        history = (await client.get(RUNS, headers=admin)).json()
+        assert history["total"] == 1
+        assert history["items"] == [run | {"estado": state}]
+
+    stored.status = "SUCCESS"
+    await billing_db.flush()
+    same_day = MANUAL_BODY | {"alcance": "TRANSACCIONES", "fecha_final": "2026-04-11"}
+    response = await client.post(RUNS, headers=admin, json=same_day)
+    assert response.status_code == 202
+    assert response.json()["fecha_fin_ventana"] == response.json()["fecha_inicio_ventana"]
+    assert (await client.get(RUNS, headers=admin)).json()["total"] == 2
+
+
+async def test_schedule_reads_worker_heartbeat(client, admin, billing_db):
+    response = await client.get(SCHEDULE, headers=admin)
+    assert response.status_code == 200
+    assert response.json()["estado"] == "INACTIVA"
+    assert response.json()["ultimo_latido"] is None
+    now = datetime.now(UTC)
+    billing_db.add(
+        SyncWorkerStateModel(id=1, last_heartbeat_at=now, started_at=now, automatic_enabled=True)
+    )
+    await billing_db.flush()
+    response = await client.get(SCHEDULE, headers=admin)
+    assert response.status_code == 200
+    assert response.json()["estado"] == "ACTIVA"
+    assert datetime.fromisoformat(response.json()["ultimo_latido"]) == now

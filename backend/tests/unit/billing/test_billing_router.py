@@ -115,16 +115,23 @@ def test_empty_page(http, path, params):
     }
 
 
-def test_openapi_lists_only_protected_reads_with_typed_responses(http):
+def test_openapi_lists_protected_operations_with_typed_responses(http):
     client, _, _ = http
     schema = client.get("/openapi.json").json()
     paths = {
         path: operations for path, operations in schema["paths"].items() if "/billing/" in path
     }
     catalog_path = CATALOG.replace("empresas", "{catalog}")
-    assert set(paths) == {catalog_path, RUNS}
+    assert {path: set(operations) for path, operations in paths.items()} == {
+        catalog_path: {"get"},
+        RUNS: {"get", "post"},
+        f"{RUNS}/{{run_id}}": {"get"},
+        "/test-api/billing/sync/schedule": {"get"},
+    }
     for operations in paths.values():
-        assert set(operations) == {"get"}
-        operation = operations["get"]
-        assert operation["security"] == [{"HTTPBearer": []}]
-        assert "$ref" in operation["responses"]["200"]["content"]["application/json"]["schema"]
+        for method, operation in operations.items():
+            assert operation["security"] == [{"HTTPBearer": []}]
+            success = "202" if method == "post" else "200"
+            assert (
+                "$ref" in operation["responses"][success]["content"]["application/json"]["schema"]
+            )

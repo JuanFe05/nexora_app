@@ -1,11 +1,17 @@
 """SQLAlchemy read adapter for the local billing schema."""
 
+from collections.abc import Mapping
+from datetime import date
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
+from psycopg.errors import UniqueViolation
+from sqlalchemy import Select, func, insert, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexora.billing.application.ports import Catalog, ReadPage
+from nexora.billing.application.ports import ActiveSyncRunError, Catalog, ReadPage, WorkerHeartbeat
+from nexora.billing.domain.sync import SyncRunType, SyncScope, SyncStatus
 from nexora.billing.infrastructure.persistence.models import (
     CompanyModel,
     CompanyTypeModel,
@@ -13,8 +19,37 @@ from nexora.billing.infrastructure.persistence.models import (
     PatientModel,
     SexModel,
     SourceStatusModel,
+    SyncRunDetailModel,
     SyncRunModel,
+    SyncWorkerStateModel,
 )
+
+
+def _result_columns(model: type[SyncRunModel] | type[SyncRunDetailModel]):
+    return (
+        model.status.label("estado"),
+        model.started_at.label("iniciada_en"),
+        model.finished_at.label("finalizada_en"),
+        model.read_count.label("leidos"),
+        model.inserted_count.label("insertados"),
+        model.updated_count.label("actualizados"),
+        model.unchanged_count.label("sin_cambios"),
+        model.error_count.label("con_error"),
+        model.error_message.label("mensaje_error"),
+    )
+
+
+def _run_columns():
+    run = SyncRunModel
+    return (
+        run.id.label("id"),
+        run.query.label("consulta"),
+        run.run_type.label("tipo_ejecucion"),
+        run.window_start.label("fecha_inicio_ventana"),
+        run.window_end.label("fecha_fin_ventana"),
+        run.requested_at.label("solicitada_en"),
+        *_result_columns(run),
+    )
 
 
 def _companies(q: str | None) -> Select[Any]:
@@ -130,19 +165,67 @@ class SqlAlchemyBillingReadRepository:
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage:
         run = SyncRunModel
-        query = select(
-            run.id.label("id"),
-            run.query.label("consulta"),
-            run.status.label("estado"),
-            run.window_start.label("fecha_inicio_ventana"),
-            run.window_end.label("fecha_fin_ventana"),
-            run.started_at.label("iniciada_en"),
-            run.finished_at.label("finalizada_en"),
-            run.read_count.label("leidos"),
-            run.inserted_count.label("insertados"),
-            run.updated_count.label("actualizados"),
-            run.unchanged_count.label("sin_cambios"),
-            run.error_count.label("con_error"),
-            run.error_message.label("mensaje_error"),
-        ).order_by(run.started_at.desc(), run.id)
+        query = select(*_run_columns()).order_by(run.requested_at.desc(), run.id)
         return await self._page(query, limit=limit, offset=offset)
+
+    async def get_sync_run(self, run_id: UUID) -> Mapping[str, object] | None:
+        result = await self._session.execute(
+            select(*_run_columns()).where(SyncRunModel.id == run_id)
+        )
+        row = result.mappings().one_or_none()
+        if row is None:
+            return None
+        detail = SyncRunDetailModel
+        result = await self._session.execute(
+            select(
+                detail.entity.label("entidad"),
+                detail.order.label("orden"),
+                *_result_columns(detail),
+            )
+            .where(detail.run_id == run_id)
+            .order_by(detail.order)
+        )
+        return {**row, "detalle": [dict(item) for item in result.mappings()]}
+
+    async def get_worker_heartbeat(self) -> WorkerHeartbeat | None:
+        worker = SyncWorkerStateModel
+        result = await self._session.execute(
+            select(worker.last_heartbeat_at, worker.automatic_enabled).where(worker.id == 1)
+        )
+        row = result.mappings().one_or_none()
+        if row is None:
+            return None
+        return WorkerHeartbeat(row["last_heartbeat_at"], row["automatic_enabled"])
+
+
+class SqlAlchemySyncRequestRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def enqueue_manual_run(
+        self, scope: SyncScope, window_start: date, window_end: date, requested_by: UUID
+    ) -> Mapping[str, object]:
+        try:
+            result = await self._session.execute(
+                insert(SyncRunModel)
+                .values(
+                    query=scope,
+                    status=SyncStatus.PENDING,
+                    run_type=SyncRunType.MANUAL,
+                    window_start=window_start,
+                    window_end=window_end,
+                    requested_by_user_id=requested_by,
+                )
+                .returning(*_run_columns())
+            )
+            row = dict(result.mappings().one())
+            await self._session.commit()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            if (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name == "uq_ejecuciones_sincronizacion_activa"
+            ):
+                raise ActiveSyncRunError from None
+            raise
+        return row

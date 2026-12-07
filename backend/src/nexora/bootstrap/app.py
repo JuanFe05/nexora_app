@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from nexora.billing.presentation.http.v1.router import billing_router
+from nexora.billing.presentation.http.v1.router import MANUAL_SYNC_ROUTE, billing_router
 from nexora.bootstrap.access_initialization import initialize_access
 from nexora.bootstrap.container import Container, build_container
 from nexora.bootstrap.settings import Settings, get_settings
@@ -91,12 +91,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _register_error_handlers(app: FastAPI) -> None:
-    async def validation_handler(_: Request, exc: Exception) -> JSONResponse:
+    async def validation_handler(request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, RequestValidationError)  # noqa: S101
         detail = [
             {key: value for key, value in error.items() if key not in {"input", "ctx"}}
             for error in exc.errors()
         ]
+        if getattr(request.scope.get("route"), "name", None) == MANUAL_SYNC_ROUTE:
+            messages = {
+                "missing": "Este campo es obligatorio",
+                "enum": "El alcance debe ser COMPLETA, ADMISIONES o TRANSACCIONES",
+                "extra_forbidden": "No se permiten campos adicionales",
+            }
+            for error in detail:
+                error["msg"] = messages.get(error["type"], error["msg"])
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": detail}
         )

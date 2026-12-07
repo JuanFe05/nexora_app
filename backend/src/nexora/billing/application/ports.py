@@ -1,9 +1,13 @@
-"""Read port for billing catalogs and synchronization history."""
+"""Repository contracts for billing catalogs and synchronization."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Protocol
+from uuid import UUID
+
+from nexora.billing.domain.sync import SyncScope
 
 
 class Catalog(StrEnum):
@@ -29,3 +33,25 @@ class BillingReadRepository(Protocol):
     ) -> ReadPage: ...
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage: ...
+
+    async def get_sync_run(self, run_id: UUID) -> Mapping[str, object] | None: ...
+
+
+@dataclass(frozen=True)
+class WorkerHeartbeat:
+    last_seen_at: datetime
+    automatic_enabled: bool
+
+
+class SyncScheduleRepository(Protocol):
+    async def get_worker_heartbeat(self) -> WorkerHeartbeat | None: ...
+
+
+class ActiveSyncRunError(Exception):
+    """A pending or running synchronization already occupies the queue."""
+
+
+class SyncRequestRepository(Protocol):
+    async def enqueue_manual_run(
+        self, scope: SyncScope, window_start: date, window_end: date, requested_by: UUID
+    ) -> Mapping[str, object]: ...

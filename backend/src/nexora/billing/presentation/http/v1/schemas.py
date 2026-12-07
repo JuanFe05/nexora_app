@@ -1,9 +1,20 @@
-"""Public schemas for billing read operations."""
+"""Public schemas for billing and synchronization."""
 
+import re
 from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    ValidationInfo,
+    field_validator,
+)
+from pydantic_core import PydanticCustomError
+
+from nexora.billing.domain.sync import EntityStatus, SyncEntity, SyncRunType, SyncScope, SyncStatus
 
 
 class SyncedItem(BaseModel):
@@ -49,13 +60,8 @@ class SourceStatusItem(SyncedItem):
     nombre: str
 
 
-class SyncRunItem(BaseModel):
-    id: UUID
-    consulta: str
-    estado: str
-    fecha_inicio_ventana: date | None
-    fecha_fin_ventana: date | None
-    iniciada_en: datetime
+class SyncResult(BaseModel):
+    iniciada_en: datetime | None
     finalizada_en: datetime | None
     leidos: int
     insertados: int
@@ -63,6 +69,66 @@ class SyncRunItem(BaseModel):
     sin_cambios: int
     con_error: int
     mensaje_error: str | None
+
+
+class SyncRunItem(SyncResult):
+    id: UUID
+    consulta: SyncScope
+    tipo_ejecucion: SyncRunType
+    estado: SyncStatus
+    fecha_inicio_ventana: date | None
+    fecha_fin_ventana: date | None
+    solicitada_en: datetime
+
+
+class SyncEntityDetail(SyncResult):
+    entidad: SyncEntity
+    orden: int
+    estado: EntityStatus
+
+
+class SyncRunDetail(SyncRunItem):
+    detalle: list[SyncEntityDetail]
+
+
+def _parse_iso_date(value: object) -> date:
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise PydanticCustomError("sync_date", "Debe ser una fecha válida en formato AAAA-MM-DD")
+
+
+IsoDate = Annotated[date, BeforeValidator(_parse_iso_date)]
+
+
+class ManualSyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    alcance: SyncScope
+    fecha_inicial: IsoDate
+    fecha_final: IsoDate
+
+    @field_validator("fecha_final")
+    @classmethod
+    def check_window(cls, end: date, info: ValidationInfo) -> date:
+        start = info.data.get("fecha_inicial")
+        if start is not None and end < start:
+            raise PydanticCustomError(
+                "sync_window", "La fecha final no puede ser anterior a la fecha inicial"
+            )
+        return end
+
+
+class SyncScheduleResponse(BaseModel):
+    estado: Literal["ACTIVA", "INACTIVA"]
+    frecuencia: Literal["DIARIA"]
+    hora_programada: str
+    zona_horaria: str
+    proxima_ejecucion: datetime
+    ultimo_latido: datetime | None
+    dias_solapamiento: int
 
 
 class PageResponse[T](BaseModel):
