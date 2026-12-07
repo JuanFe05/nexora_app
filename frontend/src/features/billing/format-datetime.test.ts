@@ -34,3 +34,14 @@ describe("formatDate", () => {
     expect(formatDate("raro")).toBe("raro");
   });
 });
+
+describe("bogotaDay", () => {
+  it("returns the Bogotá calendar day, not the UTC one", async () => {
+    const { bogotaDay } = await import("./format-datetime");
+    const lateNight = new Date("2026-12-08T03:30:00Z"); // 22:30 on Dec 7 in Bogotá
+    expect(bogotaDay(0, lateNight)).toBe("2026-12-07");
+    expect(bogotaDay(-6, lateNight)).toBe("2026-12-01");
+    expect(bogotaDay(1, lateNight)).toBe("2026-12-08");
+    expect(bogotaDay(-7, new Date("2026-03-03T12:00:00Z"))).toBe("2026-02-24");
+  });
+});

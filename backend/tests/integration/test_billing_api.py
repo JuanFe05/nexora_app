@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.billing.infrastructure.persistence.models import (
@@ -32,6 +33,7 @@ RUNS = "/api/v1/billing/sync/runs"
 SCHEDULE = "/api/v1/billing/sync/schedule"
 MANUAL_BODY = {"alcance": "ADMISIONES", "fecha_inicial": "2026-04-11", "fecha_final": "2026-04-12"}
 MOMENT = datetime(2026, 4, 12, 10, tzinfo=UTC)
+DECEMBER = {"fecha_inicial": "2026-12-01", "fecha_final": "2026-12-31"}
 
 
 async def role_headers(client: AsyncClient, seeder: Seeder, db: AsyncSession, role: str):
@@ -496,7 +498,7 @@ async def _operational_rows(db: AsyncSession) -> None:
 
 async def test_admissions_and_transactions_catalogs(client, admin, billing_db):
     await _operational_rows(billing_db)
-    admissions = (await client.get(f"{CATALOGS}/admisiones", headers=admin)).json()
+    admissions = (await client.get(f"{CATALOGS}/admisiones", headers=admin, params=DECEMBER)).json()
     assert admissions["total"] == 2
     newest, oldest = admissions["items"]
     assert newest["numero_admision"] == "79308" and oldest["numero_admision"] == "79307"
@@ -522,7 +524,9 @@ async def test_admissions_and_transactions_catalogs(client, admin, billing_db):
     assert newest["valor_total"] == 99.5 and isinstance(newest["valor_total"], float)
     assert oldest["numero_factura"] == "SF-1, FE01-2" and newest["numero_factura"] is None
 
-    transactions = (await client.get(f"{CATALOGS}/transacciones", headers=admin)).json()
+    transactions = (
+        await client.get(f"{CATALOGS}/transacciones", headers=admin, params=DECEMBER)
+    ).json()
     assert [i["numero_transaccion"] for i in transactions["items"]] == ["277924", "277923"]
     first = transactions["items"][1]
     assert set(first) >= {"valor_liquidado_paciente", "valor_cargo_entidad", "numero_factura"}
@@ -542,13 +546,92 @@ async def test_admissions_and_transactions_search_and_paging(client, admin, bill
         ("alegria", 2),
         ("nada", 0),
     ):
-        response = await client.get(f"{CATALOGS}/admisiones", headers=admin, params={"q": term})
+        response = await client.get(
+            f"{CATALOGS}/admisiones", headers=admin, params=DECEMBER | {"q": term}
+        )
         assert response.json()["total"] == expected, term
     for term, expected in (("277924", 1), ("17822", 1), ("EPS", 2), ("ortiz", 2), ("zzz", 0)):
-        response = await client.get(f"{CATALOGS}/transacciones", headers=admin, params={"q": term})
+        response = await client.get(
+            f"{CATALOGS}/transacciones", headers=admin, params=DECEMBER | {"q": term}
+        )
         assert response.json()["total"] == expected, term
     page = (
-        await client.get(f"{CATALOGS}/admisiones", headers=admin, params={"limit": 1, "offset": 1})
+        await client.get(
+            f"{CATALOGS}/admisiones", headers=admin, params=DECEMBER | {"limit": 1, "offset": 1}
+        )
     ).json()
     assert (page["total"], len(page["items"]), page["offset"]) == (2, 1, 1)
     assert page["items"][0]["numero_admision"] == "79307"
+
+
+async def test_admissions_and_transactions_require_and_apply_the_date_range(
+    client, admin, billing_db
+):
+    await _operational_rows(billing_db)
+    for catalog in ("admisiones", "transacciones"):
+        url = f"{CATALOGS}/{catalog}"
+        for params in (
+            {},
+            {"fecha_inicial": "2026-12-01"},
+            {"fecha_final": "2026-12-01"},
+            {"fecha_inicial": "2026-12-02", "fecha_final": "2026-12-01"},
+            {"fecha_inicial": "01/12/2026", "fecha_final": "2026-12-01"},
+        ):
+            response = await client.get(url, headers=admin, params=params)
+            assert response.status_code == 422, (catalog, params)
+
+    def numbers(body, key):
+        return [item[key] for item in body["items"]]
+
+    # Admissions: 2026-12-01 08:00Z and 2026-12-02 08:00Z (Bogotá days Dec 1 and Dec 2).
+    for start, end, expected in (
+        ("2026-12-01", "2026-12-01", ["79307"]),
+        ("2026-12-02", "2026-12-02", ["79308"]),
+        ("2026-12-01", "2026-12-02", ["79308", "79307"]),
+        ("2026-11-01", "2026-11-30", []),
+        ("2026-12-03", "2026-12-31", []),
+    ):
+        response = await client.get(
+            f"{CATALOGS}/admisiones",
+            headers=admin,
+            params={"fecha_inicial": start, "fecha_final": end},
+        )
+        body = response.json()
+        assert numbers(body, "numero_admision") == expected, (start, end)
+        assert body["total"] == len(expected)
+    # Transactions: 2026-12-01 09:00Z and 2026-12-03 09:00Z.
+    response = await client.get(
+        f"{CATALOGS}/transacciones",
+        headers=admin,
+        params={"fecha_inicial": "2026-12-02", "fecha_final": "2026-12-03"},
+    )
+    assert numbers(response.json(), "numero_transaccion") == ["277924"]
+
+
+async def test_bogota_day_boundaries_use_local_midnight(client, admin, billing_db):
+    await _operational_rows(billing_db)
+    company = (await billing_db.execute(select(CompanyModel))).scalars().first()
+    patient = (await billing_db.execute(select(PatientModel))).scalars().first()
+    billing_db.add(
+        AdmissionModel(
+            source_id=99,
+            admission_number="LOCAL",
+            admission_date=datetime(2026, 12, 6, 4, 59, 59, tzinfo=UTC),  # 23:59:59 on Dec 5
+            total_value=Decimal("1"),
+            company_id=company.id,
+            patient_id=patient.id,
+        )
+    )
+    await billing_db.flush()
+    on_fifth = await client.get(
+        f"{CATALOGS}/admisiones",
+        headers=admin,
+        params={"fecha_inicial": "2026-12-05", "fecha_final": "2026-12-05"},
+    )
+    assert [i["numero_admision"] for i in on_fifth.json()["items"]] == ["LOCAL"]
+    on_sixth = await client.get(
+        f"{CATALOGS}/admisiones",
+        headers=admin,
+        params={"fecha_inicial": "2026-12-06", "fecha_final": "2026-12-06"},
+    )
+    assert on_sixth.json()["items"] == []

@@ -2,11 +2,12 @@ import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/sha
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { DocumentTextIcon } from "@/icons";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { createBillingFetcher } from "../api/billing-api";
 import { catalogColumnClass } from "../catalog-layout";
-import { formatDate, formatDateTime } from "../format-datetime";
-import type { BillingCatalog } from "../resources";
+import { DateRangeFilter, type DateRange } from "../components/date-range-filter";
+import { bogotaDay, formatDate, formatDateTime } from "../format-datetime";
+import { hasDateRange, type BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
 
 const fieldLabels = {
@@ -69,13 +70,24 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     cell: (row) => formatCell(field, row[field]),
     className: catalogColumnClass(field, moneyFields.has(field) ? "text-right tabular-nums" : undefined),
   }));
-  const fetcher = useMemo(() => createBillingFetcher<BillingRow>(resource, searchable), [resource, searchable]);
+  const ranged = hasDateRange(catalog);
+  // Default period: the last 7 Bogotá days; the user can change it and apply it explicitly.
+  const [initialRange] = useState<DateRange>(() => ({ fecha_inicial: bogotaDay(-6), fecha_final: bogotaDay() }));
+  const [range, setRange] = useState<DateRange>(initialRange);
+  const fetcher = useMemo(
+    () => createBillingFetcher<BillingRow>(resource, searchable, ranged ? range : {}),
+    [resource, searchable, ranged, range],
+  );
   const query = usePagedQuery({ fetcher, initialPageSize: 10 });
 
   return (
     <div className="space-y-6">
       <PageMeta description={description} />
       <PageHeader title={title} description={description} icon={DocumentTextIcon} />
+      {ranged && (
+        <DateRangeFilter initial={initialRange} disabled={query.loading}
+          onApply={(next) => { setRange(next); query.setPage(1); }} />
+      )}
       <DataTable
         compact
         stableQueryLayout

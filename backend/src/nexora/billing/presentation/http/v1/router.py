@@ -1,7 +1,7 @@
 """Local billing reads and manual synchronization requests."""
 
 from collections.abc import Mapping
-from datetime import time
+from datetime import date, time
 from typing import Annotated
 from uuid import UUID
 
@@ -75,13 +75,33 @@ async def list_catalog(
     queries: QueriesDep,
     limit: Limit = 50,
     offset: Offset = 0,
-    q: Annotated[str | None, Query(description="Búsqueda en empresas y pacientes")] = None,
+    q: Annotated[
+        str | None, Query(description="Búsqueda en admisiones, transacciones, empresas y pacientes")
+    ] = None,
+    fecha_inicial: Annotated[
+        date | None, Query(description="Obligatoria en admisiones y transacciones (día en Bogotá)")
+    ] = None,
+    fecha_final: Annotated[
+        date | None, Query(description="Obligatoria en admisiones y transacciones (inclusiva)")
+    ] = None,
 ) -> ReadPage:
     try:
         selected = Catalog(catalog)
     except ValueError:
         raise HTTPException(404, "Catálogo de facturación no encontrado") from None
-    return await queries.list_catalog(selected, limit=limit, offset=offset, q=q)
+    if selected in {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}:
+        if fecha_inicial is None or fecha_final is None:
+            raise HTTPException(422, "Indique la fecha inicial y la fecha final de la consulta.")
+        if fecha_final < fecha_inicial:
+            raise HTTPException(422, "La fecha final no puede ser anterior a la fecha inicial.")
+    return await queries.list_catalog(
+        selected,
+        limit=limit,
+        offset=offset,
+        q=q,
+        date_from=fecha_inicial,
+        date_to=fecha_final,
+    )
 
 
 @billing_router.get(

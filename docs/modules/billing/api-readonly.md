@@ -19,6 +19,12 @@ de la empresa, o en el número de documento, nombres o apellidos del paciente.
 En `admisiones` y `transacciones` busca además en el número de admisión o de transacción
 y en el número de factura. En los demás catálogos se ignora.
 
+`admisiones` y `transacciones` exigen `fecha_inicial` y `fecha_final` (`YYYY-MM-DD`, ambas
+inclusivas, interpretadas como días calendario de America/Bogota; el filtro usa
+`fecha_admision` / `fecha_transaccion`). Sin ellas, con un formato inválido o con la final
+anterior a la inicial responden 422. Los demás catálogos ignoran estos parámetros. El total
+(`total`) cuenta solo los registros del período.
+
 `admisiones` y `transacciones` devuelven el registro con la empresa, el documento y el
 nombre completo del paciente, el estado de origen y el estado de gestión (nombres, no
 identificadores). Los valores monetarios son números JSON (entero si no tienen decimales).

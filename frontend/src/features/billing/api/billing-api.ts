@@ -27,10 +27,11 @@ type BillingPageResponse<Row> = {
   offset: number;
 };
 
-export function createBillingFetcher<Row>(resource: string, searchable: boolean): PagedFetcher<Row> {
+export function createBillingFetcher<Row>(resource: string, searchable: boolean, filters: Record<string, string> = {}): PagedFetcher<Row> {
   return ({ q, limit, offset, signal }) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (searchable && q.trim()) params.set("q", q.trim());
+    for (const [name, value] of Object.entries(filters)) params.set(name, value);
     return httpClient.get<BillingPageResponse<Row>>(`/billing/${resource}?${params}`, { signal });
   };
 }

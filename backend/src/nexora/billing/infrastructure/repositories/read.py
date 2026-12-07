@@ -1,9 +1,10 @@
 """SQLAlchemy read adapter for the local billing schema."""
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from psycopg.errors import UniqueViolation
 from sqlalchemy import Select, func, insert, or_, select
@@ -26,6 +27,8 @@ from nexora.billing.infrastructure.persistence.models import (
     SyncWorkerStateModel,
     TransactionModel,
 )
+
+BOGOTA = ZoneInfo("America/Bogota")
 
 
 def _result_columns(model: type[SyncRunModel] | type[SyncRunDetailModel]):
@@ -176,20 +179,34 @@ def _number_filter(model, q: str):
     return column.icontains(q, autoescape=True)
 
 
-def _admissions(q: str | None) -> Select[Any]:
+def _within(query: Select[Any], column: Any, date_from: date | None, date_to: date | None):
+    """Inclusive range of Bogotá calendar days over a timestamptz column (index friendly)."""
+    if date_from is not None:
+        query = query.where(column >= datetime.combine(date_from, time.min, BOGOTA))
+    if date_to is not None:
+        query = query.where(
+            column < datetime.combine(date_to + timedelta(days=1), time.min, BOGOTA)
+        )
+    return query
+
+
+def _admissions(q: str | None, date_from: date | None, date_to: date | None) -> Select[Any]:
     model = AdmissionModel
-    return _operational(
+    query = _operational(
         model,
         q,
         model.admission_number.label("numero_admision"),
         model.admission_date.label("fecha_admision"),
         model.invoice_number.label("numero_factura"),
-    ).order_by(model.admission_date.desc(), model.id)
+    )
+    return _within(query, model.admission_date, date_from, date_to).order_by(
+        model.admission_date.desc(), model.id
+    )
 
 
-def _transactions(q: str | None) -> Select[Any]:
+def _transactions(q: str | None, date_from: date | None, date_to: date | None) -> Select[Any]:
     model = TransactionModel
-    return _operational(
+    query = _operational(
         model,
         q,
         model.transaction_number.label("numero_transaccion"),
@@ -197,7 +214,10 @@ def _transactions(q: str | None) -> Select[Any]:
         model.invoice_number.label("numero_factura"),
         model.patient_paid_value.label("valor_liquidado_paciente"),
         model.entity_charge_value.label("valor_cargo_entidad"),
-    ).order_by(model.transaction_date.desc(), model.id)
+    )
+    return _within(query, model.transaction_date, date_from, date_to).order_by(
+        model.transaction_date.desc(), model.id
+    )
 
 
 def _reference_catalog(catalog: Catalog) -> Select[Any]:
@@ -235,13 +255,20 @@ class SqlAlchemyBillingReadRepository:
         return ReadPage([dict(row) for row in result.mappings()], total, limit, offset)
 
     async def list_catalog(
-        self, catalog: Catalog, *, limit: int, offset: int, q: str | None
+        self,
+        catalog: Catalog,
+        *,
+        limit: int,
+        offset: int,
+        q: str | None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> ReadPage:
         match catalog:
             case Catalog.ADMISSIONS:
-                query = _admissions(q)
+                query = _admissions(q, date_from, date_to)
             case Catalog.TRANSACTIONS:
-                query = _transactions(q)
+                query = _transactions(q, date_from, date_to)
             case Catalog.COMPANIES:
                 query = _companies(q)
             case Catalog.PATIENTS:

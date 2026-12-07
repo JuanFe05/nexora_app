@@ -31,7 +31,14 @@ class ReadPage:
 
 class BillingReadRepository(Protocol):
     async def list_catalog(
-        self, catalog: Catalog, *, limit: int, offset: int, q: str | None
+        self,
+        catalog: Catalog,
+        *,
+        limit: int,
+        offset: int,
+        q: str | None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> ReadPage: ...
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage: ...

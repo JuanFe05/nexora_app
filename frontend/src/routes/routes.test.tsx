@@ -3,7 +3,7 @@ import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import "@testing-library/jest-dom/vitest";
 import html from "../../index.html?raw";
 import { Suspense } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HelmetProvider } from "react-helmet-async";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,12 +157,17 @@ describe("Facturación", () => {
     expect(await table.findByRole("cell", { name: value })).toBeVisible();
     expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
-    expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=${isSync ? 25 : 10}&offset=0`, { signal: expect.any(AbortSignal) });
+    const ranged = path === "catalogos/admisiones" || path === "catalogos/transacciones";
+    expect(httpClient.get).toHaveBeenCalledWith(
+      ranged ? expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&fecha_inicial=\\d{4}-\\d{2}-\\d{2}&fecha_final=\\d{4}-\\d{2}-\\d{2}$`))
+        : `/billing/${endpoint}?limit=${isSync ? 25 : 10}&offset=0`,
+      { signal: expect.any(AbortSignal) },
+    );
     if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
     if (["catalogos/admisiones", "catalogos/transacciones", "catalogos/empresas", "catalogos/pacientes"].includes(path)) {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-        `/billing/${endpoint}?limit=10&offset=0&q=Ana+%26+Jos%C3%A9`, { signal: expect.any(AbortSignal) },
+        expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&q=Ana\\+%26\\+Jos%C3%A9(&fecha_inicial=.+&fecha_final=.+)?$`)), { signal: expect.any(AbortSignal) },
       ));
     } else {
       expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
@@ -212,6 +217,44 @@ describe("Facturación", () => {
     expect(table.closest("section")).not.toHaveClass("flex-1");
     expect(table.parentElement).toHaveClass("overflow-x-auto");
     expect(table.parentElement).not.toHaveClass("overflow-auto");
+  });
+
+  it.each(["admisiones", "transacciones"])("%s se consulta por el período elegido: 7 días por defecto, aplicar vuelve a la página 1 y un período inválido no consulta", async (slug) => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+    mount(`/facturacion/catalogos/${slug}`);
+    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
+    const first = String(vi.mocked(httpClient.get).mock.calls[0][0]);
+    const [, start, end] = /fecha_inicial=(\d{4}-\d{2}-\d{2})&fecha_final=(\d{4}-\d{2}-\d{2})/.exec(first)!;
+    expect((Date.parse(end) - Date.parse(start)) / 86_400_000).toBe(6);
+    const setDate = (label: RegExp, value: string) => {
+      const input = within(form).getByLabelText(label) as HTMLInputElement & { _flatpickr: { setDate(v: string, t: boolean, f: string): void } };
+      act(() => input._flatpickr.setDate(value, true, "Y-m-d"));
+    };
+
+    const calls = vi.mocked(httpClient.get).mock.calls.length;
+    setDate(/Fecha inicial/, "2026-12-05");
+    setDate(/Fecha final/, "2026-12-01");
+    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    expect(within(form).getByLabelText(/Fecha final/)).toHaveAccessibleDescription("La fecha final no puede ser anterior a la fecha inicial.");
+    expect(httpClient.get).toHaveBeenCalledTimes(calls);
+
+    setDate(/Fecha final/, "2026-12-31");
+    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
+      `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=2026-12-05&fecha_final=2026-12-31`, { signal: expect.any(AbortSignal) },
+    ));
+  });
+
+  it("los demás catálogos no muestran el selector de período ni envían fechas", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+    mount("/facturacion/catalogos/empresas");
+    await screen.findByRole("table", { name: "Empresas" });
+    expect(screen.queryByRole("form", { name: "Periodo de consulta" })).not.toBeInTheDocument();
+    expect(String(vi.mocked(httpClient.get).mock.calls[0][0])).not.toContain("fecha_");
   });
 
   it("muestra fechas legibles en America/Bogota, valores monetarios y sin columna ID en admisiones", async () => {
