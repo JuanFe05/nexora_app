@@ -9,6 +9,7 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "./index";
 import { httpClient } from "@/lib/http/http-client";
+import { bogotaDay } from "@/features/billing/format-datetime";
 
 const { auth } = vi.hoisted(() => ({
   auth: {
@@ -228,23 +229,50 @@ describe("Facturación", () => {
     const first = String(vi.mocked(httpClient.get).mock.calls[0][0]);
     const [, start, end] = /fecha_inicial=(\d{4}-\d{2}-\d{2})&fecha_final=(\d{4}-\d{2}-\d{2})/.exec(first)!;
     expect((Date.parse(end) - Date.parse(start)) / 86_400_000).toBe(6);
+    const pastStart = bogotaDay(-30);
+    const pastEnd = bogotaDay(-2);
     const setDate = (label: RegExp, value: string) => {
       const input = within(form).getByLabelText(label) as HTMLInputElement & { _flatpickr: { setDate(v: string, t: boolean, f: string): void } };
       act(() => input._flatpickr.setDate(value, true, "Y-m-d"));
     };
 
     const calls = vi.mocked(httpClient.get).mock.calls.length;
-    setDate(/Fecha inicial/, "2026-12-05");
-    setDate(/Fecha final/, "2026-12-01");
+    setDate(/Fecha inicial/, pastStart);
+    setDate(/Fecha final/, bogotaDay(-40));
     fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
     expect(within(form).getByLabelText(/Fecha final/)).toHaveAccessibleDescription("La fecha final no puede ser anterior a la fecha inicial.");
     expect(httpClient.get).toHaveBeenCalledTimes(calls);
 
-    setDate(/Fecha final/, "2026-12-31");
+    setDate(/Fecha final/, pastEnd);
     fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
     await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-      `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=2026-12-05&fecha_final=2026-12-31`, { signal: expect.any(AbortSignal) },
+      `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${pastStart}&fecha_final=${pastEnd}`, { signal: expect.any(AbortSignal) },
     ));
+  });
+
+  it.each(["admisiones", "transacciones"])("%s: los calendarios deshabilitan los días futuros y la consulta de fechas futuras no se envía", async (slug) => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+    mount(`/facturacion/catalogos/${slug}`);
+    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
+    const today = bogotaDay();
+    const tomorrow = bogotaDay(1);
+    for (const label of [/Fecha inicial/, /Fecha final/]) {
+      fireEvent.click(within(form).getByLabelText(label));
+      await waitFor(() => expect(screen.getAllByRole("gridcell").some(cell => cell.dataset.iso === today)).toBe(true));
+      const cells = screen.getAllByRole("gridcell");
+      expect(cells.find(cell => cell.dataset.iso === today)).toBeEnabled();
+      const future = cells.find(cell => cell.dataset.iso === tomorrow);
+      if (future) expect(future).toBeDisabled();
+      fireEvent.keyDown(within(form).getByLabelText(label), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByLabelText("Calendario")).toBeNull());
+    }
+    const calls = vi.mocked(httpClient.get).mock.calls.length;
+    const input = within(form).getByLabelText(/Fecha final/) as HTMLInputElement & { _flatpickr: { setDate(v: string, t: boolean, f: string): void } };
+    act(() => input._flatpickr.setDate(bogotaDay(5), true, "Y-m-d"));
+    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    expect(vi.mocked(httpClient.get).mock.calls.length).toBe(calls);
   });
 
   it("los demás catálogos no muestran el selector de período ni envían fechas", async () => {
