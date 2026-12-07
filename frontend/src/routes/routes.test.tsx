@@ -208,6 +208,11 @@ describe("Facturación", () => {
     expect(table.getByRole("cell", { name: "—" })).toBeVisible();
     expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
     expect(table.queryByText(/T19:57:40/)).not.toBeInTheDocument();
+    for (const header of table.getAllByRole("columnheader")) {
+      expect(header).toHaveClass("whitespace-nowrap");
+      expect(header.className).toMatch(/min-w-/);
+    }
+    for (const cell of table.getAllByRole("cell")) expect(cell).toHaveClass("whitespace-nowrap");
   });
 });
 

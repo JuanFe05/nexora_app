@@ -4,6 +4,7 @@ import { PageMeta } from "@/components/shared/page-meta";
 import { DocumentTextIcon } from "@/icons";
 import { useMemo } from "react";
 import { createBillingFetcher } from "../api/billing-api";
+import { catalogColumnClass } from "../catalog-layout";
 import { formatDate, formatDateTime } from "../format-datetime";
 import type { BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
@@ -66,7 +67,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     id: field,
     header: fieldLabels[field],
     cell: (row) => formatCell(field, row[field]),
-    ...(moneyFields.has(field) ? { className: "text-right tabular-nums" } : {}),
+    className: catalogColumnClass(field, moneyFields.has(field) ? "text-right tabular-nums" : undefined),
   }));
   const fetcher = useMemo(() => createBillingFetcher<BillingRow>(resource, searchable), [resource, searchable]);
   const query = usePagedQuery({ fetcher, initialPageSize: 25 });
