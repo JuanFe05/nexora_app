@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -15,6 +16,16 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from nexora.billing.domain.sync import EntityStatus, SyncEntity, SyncRunType, SyncScope, SyncStatus
+
+
+def _money(value: object) -> object:
+    """Serialize NUMERIC values as JSON numbers: int when integral, float otherwise."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
+
+
+Money = Annotated[int | float, BeforeValidator(_money)]
 
 
 class SyncedItem(BaseModel):
@@ -43,6 +54,30 @@ class PatientItem(SyncedItem):
     fecha_nacimiento: date | None
     sexo: str | None
     telefono: str | None
+
+
+class _OperationalItem(SyncedItem):
+    id_origen: int
+    numero_factura: str | None
+    empresa: str
+    tipo_documento: str
+    numero_documento: str
+    paciente: str
+    estado_origen: str | None
+    estado_gestion: str
+    valor_total: Money
+
+
+class AdmissionItem(_OperationalItem):
+    numero_admision: str | None
+    fecha_admision: datetime
+
+
+class TransactionItem(_OperationalItem):
+    numero_transaccion: str | None
+    fecha_transaccion: datetime
+    valor_liquidado_paciente: Money
+    valor_cargo_entidad: Money | None
 
 
 class CompanyTypeItem(SyncedItem):
@@ -141,5 +176,11 @@ class PageResponse[T](BaseModel):
 
 
 type CatalogItem = (
-    CompanyItem | PatientItem | CompanyTypeItem | CodedDescriptionItem | SourceStatusItem
+    AdmissionItem
+    | TransactionItem
+    | CompanyItem
+    | PatientItem
+    | CompanyTypeItem
+    | CodedDescriptionItem
+    | SourceStatusItem
 )

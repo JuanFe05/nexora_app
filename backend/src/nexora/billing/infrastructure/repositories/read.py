@@ -13,15 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexora.billing.application.ports import ActiveSyncRunError, Catalog, ReadPage, WorkerHeartbeat
 from nexora.billing.domain.sync import SyncRunType, SyncScope, SyncStatus
 from nexora.billing.infrastructure.persistence.models import (
+    AdmissionModel,
     CompanyModel,
     CompanyTypeModel,
     DocumentTypeModel,
+    ManagementStatusModel,
     PatientModel,
     SexModel,
     SourceStatusModel,
     SyncRunDetailModel,
     SyncRunModel,
     SyncWorkerStateModel,
+    TransactionModel,
 )
 
 
@@ -117,6 +120,86 @@ def _patients(q: str | None) -> Select[Any]:
     return query
 
 
+def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | None, *columns):
+    """Shared joins/search for admissions and transactions (newest first, PK tie-break)."""
+    patient_name = func.concat_ws(
+        " ",
+        PatientModel.first_name,
+        PatientModel.middle_name,
+        PatientModel.first_surname,
+        PatientModel.second_surname,
+    )
+    query = (
+        select(
+            model.id.label("id"),
+            model.source_id.label("id_origen"),
+            *columns,
+            CompanyModel.name.label("empresa"),
+            DocumentTypeModel.code.label("tipo_documento"),
+            PatientModel.document_number.label("numero_documento"),
+            patient_name.label("paciente"),
+            SourceStatusModel.name.label("estado_origen"),
+            ManagementStatusModel.name.label("estado_gestion"),
+            model.total_value.label("valor_total"),
+            model.synced_at.label("fecha_sincronizacion"),
+        )
+        .select_from(model)
+        .join(CompanyModel, model.company_id == CompanyModel.id)
+        .join(PatientModel, model.patient_id == PatientModel.id)
+        .join(DocumentTypeModel, PatientModel.document_type_id == DocumentTypeModel.id)
+        .join(ManagementStatusModel, model.management_status_id == ManagementStatusModel.id)
+        .outerjoin(SourceStatusModel, model.source_status_id == SourceStatusModel.id)
+    )
+    if q:
+        query = query.where(
+            or_(
+                *(
+                    field.icontains(q, autoescape=True)
+                    for field in (
+                        model.invoice_number,
+                        CompanyModel.name,
+                        PatientModel.document_number,
+                        PatientModel.first_name,
+                        PatientModel.middle_name,
+                        PatientModel.first_surname,
+                        PatientModel.second_surname,
+                    )
+                ),
+                _number_filter(model, q),
+            )
+        )
+    return query
+
+
+def _number_filter(model, q: str):
+    column = model.admission_number if model is AdmissionModel else model.transaction_number
+    return column.icontains(q, autoescape=True)
+
+
+def _admissions(q: str | None) -> Select[Any]:
+    model = AdmissionModel
+    return _operational(
+        model,
+        q,
+        model.admission_number.label("numero_admision"),
+        model.admission_date.label("fecha_admision"),
+        model.invoice_number.label("numero_factura"),
+    ).order_by(model.admission_date.desc(), model.id)
+
+
+def _transactions(q: str | None) -> Select[Any]:
+    model = TransactionModel
+    return _operational(
+        model,
+        q,
+        model.transaction_number.label("numero_transaccion"),
+        model.transaction_date.label("fecha_transaccion"),
+        model.invoice_number.label("numero_factura"),
+        model.patient_paid_value.label("valor_liquidado_paciente"),
+        model.entity_charge_value.label("valor_cargo_entidad"),
+    ).order_by(model.transaction_date.desc(), model.id)
+
+
 def _reference_catalog(catalog: Catalog) -> Select[Any]:
     match catalog:
         case Catalog.COMPANY_TYPES:
@@ -155,6 +238,10 @@ class SqlAlchemyBillingReadRepository:
         self, catalog: Catalog, *, limit: int, offset: int, q: str | None
     ) -> ReadPage:
         match catalog:
+            case Catalog.ADMISSIONS:
+                query = _admissions(q)
+            case Catalog.TRANSACTIONS:
+                query = _transactions(q)
             case Catalog.COMPANIES:
                 query = _companies(q)
             case Catalog.PATIENTS:

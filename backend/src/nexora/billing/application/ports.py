@@ -11,6 +11,8 @@ from nexora.billing.domain.sync import SyncScope
 
 
 class Catalog(StrEnum):
+    ADMISSIONS = "admisiones"
+    TRANSACTIONS = "transacciones"
     COMPANIES = "empresas"
     PATIENTS = "pacientes"
     COMPANY_TYPES = "tipos-empresas"

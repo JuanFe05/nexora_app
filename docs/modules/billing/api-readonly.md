@@ -12,11 +12,17 @@ Exigen un token Bearer y los permisos efectivos de IAM. Por defecto, solo el rol
 | `GET /billing/sync/schedule` | `facturacion.sincronizacion.ver` |
 | `POST /billing/sync/runs` | `facturacion.sincronizacion.ejecutar` |
 
-Catálogos: `empresas`, `pacientes`, `tipos-empresas`, `tipos-documentos`, `sexos` y
+Catálogos: `admisiones`, `transacciones`, `empresas`, `pacientes`, `tipos-empresas`, `tipos-documentos`, `sexos` y
 `estados-origen`. Un catálogo desconocido responde con 404. La búsqueda opcional
 `q` busca coincidencias parciales sin distinguir mayúsculas en el nombre o NIT
 de la empresa, o en el número de documento, nombres o apellidos del paciente.
-En los demás catálogos se ignora.
+En `admisiones` y `transacciones` busca además en el número de admisión o de transacción
+y en el número de factura. En los demás catálogos se ignora.
+
+`admisiones` y `transacciones` devuelven el registro con la empresa, el documento y el
+nombre completo del paciente, el estado de origen y el estado de gestión (nombres, no
+identificadores). Los valores monetarios son números JSON (entero si no tienen decimales).
+Se ordenan de la más reciente a la más antigua (`fecha_admision` / `fecha_transaccion`).
 
 Las listas de catálogos y de historial usan `limit` (1–200; por defecto 50) y `offset` (mínimo 0; por
 defecto 0) y devuelven `{ "items": [], "total": 0, "limit": 50, "offset": 0 }` para

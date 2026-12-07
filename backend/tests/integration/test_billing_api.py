@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -10,6 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.billing.infrastructure.persistence.models import (
+    AdmissionModel,
     CompanyModel,
     CompanyTypeModel,
     DocumentTypeModel,
@@ -19,6 +21,7 @@ from nexora.billing.infrastructure.persistence.models import (
     SyncRunDetailModel,
     SyncRunModel,
     SyncWorkerStateModel,
+    TransactionModel,
 )
 from nexora.identity_access.presentation.http.v1.dependencies.auth import get_db_session
 from tests.integration.conftest import Seeder
@@ -433,3 +436,119 @@ async def test_schedule_reads_worker_heartbeat(client, admin, billing_db):
     assert response.status_code == 200
     assert response.json()["estado"] == "ACTIVA"
     assert datetime.fromisoformat(response.json()["ultimo_latido"]) == now
+
+
+async def _operational_rows(db: AsyncSession) -> None:
+    doc = DocumentTypeModel(code="CC", description="Cedula")
+    company = CompanyModel(source_id=7, name="EPS Norte")
+    state = SourceStatusModel(code="1", name="ABIERTO")
+    db.add_all([doc, company, state])
+    await db.flush()
+    patient = PatientModel(
+        document_type_id=doc.id,
+        document_number="1059984442",
+        first_name="Sari",
+        first_surname="Alegria",
+        second_surname="Ortiz",
+    )
+    db.add(patient)
+    await db.flush()
+    common = {"company_id": company.id, "patient_id": patient.id, "source_status_id": state.id}
+    db.add_all(
+        [
+            AdmissionModel(
+                source_id=10,
+                admission_number="79307",
+                invoice_number="SF-1, FE01-2",
+                admission_date=datetime(2026, 12, 1, 8, tzinfo=UTC),
+                total_value=Decimal("1500.000"),
+                synced_at=MOMENT,
+                **common,
+            ),
+            AdmissionModel(
+                source_id=11,
+                admission_number="79308",
+                admission_date=datetime(2026, 12, 2, 8, tzinfo=UTC),
+                total_value=Decimal("99.500"),
+                **common,
+            ),
+            TransactionModel(
+                source_id=20,
+                transaction_number="277923",
+                invoice_number="SF-17822",
+                transaction_date=datetime(2026, 12, 1, 9, tzinfo=UTC),
+                total_value=Decimal("114800.000"),
+                patient_paid_value=Decimal("0.000"),
+                **common,
+            ),
+            TransactionModel(
+                source_id=21,
+                transaction_number="277924",
+                transaction_date=datetime(2026, 12, 3, 9, tzinfo=UTC),
+                total_value=Decimal("100.000"),
+                patient_paid_value=Decimal("30.000"),
+                **common,
+            ),
+        ]
+    )
+    await db.flush()
+
+
+async def test_admissions_and_transactions_catalogs(client, admin, billing_db):
+    await _operational_rows(billing_db)
+    admissions = (await client.get(f"{CATALOGS}/admisiones", headers=admin)).json()
+    assert admissions["total"] == 2
+    newest, oldest = admissions["items"]
+    assert newest["numero_admision"] == "79308" and oldest["numero_admision"] == "79307"
+    assert set(oldest) == {
+        "id",
+        "id_origen",
+        "numero_admision",
+        "fecha_admision",
+        "numero_factura",
+        "empresa",
+        "tipo_documento",
+        "numero_documento",
+        "paciente",
+        "estado_origen",
+        "estado_gestion",
+        "valor_total",
+        "fecha_sincronizacion",
+    }
+    assert oldest["paciente"] == "Sari Alegria Ortiz"
+    assert (oldest["empresa"], oldest["tipo_documento"]) == ("EPS Norte", "CC")
+    assert (oldest["estado_origen"], oldest["estado_gestion"]) == ("ABIERTO", "Pendiente")
+    assert oldest["valor_total"] == 1500 and isinstance(oldest["valor_total"], int)
+    assert newest["valor_total"] == 99.5 and isinstance(newest["valor_total"], float)
+    assert oldest["numero_factura"] == "SF-1, FE01-2" and newest["numero_factura"] is None
+
+    transactions = (await client.get(f"{CATALOGS}/transacciones", headers=admin)).json()
+    assert [i["numero_transaccion"] for i in transactions["items"]] == ["277924", "277923"]
+    first = transactions["items"][1]
+    assert set(first) >= {"valor_liquidado_paciente", "valor_cargo_entidad", "numero_factura"}
+    assert (first["valor_total"], first["valor_liquidado_paciente"]) == (114800, 0)
+    assert first["valor_cargo_entidad"] == 114800 and first["numero_factura"] == "SF-17822"
+    assert transactions["items"][0]["valor_cargo_entidad"] == 70
+
+
+async def test_admissions_and_transactions_search_and_paging(client, admin, billing_db):
+    await _operational_rows(billing_db)
+    for term, expected in (
+        ("79307", 1),
+        ("sf-1", 1),
+        ("norte", 2),
+        ("1059984", 2),
+        ("sari", 2),
+        ("alegria", 2),
+        ("nada", 0),
+    ):
+        response = await client.get(f"{CATALOGS}/admisiones", headers=admin, params={"q": term})
+        assert response.json()["total"] == expected, term
+    for term, expected in (("277924", 1), ("17822", 1), ("EPS", 2), ("ortiz", 2), ("zzz", 0)):
+        response = await client.get(f"{CATALOGS}/transacciones", headers=admin, params={"q": term})
+        assert response.json()["total"] == expected, term
+    page = (
+        await client.get(f"{CATALOGS}/admisiones", headers=admin, params={"limit": 1, "offset": 1})
+    ).json()
+    assert (page["total"], len(page["items"]), page["offset"]) == (2, 1, 1)
+    assert page["items"][0]["numero_admision"] == "79307"
