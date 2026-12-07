@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.16",
+    "apscheduler>=3.10,<4",
     "argon2-cffi>=25.1",
     "fastapi>=0.121",
     "openpyxl>=3.1.5",

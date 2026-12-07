@@ -118,6 +118,34 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     networks: [nexora]
 
+  billing-worker:
+    <<: *backend-build
+    command: ["python", "-m", "nexora.billing.worker"]
+    environment:
+      <<: *backend-environment
+      NEXORA_SYNC_AUTO_ENABLED: ${NEXORA_SYNC_AUTO_ENABLED:-true}
+      NEXORA_SYNC_SCHEDULE_HOUR: ${NEXORA_SYNC_SCHEDULE_HOUR:-6}
+      NEXORA_SYNC_SCHEDULE_MINUTE: ${NEXORA_SYNC_SCHEDULE_MINUTE:-0}
+      NEXORA_SYNC_TIMEZONE: ${NEXORA_SYNC_TIMEZONE:-America/Bogota}
+      NEXORA_SYNC_AUTO_LOOKBACK_DAYS: ${NEXORA_SYNC_AUTO_LOOKBACK_DAYS:-30}
+      NEXORA_SYNC_POLL_INTERVAL_SECONDS: ${NEXORA_SYNC_POLL_INTERVAL_SECONDS:-5}
+      NEXORA_SYNC_SQL_DIR: /app/data_ips
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: ${BILLING_WORKER_STOP_GRACE_PERIOD:-15m}
+    volumes:
+      - ./data_ips:/app/data_ips:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "nexora.billing.worker", "--healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks: [nexora]
+
   # Frontend de produccion: archivos estaticos en Nginx sin privilegios; /api va a la API (mismo origen).
   frontend:
     build:

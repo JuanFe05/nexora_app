@@ -1,0 +1,1 @@
+"""Independent billing synchronization worker."""
