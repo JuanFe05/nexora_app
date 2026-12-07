@@ -94,6 +94,16 @@ async def clean_tables(settings: Settings) -> AsyncIterator[None]:
             text("TRUNCATE statistics.cuota_moderadora, iam.sesion, iam.asignacion_rol, "
                  "iam.permiso_usuario, iam.rol_permiso, iam.rol, iam.usuario")
         )
+        # Billing tests commit real rows; keep them from leaking into other tests (the seeded
+        # `estados_gestion` catalog is preserved).
+        await connection.execute(
+            text("TRUNCATE billing.ejecuciones_sincronizacion_detalle, "
+                 "billing.ejecuciones_sincronizacion, billing.sincronizacion_worker_estado, "
+                 "billing.devoluciones_admisiones, billing.devoluciones_transacciones, "
+                 "billing.estados_devoluciones, billing.admisiones, billing.transacciones, "
+                 "billing.pacientes, billing.empresas, billing.tipos_empresas, "
+                 "billing.tipos_documentos, billing.sexos, billing.estados_origen")
+        )
         await connection.execute(text(
             "INSERT INTO statistics.cuota_moderadora (vigencia, importes) "
             "VALUES (2026, ARRAY[5000,20100,52800])"
