@@ -92,7 +92,7 @@ async def clean_tables(settings: Settings) -> AsyncIterator[None]:
     async with engine.begin() as connection:
         await connection.execute(
             text("TRUNCATE statistics.cuota_moderadora, iam.sesion, iam.asignacion_rol, "
-                 "iam.rol_permiso, iam.rol, iam.usuario")
+                 "iam.permiso_usuario, iam.rol_permiso, iam.rol, iam.usuario")
         )
         await connection.execute(text(
             "INSERT INTO statistics.cuota_moderadora (vigencia, importes) "

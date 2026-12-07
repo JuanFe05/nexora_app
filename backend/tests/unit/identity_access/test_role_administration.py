@@ -31,7 +31,6 @@ async def test_role_list_propagates_read_counts_and_preserves_page_contract() ->
     repository.list_roles.assert_awaited_once_with(limit=2, offset=4, query="CUSTOM")
     repository.count_roles.assert_awaited_once_with(query="CUSTOM")
     repository.permission_codes_by_role.assert_awaited_once_with([role.id])
-    repository.count_role_assignments.assert_not_awaited()
 
 
 @pytest.mark.parametrize("allowed", [False, True])
@@ -74,4 +73,3 @@ async def test_role_detail_propagates_count(count: int) -> None:
     assert detail.permissions == ()
     assert detail.assigned_users == count
     repository.get_role_read.assert_awaited_once_with(role.id)
-    repository.count_role_assignments.assert_not_awaited()

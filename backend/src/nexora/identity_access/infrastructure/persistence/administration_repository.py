@@ -187,7 +187,7 @@ class SqlAlchemyAdministrationRepository:
             .scalar_subquery()
         )
         # The FK with ON DELETE CASCADE guarantees that each assignment has an existing user.
-        # Inactive users keep their assignments and count, just as in role-deletion checks.
+        # Inactive users keep their assignments and are included in the displayed count.
         return select(role, assigned_users.label("usuarios_asignados")).order_by(role.code, role.id)
 
     async def get_role_read(self, role_id: UUID) -> RoleRead | None:
@@ -207,14 +207,6 @@ class SqlAlchemyAdministrationRepository:
 
     async def count_roles(self, *, query: str | None = None) -> int:
         stmt = select(func.count()).select_from(self._roles(query).subquery())
-        return int((await self._session.execute(stmt)).scalar_one())
-
-    async def count_role_assignments(self, role_id: UUID) -> int:
-        stmt = (
-            select(func.count())
-            .select_from(RoleAssignmentModel)
-            .where(RoleAssignmentModel.role_id == role_id)
-        )
         return int((await self._session.execute(stmt)).scalar_one())
 
     # --- Permisos --------------------------------------------------------------------------

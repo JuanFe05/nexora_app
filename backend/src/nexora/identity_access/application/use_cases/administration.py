@@ -37,7 +37,6 @@ from nexora.identity_access.domain.value_objects.access_catalog import (
 from nexora.identity_access.domain.value_objects.enums import RoleStatus, UserStatus
 from nexora.identity_access.domain.value_objects.personal_data import normalize_personal_data
 
-_SYSTEM_ROLE_CODES = frozenset(role.value for role in SystemRole)
 _CATALOG_PERMISSION_CODES = frozenset(spec.code for spec in PERMISSION_CATALOG)
 LAST_ADMIN_MESSAGE = "No se puede dejar al sistema sin un administrador activo"
 
@@ -384,10 +383,6 @@ class RoleAdministration(_Base):
     async def delete(self, role_id: UUID) -> None:
         await self._repo.lock_access_changes()
         role = await self._role(role_id)
-        if role.code in _SYSTEM_ROLE_CODES:
-            raise ConflictError("Los roles de sistema no pueden eliminarse")
-        if await self._repo.count_role_assignments(role.id) > 0:
-            raise ConflictError("El rol tiene usuarios asignados: revoque las asignaciones primero")
         await self._repo.delete_role(role.id)
         await self._tx.commit()
 

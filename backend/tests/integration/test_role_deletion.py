@@ -2,6 +2,8 @@
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.conftest import Seeder
 from tests.integration.test_iam_administration import (
@@ -94,12 +96,13 @@ async def test_view_only_user_cannot_delete_role_and_changes_nothing(
         ("ASSIGNED", "inactivo"),
     ],
 )
-async def test_delete_only_user_cannot_delete_system_or_assigned_roles(
+async def test_delete_only_user_can_delete_system_or_assigned_roles(
     client: AsyncClient,
     admin: dict[str, str],
     seeder: Seeder,
     target: str,
     user_status: str | None,
+    db_session: AsyncSession,
 ) -> None:
     user_id = await seeder.create_user(username="deleter", email="deleter@example.test")
     await seeder.grant_role(user_id, role_code="DELETER", permissions=("identity.roles.delete",))
@@ -107,24 +110,64 @@ async def test_delete_only_user_cannot_delete_system_or_assigned_roles(
     me = (await client.get("/api/v1/auth/me", headers=deleter)).json()
     assert me["roles"] == ["DELETER"]
     assert me["permisos"] == ["identity.roles.delete"]
+    observer_id = await seeder.create_user(username="observer", email="observer@example.test")
+    await seeder.grant_role(
+        observer_id,
+        role_code="OBSERVER",
+        permissions=("identity.roles.view", "identity.users.view", "identity.permissions.view"),
+    )
+    observer = await login(client, "observer")
     if user_status is not None:
         assigned_user = await seeder.create_user(
             username="assigned", email="assigned@example.test", status=user_status
         )
-        role_id = str(await seeder.grant_role(assigned_user, role_code=target))
+        role_id = str(await seeder.grant_role(
+            assigned_user, role_code=target, permissions=("identity.roles.view",)
+        ))
         detail = (await request(client, admin, "GET", f"/roles/{role_id}")).json()
         assert detail["usuarios_asignados"] == 1
-        message = "El rol tiene usuarios asignados: revoque las asignaciones primero"
     else:
         roles = (await request(client, admin, "GET", "/roles")).json()
         role_id = next(role["id"] for role in roles if role["codigo"] == target)
-        message = "Los roles de sistema no pueden eliminarse"
-    before = await snapshot(client, admin)
+    affected_headers = None
+    if user_status == "activo":
+        affected_headers = await login(client, "assigned")
+        assert (await request(client, affected_headers, "GET", "/roles")).status_code == 200
+    before = await snapshot(client, observer)
 
-    rejected = await request(client, deleter, "DELETE", f"/roles/{role_id}", 409)
-
-    assert rejected.json() == {"detail": message}
-    assert await snapshot(client, admin) == before
+    constraints = (await db_session.execute(text(
+        "SELECT conname, confdeltype FROM pg_constraint "
+        "WHERE conname IN ('fk_asignacion_rol_rol_id', 'fk_rol_permiso_rol_id')"
+    ))).all()
+    assert sorted(constraints) == [
+        ("fk_asignacion_rol_rol_id", "c"), ("fk_rol_permiso_rol_id", "c")
+    ]
+    deleted = await request(client, deleter, "DELETE", f"/roles/{role_id}", 204)
+    for table in ("asignacion_rol", "rol_permiso"):
+        count = (await db_session.execute(text(
+            f"SELECT count(*) FROM iam.{table} WHERE rol_id = :id"  # noqa: S608
+        ), {"id": role_id})).scalar_one()
+        assert count == 0
+    assert deleted.content == b""
+    after = await snapshot(client, observer)
+    assert after[2] == before[2]
+    assert after[1] == [role for role in before[1] if role["id"] != role_id]
+    assert after[0] == [
+        {**user, "roles": [code for code in user["roles"] if code != target]}
+        for user in before[0]
+    ]
+    assert (await request(client, observer, "GET", f"/roles/{role_id}", 404)).json() == {
+        "detail": "Rol no encontrado"
+    }
+    assert (await request(client, deleter, "DELETE", f"/roles/{role_id}", 404)).json() == {
+        "detail": "Rol no encontrado"
+    }
+    assert await snapshot(client, observer) == after
+    if affected_headers is not None:
+        me_after = (await client.get("/api/v1/auth/me", headers=affected_headers)).json()
+        assert me_after["roles"] == []
+        assert me_after["permisos"] == []
+        assert (await request(client, affected_headers, "GET", "/roles", 403)).json() == FORBIDDEN
 
 
 async def test_delete_only_user_can_delete_empty_custom_role(
@@ -143,15 +186,11 @@ async def test_delete_only_user_can_delete_empty_custom_role(
     await request(client, deleter, "DELETE", f"/roles/{role['id']}", 204)
 
     after = await snapshot(client, admin)
-    assert after[0] == before[0]
-    assert after[2] == before[2]
-    roles = (await request(client, admin, "GET", "/roles?limit=100")).json()
-    assert {item["codigo"] for item in roles} == {
-        "ADMINISTRADOR",
-        "ESTADISTICA",
-        "FACTURACION",
-        "DELETER",
-    }
+    assert after == [
+        before[0],
+        [item for item in before[1] if item["id"] != role["id"]],
+        before[2],
+    ]
     assert (await request(client, admin, "GET", f"/roles/{role['id']}", 404)).json() == {
         "detail": "Rol no encontrado"
     }

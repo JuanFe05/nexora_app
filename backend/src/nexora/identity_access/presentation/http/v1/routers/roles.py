@@ -89,7 +89,7 @@ async def update_role(id: UUID, payload: RoleUpdate, use_case: UseCase) -> RoleR
 @router.delete(
     "/{id}",
     status_code=204,
-    summary="Elimina un rol sin asignaciones",
+    summary="Elimina un rol y sus asignaciones a usuarios y permisos",
     dependencies=[Depends(require_permission("identity.roles.delete"))],
 )
 async def delete_role(id: UUID, use_case: UseCase) -> Response:

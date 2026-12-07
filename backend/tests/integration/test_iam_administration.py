@@ -452,16 +452,9 @@ async def test_protected_deletions_and_duplicates(
     user, role, permission = await resources(client, admin)
     await request(client, admin, "PUT", f"/users/{user}/roles/{role}")
     await request(client, admin, "PUT", f"/roles/{role}/permissions/{permission}")
-    roles = (await request(client, admin, "GET", "/roles")).json()
     permissions = (await request(client, admin, "GET", "/permissions")).json()
     attempts = [
-        (f"/roles/{role}", "El rol tiene usuarios asignados: revoque las asignaciones primero"),
         (f"/permissions/{permission}", "El permiso esta asignado a roles: revoquelo primero"),
-    ]
-    attempts += [
-        (f"/roles/{r['id']}", "Los roles de sistema no pueden eliminarse")
-        for r in roles
-        if r["codigo"] in {"ADMINISTRADOR", "ESTADISTICA", "FACTURACION"}
     ]
     catalog_message = "Los permisos del catalogo del sistema no pueden eliminarse"
     attempts += [
@@ -676,6 +669,7 @@ async def test_assignment_serializes_with_deletion(
     release_assignment = asyncio.Event()
     deletion_started = asyncio.Event()
     assignment_committed = asyncio.Event()
+    deletion_locked = asyncio.Event()
 
     class AssigningRepository(SqlAlchemyAdministrationRepository):
         async def assign_role(self, user_id: UUID, role_id: UUID, assigned_by: UUID) -> None:
@@ -692,12 +686,7 @@ async def test_assignment_serializes_with_deletion(
         async def lock_access_changes(self) -> None:
             deletion_started.set()
             await super().lock_access_changes()
-
-        async def count_role_assignments(self, role_id: UUID) -> int:
-            count = await super().count_role_assignments(role_id)
-            deletion_started.set()
-            await assignment_committed.wait()
-            return count
+            deletion_locked.set()
 
         async def count_permission_roles(self, permission_id: UUID) -> int:
             count = await super().count_permission_roles(permission_id)
@@ -745,30 +734,49 @@ async def test_assignment_serializes_with_deletion(
                 finally:
                     await session_b.rollback()
 
+            pid = (await session_b.execute(text("SELECT pg_backend_pid()"))).scalar_one()
             async with asyncio.timeout(10):
                 assignment = asyncio.create_task(assign())
                 await assignment_entered.wait()
                 deletion = asyncio.create_task(delete())
                 try:
                     await deletion_started.wait()
+                    async with session_a.begin_nested():
+                        # Observe the actual PostgreSQL advisory-lock wait, not merely task ordering.
+                        for _ in range(100):
+                            blocked = (await session_a.execute(text(
+                                "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                                "WHERE pid = :pid AND locktype = 'advisory' AND NOT granted)"
+                            ), {"pid": pid})).scalar_one()
+                            if blocked:
+                                break
+                            await asyncio.sleep(0.01)
+                        assert blocked
+                        assert not deletion_locked.is_set()
+                        assert not deletion.done()
                 finally:
                     release_assignment.set()
                 outcomes = await asyncio.gather(assignment, deletion, return_exceptions=True)
             assert outcomes[0] is None, outcomes
-            assert isinstance(outcomes[1], ConflictError), outcomes
-            message = (
-                "El rol tiene usuarios asignados: revoque las asignaciones primero"
-                if kind == "role"
-                else "El permiso esta asignado a roles: revoquelo primero"
-            )
-            assert str(outcomes[1]) == message
+            assert deletion_locked.is_set()
+            if kind == "role":
+                assert outcomes[1] is None, outcomes
+            else:
+                assert isinstance(outcomes[1], ConflictError), outcomes
+                assert str(outcomes[1]) == "El permiso esta asignado a roles: revoquelo primero"
         path = f"/users/{user}" if kind == "role" else f"/roles/{role}"
         stored = (await request(client, admin, "GET", path)).json()
-        assert stored["roles" if kind == "role" else "permisos"] == [
-            "CUSTOM" if kind == "role" else "custom.view"
-        ]
-        target = f"/roles/{role}" if kind == "role" else f"/permissions/{permission}"
-        assert (await request(client, admin, "DELETE", target, 409)).json() == {"detail": message}
+        if kind == "role":
+            assert stored["roles"] == []
+            assert (await request(client, admin, "GET", f"/roles/{role}", 404)).json() == {
+                "detail": "Rol no encontrado"
+            }
+            await request(client, admin, "GET", f"/permissions/{permission}")
+        else:
+            assert stored["permisos"] == ["custom.view"]
+            assert (await request(client, admin, "DELETE", f"/permissions/{permission}", 409)).json() == {
+                "detail": "El permiso esta asignado a roles: revoquelo primero"
+            }
     finally:
         release_assignment.set()
         assignment_committed.set()
