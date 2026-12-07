@@ -1,5 +1,24 @@
 import type { PagedFetcher } from "@/components/shared/data-table";
 import { httpClient } from "@/lib/http/http-client";
+import type { SyncRequest, SyncRun, SyncRunDetail, SyncSchedule } from "../sync-types";
+
+const syncRunsPath = "/billing/sync/runs";
+
+export function getSyncRuns(query: string, signal: AbortSignal) {
+  return httpClient.get<BillingPageResponse<SyncRun>>(`${syncRunsPath}?${query}`, { signal });
+}
+
+export function getSyncRun(id: SyncRun["id"], signal: AbortSignal) {
+  return httpClient.get<SyncRunDetail>(`${syncRunsPath}/${id}`, { signal });
+}
+
+export function getSyncSchedule(_key: string, signal: AbortSignal) {
+  return httpClient.get<SyncSchedule>("/billing/sync/schedule", { signal });
+}
+
+export function requestSyncRun(body: SyncRequest) {
+  return httpClient.post<SyncRun>(syncRunsPath, { body });
+}
 
 type BillingPageResponse<Row> = {
   items: Row[];

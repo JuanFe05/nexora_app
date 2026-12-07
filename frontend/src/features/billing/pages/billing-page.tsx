@@ -1,10 +1,11 @@
 import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
-import { DocumentTextIcon, PulseIcon } from "@/icons";
+import { DocumentTextIcon } from "@/icons";
 import { useMemo } from "react";
 import { createBillingFetcher } from "../api/billing-api";
-import { billingSync, type BillingCatalog } from "../resources";
+import type { BillingCatalog } from "../resources";
+import { BillingSyncPage } from "./billing-sync-page";
 
 const fieldLabels = {
   id: "ID",
@@ -25,36 +26,19 @@ const fieldLabels = {
   codigo: "Código",
   descripcion: "Descripción",
   nombre: "Nombre",
-  consulta: "Consulta",
-  estado: "Estado",
-  fecha_inicio_ventana: "Inicio de ventana",
-  fecha_fin_ventana: "Fin de ventana",
-  iniciada_en: "Inicio de ejecución",
-  finalizada_en: "Fin de ejecución",
-  leidos: "Leídos",
-  insertados: "Insertados",
-  actualizados: "Actualizados",
-  sin_cambios: "Sin cambios",
-  con_error: "Con error",
-  mensaje_error: "Mensaje de error",
 } as const;
 
 type BillingField = keyof typeof fieldLabels;
 type BillingRow = { id: string | number } & Partial<Record<BillingField, string | number | null>>;
-const syncFields = [
-  "id", "consulta", "estado", "fecha_inicio_ventana", "fecha_fin_ventana",
-  "iniciada_en", "finalizada_en", "leidos", "insertados", "actualizados",
-  "sin_cambios", "con_error", "mensaje_error",
-] as const satisfies readonly BillingField[];
-
 export default function BillingPage({ catalog }: { catalog?: BillingCatalog }) {
-  const resource = catalog ? `catalogs/${catalog.slug}` : "sync/runs";
-  const title = catalog?.title ?? billingSync.title;
-  const searchable = catalog?.searchable ?? false;
-  const description = catalog
-    ? "Consulta los registros del catálogo de Facturación."
-    : "Consulta el historial de ejecuciones de sincronización.";
-  const fields: readonly BillingField[] = catalog ? ["id", ...catalog.fields, "fecha_sincronizacion"] : syncFields;
+  return catalog ? <BillingCatalogPage catalog={catalog} /> : <BillingSyncPage />;
+}
+
+function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
+  const resource = `catalogs/${catalog.slug}`;
+  const { title, searchable } = catalog;
+  const description = "Consulta los registros del catálogo de Facturación.";
+  const fields: readonly BillingField[] = ["id", ...catalog.fields, "fecha_sincronizacion"];
   const columns: DataTableColumn<BillingRow>[] = fields.map((field) => ({
     id: field,
     header: fieldLabels[field],
@@ -66,12 +50,7 @@ export default function BillingPage({ catalog }: { catalog?: BillingCatalog }) {
   return (
     <div className="space-y-6">
       <PageMeta description={description} />
-      <PageHeader title={title} description={description} icon={catalog ? DocumentTextIcon : PulseIcon} />
-      {!catalog && (
-        <p className="rounded-lg bg-gray-100 p-4 text-sm text-gray-700 dark:bg-white/5 dark:text-gray-300">
-          La sincronización aún no está habilitada desde esta pantalla.
-        </p>
-      )}
+      <PageHeader title={title} description={description} icon={DocumentTextIcon} />
       <DataTable
         compact
         stableQueryLayout

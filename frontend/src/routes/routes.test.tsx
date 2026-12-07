@@ -106,7 +106,7 @@ const billingPages = [
   ["catalogos/tipos-documentos", "Tipos de documentos", "catalogs/tipos-documentos", "descripcion", "Cédula"],
   ["catalogos/sexos", "Sexos", "catalogs/sexos", "descripcion", "Femenino"],
   ["catalogos/estados-origen", "Estados de origen", "catalogs/estados-origen", "nombre", "Activo"],
-  ["sincronizacion", "Sincronización de Datos", "sync/runs", "consulta", "Empresas de origen"],
+  ["sincronizacion", "Sincronización de Datos", "sync/runs", "consulta", "Completa"],
 ];
 const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
 
@@ -145,13 +145,17 @@ describe("Facturación", () => {
   it.each(billingPages)("muestra la página de solo lectura %s", async (path, title, endpoint, field, value) => {
     auth.roles = ["ADMINISTRADOR"];
     auth.permissions = [billingPermissions[path === "sincronizacion" ? 1 : 0]];
-    vi.mocked(httpClient.get).mockResolvedValue({ items: [{ id: 1, [field]: value }], total: 1, limit: 25, offset: 0 });
+    const isSync = path === "sincronizacion";
+    vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
+      ? { estado: "INACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T06:00:00-05:00", ultimo_latido: null, dias_solapamiento: 30 }
+      : { items: [{ id: 1, [field]: isSync ? "COMPLETA" : value, ...(isSync ? { estado: "SUCCESS", tipo_ejecucion: "AUTOMATICA", fecha_inicio_ventana: "2026-06-01", fecha_fin_ventana: "2026-06-02" } : {}) }], total: 1, limit: 25, offset: 0 });
     const router = mount(`/facturacion/${path}`);
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     const table = within(screen.getByRole("table", { name: title }));
     expect(await table.findByRole("cell", { name: value })).toBeVisible();
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
-    expect(httpClient.get).toHaveBeenCalledExactlyOnceWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
+    expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
+    if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
     if (path === "catalogos/empresas" || path === "catalogos/pacientes") {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
@@ -162,7 +166,8 @@ describe("Facturación", () => {
     }
     if (path === "sincronizacion") {
       expect(screen.getByText("La sincronización aún no está habilitada desde esta pantalla.")).toBeVisible();
-      expect(screen.queryByRole("button", { name: /sincronizar|iniciar|ejecutar/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Sincronización manual" })).not.toBeInTheDocument();
+      expect(await screen.findByText("Inactiva")).toBeVisible();
     }
   });
 

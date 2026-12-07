@@ -105,7 +105,7 @@ export function DateField({
   }, [open]);
 
   const select = (iso: string) => {
-    emit(iso);
+    onChange(iso);
     setOpen(false);
     inputRef.current?.focus();
   };
