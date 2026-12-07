@@ -1,0 +1,275 @@
+"""Billing API with the real IAM and PostgreSQL repositories."""
+
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from nexora.billing.infrastructure.persistence.models import (
+    CompanyModel,
+    CompanyTypeModel,
+    DocumentTypeModel,
+    PatientModel,
+    SexModel,
+    SourceStatusModel,
+    SyncRunModel,
+)
+from nexora.identity_access.presentation.http.v1.dependencies.auth import get_db_session
+from tests.integration.conftest import Seeder
+from tests.integration.test_iam_administration import assign_seeded_role, login
+
+CATALOGS = "/api/v1/billing/catalogs"
+RUNS = "/api/v1/billing/sync/runs"
+MOMENT = datetime(2026, 4, 12, 10, tzinfo=UTC)
+
+
+async def role_headers(client: AsyncClient, seeder: Seeder, db: AsyncSession, role: str):
+    user = await seeder.create_user()
+    await assign_seeded_role(db, user, role)
+    return await login(client, "jperez")
+
+
+@pytest.fixture
+async def admin(client: AsyncClient, seeder: Seeder, db_session: AsyncSession):
+    return await role_headers(client, seeder, db_session, "ADMINISTRADOR")
+
+
+@pytest.fixture
+async def billing_db(admin, app: FastAPI, db_session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    # Keep fixture rows in a transaction shared with HTTP reads, without committing the rows.
+    connection = await db_session.connection()
+
+    async def session_for_request() -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(
+            bind=connection, join_transaction_mode="create_savepoint"
+        ) as session:
+            yield session
+
+    app.dependency_overrides[get_db_session] = session_for_request
+    try:
+        yield db_session
+    finally:
+        app.dependency_overrides.pop(get_db_session)
+        await db_session.rollback()
+
+
+async def test_without_token_or_read_permission(client, seeder, db_session):
+    paths = (f"{CATALOGS}/empresas", RUNS)
+    for path in paths:
+        response = await client.get(path)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Falta el encabezado Authorization: Bearer"}
+    headers = await role_headers(client, seeder, db_session, "COOR_FACTURACION")
+    for path in paths:
+        response = await client.get(path, headers=headers)
+        assert response.status_code == 403
+        assert response.json() == {"detail": "No tiene permisos para ejecutar esta operacion"}
+
+
+async def test_empty_pages_and_invalid_queries(client, admin):
+    for path in (f"{CATALOGS}/empresas", RUNS):
+        response = await client.get(path, headers=admin)
+        assert response.status_code == 200
+        assert response.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
+        for param, value in (("limit", 0), ("limit", 201), ("offset", -1)):
+            response = await client.get(path, headers=admin, params={param: value})
+            assert response.status_code == 422
+            assert [error["loc"] for error in response.json()["detail"]] == [["query", param]]
+    response = await client.get(f"{CATALOGS}/not-a-catalog", headers=admin)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Catálogo de facturación no encontrado"}
+
+
+async def test_companies_filter_count_sort_and_page(client, admin, billing_db):
+    kind = CompanyTypeModel(source_id=51, description="Aseguradora")
+    billing_db.add(kind)
+    await billing_db.flush()
+    billing_db.add_all(
+        [
+            CompanyModel(source_id=3, name="Zeta", tax_id="xxAcME", synced_at=MOMENT),
+            CompanyModel(source_id=1, name="Acme", company_type_id=kind.id, id=UUID(int=1)),
+            CompanyModel(source_id=2, name="Acme", id=UUID(int=2)),
+            CompanyModel(source_id=4, name="Excluded"),
+        ]
+    )
+    await billing_db.flush()
+    url = f"{CATALOGS}/empresas"
+    response = await client.get(url, headers=admin, params={"q": "aCmE", "limit": 1})
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "id": str(UUID(int=1)),
+                "id_origen": 1,
+                "nit_empresa": None,
+                "nombre_empresa": "Acme",
+                "tipo_empresa": "Aseguradora",
+                "fecha_sincronizacion": None,
+            }
+        ],
+        "total": 3,
+        "limit": 1,
+        "offset": 0,
+    }
+    response = await client.get(url, headers=admin, params={"q": "ACME", "limit": 2, "offset": 1})
+    assert response.status_code == 200
+    page = response.json()
+    assert (page["total"], page["limit"], page["offset"]) == (3, 2, 1)
+    assert [item["id_origen"] for item in page["items"]] == [2, 3]
+    assert page["items"][1]["tipo_empresa"] is None
+    assert datetime.fromisoformat(page["items"][1]["fecha_sincronizacion"]) == MOMENT
+    response = await client.get(url, headers=admin, params={"q": "ACME", "offset": 10})
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 3, "limit": 50, "offset": 10}
+    response = await client.get(url, headers=admin, params={"q": "%"})
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
+
+
+async def test_patients_filter_by_names_surnames_and_document(client, admin, billing_db):
+    doc = DocumentTypeModel(code="TEST", description="Test document")
+    sex = SexModel(code="TEST", description="Test sex")
+    billing_db.add_all([doc, sex])
+    await billing_db.flush()
+    patients = [
+        PatientModel(
+            document_type_id=doc.id,
+            document_number="A02",
+            first_name="Ana",
+            first_surname="Lopez",
+            second_surname="Rios",
+        ),
+        PatientModel(
+            document_type_id=doc.id,
+            document_number="A01",
+            first_name="Ana",
+            middle_name="Luz",
+            first_surname="Lopez",
+            sex_id=sex.id,
+            birth_date=date(1990, 1, 2),
+            phone="555",
+        ),
+        PatientModel(
+            document_type_id=doc.id, document_number="A04", first_name="Zoe", first_surname="Abad"
+        ),
+        PatientModel(
+            document_type_id=doc.id, document_number="A03", first_name="Zoe", first_surname="Lopez"
+        ),
+    ]
+    billing_db.add_all(patients)
+    await billing_db.flush()
+    url = f"{CATALOGS}/pacientes"
+    for query, documents in [
+        ("a0", ["A04", "A01", "A02", "A03"]),
+        ("aNA", ["A01", "A02"]),
+        ("lOpEz", ["A01", "A02", "A03"]),
+        ("rIoS", ["A02"]),
+        ("LuZ", ["A01"]),
+    ]:
+        response = await client.get(url, headers=admin, params={"q": query})
+        assert response.status_code == 200
+        page = response.json()
+        assert page["total"] == len(documents)
+        assert [item["numero_documento"] for item in page["items"]] == documents
+    assert page["items"] == [
+        {
+            "id": str(patients[1].id),
+            "id_origen": None,
+            "tipo_documento": "TEST",
+            "numero_documento": "A01",
+            "primer_nombre": "Ana",
+            "segundo_nombre": "Luz",
+            "primer_apellido": "Lopez",
+            "segundo_apellido": None,
+            "fecha_nacimiento": "1990-01-02",
+            "sexo": "TEST",
+            "telefono": "555",
+            "fecha_sincronizacion": None,
+        }
+    ]
+
+
+async def test_reference_catalog_fields_order_and_ignored_search(client, admin, billing_db):
+    for catalog, model, label, has_code in (
+        ("tipos-empresas", CompanyTypeModel, "description", False),
+        ("tipos-documentos", DocumentTypeModel, "description", True),
+        ("sexos", SexModel, "description", True),
+        ("estados-origen", SourceStatusModel, "name", True),
+    ):
+        for pk, name in ((1, "Zulu"), (3, "Alpha"), (2, "Alpha")):
+            attrs = {label: name, "source_id": pk, "id": UUID(int=pk)}
+            if has_code:
+                attrs["code"] = f"T{pk}"
+            billing_db.add(model(**attrs))
+        await billing_db.flush()
+        response = await client.get(f"{CATALOGS}/{catalog}", headers=admin, params={"q": "absent"})
+        assert response.status_code == 200
+        field = "descripcion" if label == "description" else "nombre"
+        assert response.json() == {
+            "items": [
+                {
+                    "id": str(UUID(int=pk)),
+                    "id_origen": pk,
+                    field: name,
+                    "fecha_sincronizacion": None,
+                    **({"codigo": f"T{pk}"} if has_code else {}),
+                }
+                for pk, name in ((2, "Alpha"), (3, "Alpha"), (1, "Zulu"))
+            ],
+            "total": 3,
+            "limit": 50,
+            "offset": 0,
+        }
+
+
+async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, billing_db):
+    older = MOMENT.replace(day=11)
+    billing_db.add_all(
+        [
+            SyncRunModel(id=UUID(int=1), query="catalogos", status="OK", started_at=older),
+            SyncRunModel(id=UUID(int=3), query="admisiones", status="ERROR", started_at=MOMENT),
+            SyncRunModel(
+                id=UUID(int=2),
+                query="transacciones",
+                status="PARCIAL",
+                started_at=MOMENT,
+                window_start=date(2026, 4, 1),
+                window_end=date(2026, 4, 11),
+                finished_at=MOMENT,
+                read_count=8,
+                inserted_count=1,
+                updated_count=2,
+                unchanged_count=3,
+                error_count=2,
+                error_message="Falló una parte",
+            ),
+        ]
+    )
+    await billing_db.flush()
+    response = await client.get(RUNS, headers=admin, params={"limit": 2})
+    assert response.status_code == 200
+    page = response.json()
+    assert (page["total"], page["limit"], page["offset"]) == (3, 2, 0)
+    assert [item["id"] for item in page["items"]] == [str(UUID(int=2)), str(UUID(int=3))]
+    assert page["items"][0] == {
+        "id": str(UUID(int=2)),
+        "consulta": "transacciones",
+        "estado": "PARCIAL",
+        "fecha_inicio_ventana": "2026-04-01",
+        "fecha_fin_ventana": "2026-04-11",
+        "iniciada_en": "2026-04-12T10:00:00Z",
+        "finalizada_en": "2026-04-12T10:00:00Z",
+        "leidos": 8,
+        "insertados": 1,
+        "actualizados": 2,
+        "sin_cambios": 3,
+        "con_error": 2,
+        "mensaje_error": "Falló una parte",
+    }
+    response = await client.get(RUNS, headers=admin, params={"offset": 2})
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [str(UUID(int=1))]

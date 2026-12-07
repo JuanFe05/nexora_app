@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from nexora.billing.presentation.http.v1.router import billing_router
 from nexora.bootstrap.access_initialization import initialize_access
 from nexora.bootstrap.container import Container, build_container
 from nexora.bootstrap.settings import Settings, get_settings
@@ -194,6 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     _register_error_handlers(app)
     app.include_router(identity_access_router, prefix=settings.api_prefix)
+    app.include_router(billing_router, prefix=settings.api_prefix)
     app.include_router(statistics_router, prefix=settings.api_prefix)
     app.include_router(vital_signs_router, prefix=settings.api_prefix)
     app.include_router(admissions_router, prefix=settings.api_prefix)
