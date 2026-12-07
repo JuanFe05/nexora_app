@@ -230,12 +230,12 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
     older = MOMENT.replace(day=11)
     billing_db.add_all(
         [
-            SyncRunModel(id=UUID(int=1), query="catalogos", status="OK", started_at=older),
-            SyncRunModel(id=UUID(int=3), query="admisiones", status="ERROR", started_at=MOMENT),
+            SyncRunModel(id=UUID(int=1), query="COMPLETA", status="SUCCESS", started_at=older),
+            SyncRunModel(id=UUID(int=3), query="ADMISIONES", status="FAILED", started_at=MOMENT),
             SyncRunModel(
                 id=UUID(int=2),
-                query="transacciones",
-                status="PARCIAL",
+                query="TRANSACCIONES",
+                status="PARTIAL",
                 started_at=MOMENT,
                 window_start=date(2026, 4, 1),
                 window_end=date(2026, 4, 11),
@@ -257,8 +257,8 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
     assert [item["id"] for item in page["items"]] == [str(UUID(int=2)), str(UUID(int=3))]
     assert page["items"][0] == {
         "id": str(UUID(int=2)),
-        "consulta": "transacciones",
-        "estado": "PARCIAL",
+        "consulta": "TRANSACCIONES",
+        "estado": "PARTIAL",
         "fecha_inicio_ventana": "2026-04-01",
         "fecha_fin_ventana": "2026-04-11",
         "iniciada_en": "2026-04-12T10:00:00Z",

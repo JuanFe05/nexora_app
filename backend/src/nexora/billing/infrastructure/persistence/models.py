@@ -10,8 +10,10 @@ Reglas de propiedad:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -25,6 +27,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -35,6 +38,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nexora.billing.domain.management_status import PENDING_STATUS_ID
+from nexora.billing.domain.sync import EntityStatus, SyncEntity, SyncRunType, SyncScope, SyncStatus
 from nexora.shared_kernel.persistence import Base
 
 SCHEMA = "billing"
@@ -365,25 +369,12 @@ class TransactionReturnModel(_ReturnBase, Base):
 # -------------------------------------------------------------------------------- monitoreo
 
 
-class SyncRunModel(Base):
-    __tablename__ = "ejecuciones_sincronizacion"
-    __table_args__ = (
-        CheckConstraint("estado IN ('EN_CURSO','OK','PARCIAL','ERROR')", name="estado_valido"),
-        CheckConstraint(
-            "consulta IN ('catalogos','empresas_pacientes','admisiones','transacciones')",
-            name="consulta_valida",
-        ),
-        Index("ix_ejecuciones_sincronizacion_consulta_iniciada", "consulta", "iniciada_en"),
-        {"schema": SCHEMA},
-    )
-    id: Mapped[UUID] = _id("id_ejecucion")
-    query: Mapped[str] = mapped_column("consulta", String(30), nullable=False)
-    window_start: Mapped[date | None] = mapped_column("fecha_inicio_ventana", Date)
-    window_end: Mapped[date | None] = mapped_column("fecha_fin_ventana", Date)
-    status: Mapped[str] = mapped_column("estado", String(10), nullable=False)
-    started_at: Mapped[datetime] = mapped_column(
-        "iniciada_en", _TS, nullable=False, server_default=func.now()
-    )
+def _allowed_values(column: str, values: Iterable[StrEnum]) -> str:
+    return f"{column} IN ({','.join(repr(value.value) for value in values)})"
+
+
+class _SyncResult:
+    started_at: Mapped[datetime | None] = mapped_column("iniciada_en", _TS)
     finished_at: Mapped[datetime | None] = mapped_column("finalizada_en", _TS)
     read_count: Mapped[int] = mapped_column("leidos", Integer, nullable=False, server_default="0")
     inserted_count: Mapped[int] = mapped_column(
@@ -399,3 +390,85 @@ class SyncRunModel(Base):
         "con_error", Integer, nullable=False, server_default="0"
     )
     error_message: Mapped[str | None] = mapped_column("mensaje_error", Text)
+
+
+class SyncRunModel(_SyncResult, Base):
+    __tablename__ = "ejecuciones_sincronizacion"
+    __table_args__ = (
+        CheckConstraint(_allowed_values("estado", SyncStatus), name="estado_valido"),
+        CheckConstraint(_allowed_values("consulta", SyncScope), name="consulta_valida"),
+        CheckConstraint(_allowed_values("tipo_ejecucion", SyncRunType), name="tipo_valido"),
+        CheckConstraint(
+            "tipo_ejecucion <> 'AUTOMATICA' OR fecha_programada IS NOT NULL",
+            name="automatica_fecha",
+        ),
+        Index("ix_ejecuciones_sincronizacion_solicitada_en", text("solicitada_en DESC")),
+        Index(
+            "uq_ejecuciones_sincronizacion_activa",
+            text("(1)"),
+            unique=True,
+            postgresql_where=text("estado IN ('PENDING','RUNNING')"),
+        ),
+        Index(
+            "uq_ejecuciones_sincronizacion_automatica_fecha",
+            "fecha_programada",
+            unique=True,
+            postgresql_where=text("tipo_ejecucion = 'AUTOMATICA'"),
+        ),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_ejecucion")
+    query: Mapped[str] = mapped_column("consulta", String(30), nullable=False)
+    window_start: Mapped[date | None] = mapped_column("fecha_inicio_ventana", Date)
+    window_end: Mapped[date | None] = mapped_column("fecha_fin_ventana", Date)
+    status: Mapped[str] = mapped_column("estado", String(10), nullable=False)
+    run_type: Mapped[str] = mapped_column(
+        "tipo_ejecucion", String(12), nullable=False, server_default=SyncRunType.MANUAL.value
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        "solicitada_en", _TS, nullable=False, server_default=func.now()
+    )
+    scheduled_date: Mapped[date | None] = mapped_column("fecha_programada", Date)
+    requested_by_user_id: Mapped[UUID | None] = mapped_column(
+        "id_usuario_solicita", PG_UUID(as_uuid=True)
+    )
+
+
+class SyncRunDetailModel(_SyncResult, _Audit, Base):
+    __tablename__ = "ejecuciones_sincronizacion_detalle"
+    __table_args__ = (
+        CheckConstraint(_allowed_values("entidad", SyncEntity), name="entidad_valida"),
+        CheckConstraint("orden BETWEEN 1 AND 8", name="orden_valido"),
+        CheckConstraint(_allowed_values("estado", EntityStatus), name="estado_valido"),
+        UniqueConstraint(
+            "id_ejecucion",
+            "entidad",
+            name="uq_ejecuciones_sincronizacion_detalle_ejecucion_entidad",
+        ),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_detalle")
+    run_id: Mapped[UUID] = mapped_column(
+        "id_ejecucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.ejecuciones_sincronizacion.id_ejecucion", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    entity: Mapped[str] = mapped_column("entidad", String(30), nullable=False)
+    order: Mapped[int] = mapped_column("orden", SmallInteger, nullable=False)
+    status: Mapped[str] = mapped_column(
+        "estado", String(10), nullable=False, server_default=EntityStatus.PENDING.value
+    )
+
+
+class SyncWorkerStateModel(Base):
+    __tablename__ = "sincronizacion_worker_estado"
+    __table_args__ = (CheckConstraint("id = 1", name="id_unico"), {"schema": SCHEMA})
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    last_heartbeat_at: Mapped[datetime] = mapped_column("ultimo_latido", _TS, nullable=False)
+    started_at: Mapped[datetime] = mapped_column("iniciado_en", _TS, nullable=False)
+    automatic_enabled: Mapped[bool] = mapped_column(
+        "automatica_habilitada", Boolean, nullable=False
+    )

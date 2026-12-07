@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   facturacionSyncManual: "facturacion.sync.manual",
   facturacionCatalogosVer: "facturacion.catalogos.ver",
   facturacionSincronizacionVer: "facturacion.sincronizacion.ver",
+  facturacionSincronizacionEjecutar: "facturacion.sincronizacion.ejecutar",
   usersView: "identity.users.view",
   usersCreate: "identity.users.create",
   usersUpdate: "identity.users.update",

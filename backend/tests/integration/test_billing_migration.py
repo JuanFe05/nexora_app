@@ -287,13 +287,13 @@ def test_sync_run_status_and_returns_reference_status_catalog(conn: Connection) 
         conn.execute(
             text(
                 "INSERT INTO billing.ejecuciones_sincronizacion (id_ejecucion, consulta, estado) "
-                "VALUES (gen_random_uuid(), 'admisiones', 'RARO')"
+                "VALUES (gen_random_uuid(), 'ADMISIONES', 'RARO')"
             )
         )
     conn.execute(
         text(
             "INSERT INTO billing.ejecuciones_sincronizacion (id_ejecucion, consulta, estado) "
-            "VALUES (gen_random_uuid(), 'admisiones', 'EN_CURSO')"
+            "VALUES (gen_random_uuid(), 'ADMISIONES', 'RUNNING')"
         )
     )
     ids = _fixture(conn)
