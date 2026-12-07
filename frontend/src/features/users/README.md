@@ -12,10 +12,10 @@ La página usa `space-y-6` y conserva `PageHeader` con `UsersIcon`, el título
 únicamente el título «Usuarios», sin icono ni descripción secundaria, igual que
 Roles y Permisos. Los iconos de controles y acciones se conservan. Columnas:
 **Usuario**, **Nombre completo**, **Correo electrónico**, **Roles**, **Estado** y
-**Acciones** (iconos con tooltip: Editar, Gestionar accesos y Eliminar). El nombre completo reúne las partes
+**Acciones** (iconos con tooltip: Editar usuario, Gestionar accesos, Restablecer contraseña y Eliminar usuario). El nombre completo reúne las partes
 no vacías y usa «—» si faltan todas. Los roles usan `Badge variant="brand"` de texto,
 sin iconos, o «Sin roles»; el estado usa `StatusBadge` semántico.
-Buscador, tamaños **10/25/50/100**, paginación y `RowActionButton` son compartidos.
+Buscador, tamaños **10/25/50/100**, paginación y `UserActionButton` son compartidos.
 
 ## Permisos y uso
 
@@ -27,7 +27,7 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
 | **Gestionar accesos** | `identity.users.view` |
 | Editar excepciones individuales | `identity.users.assign_permissions` **y** `identity.permissions.view` |
 | **Nuevo usuario** | `identity.users.create` |
-| Lápiz de edición | `identity.users.update`, `identity.users.deactivate` o `identity.users.assign_roles` |
+| Lápiz de edición | `identity.users.update` o `identity.users.deactivate` |
 | Papelera | `identity.users.delete` |
 | Datos personales en edición | `identity.users.update`; en otro caso, solo lectura |
 | Estado en edición | `identity.users.deactivate`; en otro caso, control deshabilitado de solo lectura |
@@ -41,9 +41,7 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
   El cuerpo del formulario tiene scroll dentro de una altura limitada a la pantalla;
   el encabezado y el pie permanecen fuera del área desplazable. Cancelar, Escape y X
   cierran sin guardar; no cierran mientras hay una mutación pendiente.
-- El formulario agrupa **Cuenta**, **Datos personales**, **Acceso** y, cuando está autorizado,
-  **Roles**, con campos en una columna en móvil y dos desde `sm`. Estado sigue disponible
-  solo en edición; no se cambia el contrato de creación.
+- El formulario agrupa **Cuenta**, **Datos personales** y **Acceso**, con una columna en móvil y dos desde `md`. En edición no hay campos de contraseña ni Roles; estado sigue disponible solo en edición.
 - **Nuevo usuario** solicita usuario, correo, primer nombre, primer apellido, contraseña y
   **Confirmar contraseña**. La confirmación es obligatoria, usa `autocomplete="new-password"`
   y debe coincidir exactamente, sin recortar espacios. Si difiere, se muestra
@@ -64,22 +62,8 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
   al resetear y al cerrar/reabrir el diálogo; nunca se muestran en errores.
   La política única está en `src/lib/password-policy.ts`;
   el backend valida definitivamente y mantiene Argon2id.
-  Solo se ofrecen roles con ambos permisos de catálogo y asignación; se asignan después
-  de crear. Si ese segundo paso falla, reintentar no crea otro usuario ni solicita otra contraseña.
-- **Editar** envía un único PATCH mínimo con los campos modificados y autorizados:
-  datos personales con `users.update`, estado con `users.deactivate`. Las diferencias de
-  roles se aplican después, sin PATCH si solo cambian roles. No hay peticiones de mutación
-  si nada editable cambió. Un diálogo sin controles editables ofrece **Cerrar**, no **Guardar**.
-- Sin `users.assign_roles` no se muestra la sección de roles. En edición, con ese permiso
-  pero sin `roles.view`, aparece una sección deshabilitada con una nota explicativa;
-  no se consulta `/roles` ni se bloquea el guardado de otros campos autorizados.
-- Los roles se presentan como tarjetas de checkbox en una cuadrícula responsive, con nombre
-  como única etiqueta (si está vacío, se muestra el código), hasta cuatro columnas
-  (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4`), checkbox alineado al centro,
-  borde/tinte de marca al seleccionar y anillo de foco para teclado. Se conserva la selección por códigos y las
-  mutaciones por ids. El catálogo autorizado se carga completo en páginas de 100 desde un
-  adaptador local; un fallo bloquea el guardado y ofrece **Reintentar roles**. Códigos ausentes
-  se conservan; carga, error, vacío y avisos de permisos siguen disponibles.
+  Crear no carga ni asigna roles; conserva los valores predeterminados del servidor. Los roles se gestionan exclusivamente desde **Accesos de usuario**.
+- **Editar** envía un único PATCH mínimo con campos modificados y autorizados: cuenta y datos personales con `users.update`, estado con `users.deactivate`. No envía roles ni llama a asignación/revocación. Sin cambios no hay mutaciones.
 - Los campos opcionales existentes no pueden vaciarse: PATCH rechaza null y cadenas vacías.
   Correo sigue el contrato real de texto no vacío, hasta 255 caracteres.
 - El guardado **no es atómico**: ante un fallo el diálogo permanece abierto, indica el paso
@@ -98,14 +82,14 @@ con `aria-invalid`, asociación de mensaje y foco en el primer error.
 
 API, validación, coordinación de mutaciones y presentación viven separadas dentro de
 este módulo. Se consumen DataTable/usePagedQuery/pagedResult, FormDialog, ConfirmDialog,
-InlineAlert y controles compartidos sin duplicarlos. No existe restablecimiento de contraseña.
+InlineAlert y controles compartidos sin duplicarlos. El restablecimiento de contraseña usa su diálogo independiente.
 
 Desde `frontend/`: `npx vitest run`, `npx tsc -b` y `npm run lint`.
 Las pruebas de página simulan `useAuth` y los módulos de API, no la red. Cubren la matriz
-independiente de permisos, cuerpos mínimos, diferencias de roles, cierre/bloqueo del diálogo,
+independiente de permisos, cuerpos mínimos, aislamiento de roles, cierre/bloqueo del diálogo,
 validaciones, confirmación sin filtración al payload, limpieza de secretos, secciones agrupadas,
-selección de tarjetas y guardados parciales. Las de adaptadores comprueban el cliente HTTP compartido
-y el catálogo paginado. Se verifica estructuralmente el scroll con un catálogo de 100 roles;
+guardado y confirmación de eliminación. Las de adaptadores comprueban el cliente HTTP compartido
+y el catálogo paginado. Se verifica estructuralmente el scroll del formulario;
 se requiere comprobación visual en navegador para ambos temas y pantallas móviles:
 jsdom no demuestra apariencia, dimensiones reales ni conectividad.
 
@@ -118,5 +102,9 @@ El modal centrado tiene encabezado, tres pestañas y pie fijo con cuerpo desplaz
 - **Excepciones**: buscador por nombre/código/módulo, vigentes primero y catálogo después; Otorgado warning, Revocado error. La confirmación aclara que afecta solo al usuario. Sin users.assign_permissions y permissions.view es solo lectura.
 
 Usuario, roles, catálogo y excepciones cargan con estados/reintentos independientes. Cambiar pestaña no persiste. **Guardar cambios** envía solo diferencias por ids, secuencialmente, avanzando checkpoints después de cada éxito. Un fallo mantiene el borrador y muestra InlineAlert; reintentar no repite los pasos completados. Cancelar no revierte mutaciones ya aplicadas. Éxito notifica y recarga la tabla.
-Iconos de `lucide-react` (Pencil, ShieldCheck, Trash2, Save).
+Iconos de `lucide-react` (Pencil, ShieldCheck, KeyRound, Trash2, TriangleAlert, Save).
+
+## Ajustes S11
+Las cuatro acciones comparten tamaño 40 px, icono 20 px, radio, borde de 1 px y fondo inicial sutil en ambos temas, con un único contenedor flex y gap-2. Usan transition-all duration-200 ease-in-out, hover:scale-105 y foco visible común; eliminar solo cambia colores.
+La papelera solo abre ConfirmDialog (danger), con advertencia destacada, usuario y consecuencias permanentes. **Cancelar** no elimina; **Eliminar usuario** confirma una única petición, con bloqueo mientras está pendiente y conservación de los conflictos del backend.
 Verificación: `npx vitest run src/features/users src/routes src/components/ui`, `npm exec -- tsc --noEmit --incremental false -p tsconfig.app.json`, `npm run lint`. Se requiere comprobación visual móvil y ambos temas; jsdom no verifica dimensiones reales.

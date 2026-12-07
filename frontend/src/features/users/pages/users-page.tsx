@@ -22,7 +22,7 @@ import { useUserPermissions } from "../hooks/use-user-permissions";
 export default function UsersPage() {
 
   const permissions = useUserPermissions();
-  const canEdit = permissions.update || permissions.deactivate || permissions.assignRoles;
+  const canEdit = permissions.update || permissions.deactivate;
   const query = usePagedQuery({ fetcher: listUsers, initialPageSize: 10 });
   const [editor, setEditor] = useState<{ user: User | null } | null>(null);
   const [deleting, setDeleting] = useState<User | null>(null);
@@ -37,12 +37,12 @@ export default function UsersPage() {
       search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar usuarios"
       headerAction={permissions.create ? <Button type="button" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
       emptyState={{ title: "No hay usuarios", description: "Crea el primer usuario para comenzar." }}
-      rowActions={user => <>
+      rowActions={user => <div className="flex items-center gap-2">
         {canEdit && <UserActionButton label={`Editar ${user.nombre_usuario}`} tooltip="Editar usuario" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></UserActionButton>}
         <UserActionButton label={`Gestionar accesos de ${user.nombre_usuario}`} tooltip="Gestionar accesos" onClick={() => setAccess(user)}><ShieldCheck aria-hidden="true" /></UserActionButton>
         {permissions.resetPassword && <UserActionButton label={`Restablecer contraseña de ${user.nombre_usuario}`} tooltip="Restablecer contraseña" onClick={() => setResetting(user)}><KeyRound aria-hidden="true" /></UserActionButton>}
         {permissions.delete && <UserActionButton label={`Eliminar ${user.nombre_usuario}`} tooltip="Eliminar usuario" tone="danger" onClick={() => setDeleting(user)}><Trash2 aria-hidden="true" /></UserActionButton>}
-      </>}
+      </div>}
     />
     {editor && <UserDrawer user={editor.user} onClose={() => setEditor(null)} onFailed={query.reload} onSaved={() => {
       toast.success(editor.user ? "Usuario actualizado correctamente." : "Usuario creado correctamente.");

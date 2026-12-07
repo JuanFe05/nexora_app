@@ -37,7 +37,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); document.documentElement.classL
 async function openEdit() {
   renderPage();
   await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
-  return screen.findByRole("checkbox", { name: /Facturación/ });
+  return screen.findByRole("dialog");
 }
 async function fillCreate() {
   await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
@@ -110,25 +110,17 @@ describe("Usuarios", () => {
     expect(within(list).getAllByText("incumplido")).toHaveLength(5);
     expect(api.createUser).not.toHaveBeenCalled();
   });
-  it("shows only role names in up to four columns and falls back to the code", async () => {
-    vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "admin", codigo: "ADMIN", nombre: "ADMINISTRADOR" }, { id: "fallback", codigo: "R99", nombre: "" }]);
-    renderPage();
-    await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
-    const role = await screen.findByRole("checkbox", { name: "ADMINISTRADOR" });
-    const fallback = screen.getByRole("checkbox", { name: "R99" });
-    expect(role.closest("label")?.parentElement).toHaveClass("grid-cols-1", "sm:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-4");
-    expect(role.closest("label")).toHaveClass("items-center", "has-focus-visible:ring-3");
-    expect(screen.queryByText("(ADMIN)")).not.toBeInTheDocument(); expect(screen.queryByText("(R99)")).not.toBeInTheDocument();
-    await userEvent.click(fallback);
-    expect(fallback).toBeChecked(); expect(fallback.closest("label")).toHaveClass("border-brand-500", "bg-brand-50");
-    expect(api.assignUserRole).not.toHaveBeenCalled();
+  it("never loads roles in creation", async () => {
+    renderPage(); await fillCreate();
+    expect(screen.queryByRole("group", { name: "Roles" })).not.toBeInTheDocument();
+    expect(loadRoleOptions).not.toHaveBeenCalled();
   });
   it("keeps the Nuevo usuario name with a decorative plus and groups fields", async () => {
     renderPage();
     const button = screen.getByRole("button", { name: "Nuevo usuario" });
     expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     await fillCreate();
-    for (const section of ["Cuenta", "Datos personales", "Acceso", "Roles"]) expect(screen.getByRole("group", { name: section })).toBeVisible();
+    for (const section of ["Cuenta", "Datos personales", "Acceso"]) expect(screen.getByRole("group", { name: section })).toBeVisible();
     const confirmation = screen.getByLabelText(/^Confirmar contraseña/);
     expect(confirmation).toHaveAttribute("type", "password");
     expect(confirmation).toHaveAttribute("autocomplete", "new-password");
@@ -150,27 +142,18 @@ describe("Usuarios", () => {
     expect(api.listUsers).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText(/^Contraseña/)).toHaveValue("Abc123!x");
   });
-  it("clears both secrets immediately on submission and assigns selected role ids only", async () => {
+  it("clears both secrets immediately on submission without assigning roles", async () => {
     let resolve!: (value: User) => void;
     vi.mocked(api.createUser).mockImplementation(() => new Promise<User>(done => { resolve = done; }));
     renderPage();
     await fillCreate();
-    const billing = await screen.findByRole("checkbox", { name: /Facturación/ });
-    const card = billing.closest("label");
-    expect(card).toHaveClass("has-focus-visible:ring-3");
-    await userEvent.click(billing);
-    expect(billing).toBeChecked();
-    expect(card).toHaveClass("border-brand-500", "bg-brand-50", "dark:bg-brand-500/10");
-    await userEvent.click(billing);
-    expect(billing).not.toBeChecked();
-    await userEvent.click(billing);
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(screen.getByLabelText(/^Contraseña/)).toHaveValue("");
     expect(screen.getByLabelText(/^Confirmar contraseña/)).toHaveValue("");
     expect(api.createUser).toHaveBeenCalledExactlyOnceWith({ nombre_usuario: "nueva", correo: "nueva@example.org", primer_nombre: "NUEVA", primer_apellido: "SOL", contrasena: "Abc123!x" });
     await act(async () => resolve(ana));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.assignUserRole).toHaveBeenCalledExactlyOnceWith("u", "billing");
+    expect(api.assignUserRole).not.toHaveBeenCalled();
   });
   it("resets both uncontrolled secrets and the live requirements", async () => {
     renderPage();
@@ -183,19 +166,14 @@ describe("Usuarios", () => {
     expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
     expect(api.createUser).not.toHaveBeenCalled();
   });
-  it("selects role cards by keyboard and retains roles outside the catalog on edit", async () => {
-    vi.mocked(api.listUsers).mockResolvedValue({ items: [{ ...ana, roles: ["LEGACY"] }], total: 1 });
-    const billing = await openEdit();
-    expect(screen.getByText("Roles fuera del catálogo actual (se conservarán): LEGACY.")).toBeVisible();
-    billing.focus();
-    await userEvent.keyboard("[Space]");
-    expect(billing).toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.assignUserRole).toHaveBeenCalledExactlyOnceWith("u", "billing");
-    expect(api.revokeUserRole).not.toHaveBeenCalled();
-    expect(api.updateUser).not.toHaveBeenCalled();
-    expect(api.createUser).not.toHaveBeenCalled();
+  it("edits only account, personal data and access with prefilled values", async () => {
+    await openEdit();
+    for (const name of ["Cuenta", "Datos personales", "Acceso"]) expect(screen.getByRole("group", { name })).toBeVisible();
+    expect(screen.getByLabelText(/^Nombre de usuario/)).toHaveValue("ana");
+    expect(screen.getByLabelText(/^Correo/)).toHaveValue(ana.correo);
+    expect(screen.queryByRole("group", { name: "Roles" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByLabelText(/contraseña/i)).not.toBeInTheDocument();
+    expect(loadRoleOptions).not.toHaveBeenCalled();
   });
   it("actualiza requisitos en creación sin serializar secretos y reinicia al cerrar", async () => {
     const user = userEvent.setup(); renderPage();
@@ -304,45 +282,28 @@ describe("Usuarios", () => {
     expect(screen.getByLabelText(/^Confirmar contraseña/)).toHaveValue("");
     expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
   });
-  it("sends one minimal PATCH followed by role diff calls", async () => {
-    const billing = await openEdit();
-    expect(screen.queryByRole("list", { name: "Requisitos de contraseña" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Contraseña/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Confirmar contraseña/)).not.toBeInTheDocument();
+  it("sends only changed fields and never mutates roles", async () => {
+    await openEdit();
     fireEvent.change(screen.getByLabelText(/^Primer nombre/), { target: { value: "Luz" } });
-    await userEvent.click(billing);
-    await userEvent.click(screen.getByRole("checkbox", { name: /^Administrador/ }));
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    await waitFor(() => expect(api.revokeUserRole).toHaveBeenCalledWith("u", "admin"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.updateUser).toHaveBeenCalledExactlyOnceWith("u", { primer_nombre: "LUZ" });
-    expect(api.assignUserRole).toHaveBeenCalledExactlyOnceWith("u", "billing");
-    expect(vi.mocked(api.updateUser).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.assignUserRole).mock.invocationCallOrder[0]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.assignUserRole).not.toHaveBeenCalled(); expect(api.revokeUserRole).not.toHaveBeenCalled();
+    expect(loadRoleOptions).not.toHaveBeenCalled();
   });
-  it("skips PATCH for role-only changes", async () => {
-    await userEvent.click(await openEdit());
-    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    await waitFor(() => expect(api.assignUserRole).toHaveBeenCalledWith("u", "billing"));
-    expect(api.updateUser).not.toHaveBeenCalled();
-  });
-  it("keeps partial failure visible, reloads, and retries only unapplied changes", async () => {
-    vi.mocked(api.revokeUserRole).mockRejectedValueOnce(new ApiError(409, "No se puede dejar al sistema sin un administrador activo", null));
-    const billing = await openEdit();
-    fireEvent.change(screen.getByLabelText(/^Primer nombre/), { target: { value: "Luz" } });
-    await userEvent.click(billing);
-    await userEvent.click(screen.getByRole("checkbox", { name: /^Administrador/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("No se pudo revocar el rol ADMINISTRADOR");
-    expect(alert).toHaveTextContent("Cambios ya aplicados: datos personales, asignar FACTURACION.");
-    expect(alert).toHaveTextContent("No se puede dejar al sistema sin un administrador activo");
-    expect(screen.getByRole("dialog")).toBeVisible();
-    await waitFor(() => expect(api.listUsers).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  it("skips PATCH for unchanged fields", async () => {
+    await openEdit(); await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.updateUser).toHaveBeenCalledTimes(1);
-    expect(api.assignUserRole).toHaveBeenCalledTimes(1);
-    expect(api.revokeUserRole).toHaveBeenCalledTimes(2);
+    expect(api.updateUser).not.toHaveBeenCalled(); expect(api.assignUserRole).not.toHaveBeenCalled(); expect(api.revokeUserRole).not.toHaveBeenCalled();
+  });
+  it("rejects clearing stored optional fields without mutations", async () => {
+    vi.mocked(api.listUsers).mockResolvedValue({ items: [{ ...ana, segundo_nombre: "LUZ", segundo_apellido: "MAR", numero_telefono: "3001234567" }], total: 1 });
+    await openEdit();
+    for (const label of ["Segundo nombre", "Segundo apellido", "Teléfono"]) fireEvent.change(screen.getByLabelText(new RegExp("^" + label)), { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getAllByText("El backend no permite vaciar este campo; conserva su valor o escribe uno nuevo.")).toHaveLength(3);
+    expect(api.updateUser).not.toHaveBeenCalled(); expect(api.assignUserRole).not.toHaveBeenCalled(); expect(api.revokeUserRole).not.toHaveBeenCalled();
+    expect(api.listUsers).toHaveBeenCalledTimes(1);
   });
   it("shows 422 field messages without echoing passwords", async () => {
     vi.mocked(api.createUser).mockRejectedValue(new ApiError(422, "raw secret", { detail: [{ loc: ["body", "correo"], msg: "raw secret" }] }));
@@ -353,27 +314,26 @@ describe("Usuarios", () => {
     expect(screen.getByLabelText(/^Correo/)).toHaveAttribute("aria-invalid", "true");
     expect(screen.queryByText(/raw secret/)).not.toBeInTheDocument();
   });
-  it("requires a complete role catalog before editing and offers retry", async () => {
-    vi.mocked(loadRoleOptions).mockRejectedValueOnce(new ApiError(403, "No tienes permisos para consultar roles.", null));
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
-    expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByRole("alert")).toHaveTextContent("No tienes permisos");
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("No tienes permisos");
+  it("does not depend on the role catalog to save account data", async () => {
+    vi.mocked(loadRoleOptions).mockRejectedValue(new Error("unavailable"));
+    await openEdit(); fireEvent.change(screen.getByLabelText(/^Correo/), { target: { value: "new@example.org" } });
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(api.updateUser).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Reintentar roles" }));
-    expect(await screen.findByRole("checkbox", { name: /Facturación/ })).toBeVisible();
+    await waitFor(() => expect(api.updateUser).toHaveBeenCalledExactlyOnceWith("u", { correo: "new@example.org" }));
+    expect(loadRoleOptions).not.toHaveBeenCalled();
   });
   it("cancel never deletes; confirm shows last-admin conflict and keeps the dialog open", async () => {
     vi.mocked(api.deleteUser).mockRejectedValue(new ApiError(409, "No se puede dejar al sistema sin un administrador activo", null));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar ana" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("ana");
+    expect(api.deleteUser).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("La cuenta y sus accesos se eliminarán permanentemente. Esta acción no se puede deshacer.");
+    expect(screen.getByRole("alertdialog").querySelector(".lucide-triangle-alert")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(api.deleteUser).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Eliminar ana" }));
-    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar usuario" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No se puede dejar al sistema sin un administrador activo");
     expect(screen.getByRole("alertdialog")).toBeVisible();
   });
@@ -384,7 +344,7 @@ describe("Usuarios", () => {
     await userEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar ana" }));
     vi.mocked(api.listUsers).mockResolvedValue({ items: [ana], total: 10 });
-    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar usuario" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(api.listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0 })));
     expect(within(screen.getByRole("region", { name: "Notificaciones" })).getByText("Usuario eliminado correctamente.").closest("[data-toast]")).toHaveAttribute("role", "status");

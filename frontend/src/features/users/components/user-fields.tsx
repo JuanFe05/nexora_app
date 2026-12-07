@@ -34,7 +34,7 @@ export function UserFields({ values, errors, onChange, editing, personalEditable
   }
   const confirmationError = errors.confirmar_contrasena || (passwordsMatch === false ? "Las contraseñas no coinciden." : undefined);
   function textField({ name, label, required, max }: typeof userTextFields[number]) {
-    return <Field key={name} controlId={`user-${name}`} data-invalid={!!errors[name]}>
+    return <Field key={name} controlId={`user-${name}`} data-invalid={!!errors[name]} className={name === "numero_telefono" ? "md:col-span-2" : undefined}>
       <Label htmlFor={`user-${name}`}>{label}{required && <span aria-hidden="true" className="text-red-500">*</span>}</Label>
       <Input name={name} value={values[name]} readOnly={!personalEditable} onChange={event => { if (personalEditable) onChange(name, event.target.value); }} required={required} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `user-${name}-error` : undefined} autoComplete={name === "nombre_usuario" ? "off" : name === "correo" ? "email" : undefined} inputMode={name === "correo" ? "email" : name === "numero_telefono" ? "numeric" : undefined} maxLength={name === "numero_telefono" ? PHONE_LENGTH : max * 2} />
       {errors[name] && <p id={`user-${name}-error`} className="text-sm text-red-500 dark:text-red-400">{errors[name]}</p>}
@@ -43,19 +43,19 @@ export function UserFields({ values, errors, onChange, editing, personalEditable
   return <>
     <fieldset className="space-y-5 border-t border-gray-200 pt-5 dark:border-gray-800">
       <legend className="pe-3 text-sm font-semibold text-gray-800 dark:text-white/90">Cuenta</legend>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {userTextFields.filter(field => field.name === "nombre_usuario" || field.name === "correo").map(textField)}
       </div>
     </fieldset>
     <fieldset className="space-y-5 border-t border-gray-200 pt-5 dark:border-gray-800">
       <legend className="pe-3 text-sm font-semibold text-gray-800 dark:text-white/90">Datos personales</legend>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {userTextFields.filter(field => field.name !== "nombre_usuario" && field.name !== "correo").map(textField)}
       </div>
     </fieldset>
     <fieldset className="space-y-5 border-t border-gray-200 pt-5 dark:border-gray-800">
       <legend className="pe-3 text-sm font-semibold text-gray-800 dark:text-white/90">Acceso</legend>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {!editing && <>
           <Field controlId="user-contrasena" data-invalid={!!errors.contrasena}>
             <Label htmlFor="user-contrasena">Contraseña<span aria-hidden="true" className="text-red-500">*</span></Label>

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { assignUserRole, createUser, revokeUserRole, updateUser } from "../api/users-api";
+import { createUser, updateUser } from "../api/users-api";
 import { userError } from "../api/user-error";
-import type { RoleOption, User, UserValues } from "../types";
+import type { User, UserValues } from "../types";
 import { changedUserFields, createUserBody } from "./user-validation";
 import type { UserPermissions } from "./use-user-permissions";
 
@@ -13,7 +13,7 @@ export function useUserSave(original: User | null, permissions: UserPermissions)
   const [pending, setPending] = useState(false);
   const [createdUser, setCreatedUser] = useState<User | null>(null);
 
-  async function save(values: UserValues, selected: string[], catalog: RoleOption[]) {
+  async function save(values: UserValues) {
     if (busy.current) return { ok: false as const, message: "Espera a que termine el guardado.", fields: {} };
     busy.current = true;
     setPending(true);
@@ -35,22 +35,6 @@ export function useUserSave(original: User | null, permissions: UserPermissions)
           await updateUser(current.id, body);
           Object.assign(current, body);
           applied.current.push("datos personales");
-        }
-      }
-      if (permissions.editRoles) {
-        // Assign before revoking; never temporarily remove existing access unnecessarily.
-        for (const role of catalog.filter(role => selected.includes(role.codigo) && !current.roles.includes(role.codigo))) {
-          step = `asignar el rol ${role.codigo}`;
-          await assignUserRole(current.id, role.id);
-          current.roles.push(role.codigo);
-          applied.current.push(`asignar ${role.codigo}`);
-        }
-        // Creation only adds requested roles; preserve any defaults returned by the API.
-        for (const role of catalog.filter(role => original && !selected.includes(role.codigo) && current.roles.includes(role.codigo))) {
-          step = `revocar el rol ${role.codigo}`;
-          await revokeUserRole(current.id, role.id);
-          current.roles = current.roles.filter(code => code !== role.codigo);
-          applied.current.push(`revocar ${role.codigo}`);
         }
       }
       return { ok: true as const };

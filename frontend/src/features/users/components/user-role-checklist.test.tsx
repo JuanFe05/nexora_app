@@ -39,5 +39,5 @@ it("preserves the permission notice instead of offering unauthorized selection",
   render(<UserRoleChecklist {...props} disabled />);
   expect(screen.getByRole("group", { name: "Roles" })).toBeDisabled();
   expect(screen.getByText("Necesitas el permiso identity.roles.view para consultar el catálogo y asignar roles.")).toBeVisible();
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "ADMINISTRADOR" })).toHaveAttribute("aria-disabled", "true");
 });
