@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { NavigationGroup } from "@/config/navigation";
-import { ChevronDownIcon } from "@/icons";
+import { ChevronDownIcon, LockIcon } from "@/icons";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/utils";
 
 type Props = { group: NavigationGroup; pathname: string; showContent: boolean; onNavigate: () => void };
 
 /** Grupo desplegable: encabezado con icono y chevron; las opciones sin ruta se muestran deshabilitadas. */
 export default function SidebarGroup({ group, pathname, showContent, onNavigate }: Props) {
-  const hasActiveChild = group.items.some((item) => item.path === pathname);
+  const hasActiveChild = group.items.some((item) => !item.locked && item.path === pathname);
   const [open, setOpen] = useState(hasActiveChild);
   const expanded = showContent && open;
   const panelId = `sidebar-group-${group.label.toLowerCase().replace(/\s+/g, "-")}`;
@@ -28,7 +29,23 @@ export default function SidebarGroup({ group, pathname, showContent, onNavigate 
             const active = item.path === pathname;
             return (
               <li key={item.label}>
-                {item.path ? (
+                {item.locked ? (
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={<span />}
+                        tabIndex={0}
+                        closeOnClick={false}
+                        aria-disabled="true"
+                        className="menu-item cursor-not-allowed text-gray-400 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-gray-500"
+                      >
+                        <LockIcon aria-hidden="true" className="size-4 shrink-0" />
+                        {item.label}
+                      </TooltipTrigger>
+                      <TooltipContent>Próximamente</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                ) : item.path ? (
                   <Link to={item.path} aria-current={active ? "page" : undefined} onClick={onNavigate}
                     className={cn("menu-item", active ? "menu-item-active" : "menu-item-inactive")}>{item.label}</Link>
                 ) : (

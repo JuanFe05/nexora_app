@@ -3,11 +3,12 @@ import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import "@testing-library/jest-dom/vitest";
 import html from "../../index.html?raw";
 import { Suspense } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HelmetProvider } from "react-helmet-async";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "./index";
+import { httpClient } from "@/lib/http/http-client";
 
 const { auth } = vi.hoisted(() => ({
   auth: {
@@ -17,12 +18,16 @@ const { auth } = vi.hoisted(() => ({
     hasPermission: (code: string): boolean => auth.permissions.includes(code),
   },
 }));
+vi.mock(import("@/lib/http/http-client"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, httpClient: { ...actual.httpClient, get: vi.fn() } };
+});
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => auth }));
 vi.mock("@/components/layout/app-layout", () => ({
   default: () => <Outlet />,
 }));
 vi.mock("@/pages/others/auth/layout", () => ({ default: () => <Outlet /> }));
-// Estas pruebas cubren el enrutamiento y los guards, no el contenido: las páginas reales se cubren en su feature.
+// Existing features use page stubs; billing cases exercise the real pages against a mocked HTTP client.
 vi.mock("@/features/profile/pages/profile-page", () => ({
   default: () => <h1>Perfil de usuario</h1>,
 }));
@@ -48,6 +53,8 @@ afterEach(cleanup);
 beforeEach(() => {
   auth.status = "authenticated";
   auth.permissions = [];
+  auth.roles = [];
+  vi.mocked(httpClient.get).mockReset();
 });
 
 function mount(path: string) {
@@ -89,6 +96,88 @@ describe("título global de la pestaña", () => {
       cleanup();
       title.remove();
     }
+  });
+});
+
+const billingPages = [
+  ["catalogos/empresas", "Empresas", "catalogs/empresas", "nombre_empresa", "Empresa de prueba"],
+  ["catalogos/pacientes", "Pacientes", "catalogs/pacientes", "primer_nombre", "Ana"],
+  ["catalogos/tipos-empresas", "Tipos de empresas", "catalogs/tipos-empresas", "descripcion", "Pública"],
+  ["catalogos/tipos-documentos", "Tipos de documentos", "catalogs/tipos-documentos", "descripcion", "Cédula"],
+  ["catalogos/sexos", "Sexos", "catalogs/sexos", "descripcion", "Femenino"],
+  ["catalogos/estados-origen", "Estados de origen", "catalogs/estados-origen", "nombre", "Activo"],
+  ["sincronizacion", "Sincronización de Datos", "sync/runs", "consulta", "Empresas de origen"],
+];
+const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
+
+describe("Facturación", () => {
+  it.each(billingPages)("exige rol y permiso para %s", async (path) => {
+    auth.roles = ["COOR_FACTURACION"];
+    auth.permissions = billingPermissions;
+    const router = mount(`/facturacion/${path}`);
+    expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(httpClient.get).not.toHaveBeenCalled();
+  });
+
+  it.each([["catalogos/empresas", billingPermissions[1]], ["sincronizacion", billingPermissions[0]]])(
+    "redirige al administrador sin el permiso correspondiente a %s", async (path, permission) => {
+      auth.roles = ["ADMINISTRADOR"];
+      auth.permissions = [permission];
+      const router = mount(`/facturacion/${path}`);
+      expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+      expect(router.state.location.pathname).toBe("/");
+      expect(router.state.historyAction).toBe("REPLACE");
+      expect(httpClient.get).not.toHaveBeenCalled();
+    },
+  );
+
+  it("no registra una ruta para Envío Soportes", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = billingPermissions;
+    const router = mount("/facturacion/soportes");
+    expect(await screen.findByRole("heading", { name: "ERROR" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/facturacion/soportes");
+    expect(httpClient.get).not.toHaveBeenCalled();
+  });
+
+  it.each(billingPages)("muestra la página de solo lectura %s", async (path, title, endpoint, field, value) => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[path === "sincronizacion" ? 1 : 0]];
+    vi.mocked(httpClient.get).mockResolvedValue({ items: [{ id: 1, [field]: value }], total: 1, limit: 25, offset: 0 });
+    const router = mount(`/facturacion/${path}`);
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
+    const table = within(screen.getByRole("table", { name: title }));
+    expect(await table.findByRole("cell", { name: value })).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
+    expect(httpClient.get).toHaveBeenCalledExactlyOnceWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
+    if (path === "catalogos/empresas" || path === "catalogos/pacientes") {
+      fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
+      await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
+        `/billing/${endpoint}?limit=25&offset=0&q=Ana+%26+Jos%C3%A9`, { signal: expect.any(AbortSignal) },
+      ));
+    } else {
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    }
+    if (path === "sincronizacion") {
+      expect(screen.getByText("La sincronización aún no está habilitada desde esta pantalla.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /sincronizar|iniciar|ejecutar/i })).not.toBeInTheDocument();
+    }
+  });
+
+  it("consulta la página siguiente usando el total del servidor", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get)
+      .mockResolvedValueOnce({ items: [{ id: 1, nombre_empresa: "Primera" }], total: 26, limit: 25, offset: 0 })
+      .mockResolvedValueOnce({ items: [{ id: 26, nombre_empresa: "Segunda" }], total: 26, limit: 25, offset: 25 });
+    mount("/facturacion/catalogos/empresas");
+    expect(await screen.findByRole("cell", { name: "Primera" })).toBeVisible();
+    fireEvent.click(screen.getByLabelText("Página 2"));
+    expect(await screen.findByRole("cell", { name: "Segunda" })).toBeVisible();
+    expect(screen.queryByRole("cell", { name: "Primera" })).not.toBeInTheDocument();
+    expect(httpClient.get).toHaveBeenLastCalledWith("/billing/catalogs/empresas?limit=25&offset=25", { signal: expect.any(AbortSignal) });
   });
 });
 

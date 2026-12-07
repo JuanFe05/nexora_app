@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -11,11 +12,71 @@ const { auth } = vi.hoisted(() => ({ auth: { roles: ["ADMINISTRADOR"] as string[
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => auth }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 afterEach(cleanup);
-beforeEach(() => { auth.permissions = ["identity.users.view", "identity.roles.view", "identity.permissions.view", "statistics.reports.vital_signs.view", "statistics.administrative.moderator_fees.view"]; });
+beforeEach(() => { auth.roles = ["ADMINISTRADOR"]; auth.permissions = ["identity.users.view", "identity.roles.view", "identity.permissions.view", "statistics.reports.vital_signs.view", "statistics.administrative.moderator_fees.view"]; });
 
 function mount(open = true, pathname = "/") {
   return render(<MemoryRouter initialEntries={[pathname]}><SidebarProvider defaultOpen={open}><AppSidebar /></SidebarProvider></MemoryRouter>);
 }
+
+const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
+
+it("muestra los tres grupos de Facturación y bloquea Envío Soportes", async () => {
+  auth.permissions.push("pym_services.reports.bai_nutricion_cyd.view", ...billingPermissions);
+  mount();
+  const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
+  expect(within(section).getByRole("heading", { name: "FACTURACIÓN" })).toBeVisible();
+  expect(screen.getAllByRole("navigation").map(nav => nav.getAttribute("aria-label")))
+    .toEqual(["ESTADÍSTICA", "SERVICIOS PYM", "FACTURACIÓN", "CONFIGURACIONES"]);
+  expect(within(section).queryByRole("link")).not.toBeInTheDocument();
+  const groups = within(section).getAllByRole("button");
+  expect(groups.map(button => button.getAttribute("aria-label"))).toEqual(["Operaciones", "Catálogos", "Sincronización"]);
+  const expectedLeaves = [
+    ["Envío Soportes"],
+    ["Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen"],
+    ["Sincronización de Datos"],
+  ];
+  groups.forEach((button, index) => {
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    const panel = document.getElementById(button.getAttribute("aria-controls") ?? "");
+    expect(panel).toBeVisible();
+    expect(Array.from(panel?.querySelectorAll("li") ?? [], leaf => leaf.textContent)).toEqual(expectedLeaves[index]);
+  });
+  const locked = within(section).getByText("Envío Soportes");
+  expect(locked).toHaveAttribute("aria-disabled", "true");
+  expect(locked).toHaveClass("cursor-not-allowed");
+  expect(locked.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(locked.closest("a")).toBeNull();
+  expect(locked.tabIndex).toBe(0);
+  groups[0].focus();
+  await userEvent.tab();
+  expect(locked).toHaveFocus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Próximamente");
+  fireEvent.click(locked);
+  expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+});
+
+it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
+  "oculta Facturación aunque tenga los permisos: $roles", ({ roles }) => {
+    auth.roles = roles;
+    auth.permissions.push(...billingPermissions);
+    mount();
+    expect(screen.queryByRole("navigation", { name: "FACTURACIÓN" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "ESTADÍSTICA" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "CONFIGURACIONES" })).toBeVisible();
+  },
+);
+
+it.each([
+  { permissions: [], groups: [] },
+  { permissions: [billingPermissions[0]], groups: ["Operaciones", "Catálogos"] },
+  { permissions: [billingPermissions[1]], groups: ["Sincronización"] },
+])("filtra los grupos de Facturación según los permisos del administrador: $permissions", ({ permissions, groups }) => {
+  auth.permissions = permissions;
+  mount();
+  const section = screen.queryByRole("navigation", { name: "FACTURACIÓN" });
+  expect(section ? within(section).getAllByRole("button").map(button => button.getAttribute("aria-label")) : []).toEqual(groups);
+});
 
 const CONFIGURATION_GROUPS = ["Gestión de Usuarios", "Seguridad y Accesos", "Administración"];
 
@@ -27,7 +88,7 @@ function expandConfiguration() {
 }
 
 it("configura secciones e iconos tipados para cada entrada", () => {
-  expect(navigation.map((section) => section.title)).toEqual(["ESTADÍSTICA", "SERVICIOS PYM", "CONFIGURACIONES"]);
+  expect(navigation.map((section) => section.title)).toEqual(["ESTADÍSTICA", "SERVICIOS PYM", "FACTURACIÓN", "CONFIGURACIONES"]);
   expect(navigation[0].items[0]).toMatchObject({ label: "Inicio", path: "/", icon: expect.any(Function) });
   for (const section of navigation) {
     for (const item of section.items) expect(item.icon).toEqual(expect.any(Function));

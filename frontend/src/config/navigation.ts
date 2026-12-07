@@ -6,11 +6,18 @@ import {
   LayoutGridIcon,
   MegaphoneIcon,
   PulseIcon,
+  ReceiptIcon,
   LockIcon,
   UsersIcon,
   type IconProps,
 } from "@/icons";
 import { PERMISSIONS, type PermissionCode } from "@/features/auth/permissions";
+import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingSync } from "@/features/billing/resources";
+
+const billingCatalogAccess = {
+  requiredPermission: PERMISSIONS.facturacionCatalogosVer,
+  requiredRole: BILLING_ALLOWED_ROLE,
+};
 
 export type NavigationItem = {
   label: string;
@@ -26,6 +33,8 @@ export type NavigationItem = {
 export type NavigationGroupItem = {
   label: string;
   path?: string;
+  /** Show an unavailable leaf with a tooltip instead of navigating, even if a path is defined. */
+  locked?: boolean;
   requiredPermission?: PermissionCode;
   requiredRole?: string;
   /** Igual que las entradas directas: sin permiso solo se muestra si es pública. */
@@ -124,6 +133,36 @@ export const navigation: NavigationSection[] = [
           { label: "BAI Nutrición CYD", requiredPermission: PERMISSIONS.baiNutricionCydView },
           { label: "Atención Gestantes", requiredPermission: PERMISSIONS.atencionGestantesView },
         ],
+      },
+    ],
+  },
+  {
+    title: "FACTURACIÓN",
+    items: [],
+    groups: [
+      {
+        label: "Operaciones",
+        icon: ReceiptIcon,
+        items: [{ label: "Envío Soportes", locked: true, ...billingCatalogAccess }],
+      },
+      {
+        label: "Catálogos",
+        icon: DocumentTextIcon,
+        items: billingCatalogs.map(({ slug, title }) => ({
+          label: title,
+          path: billingCatalogPath(slug),
+          ...billingCatalogAccess,
+        })),
+      },
+      {
+        label: "Sincronización",
+        icon: PulseIcon,
+        items: [{
+          label: billingSync.title,
+          path: billingSync.path,
+          requiredPermission: PERMISSIONS.facturacionSincronizacionVer,
+          requiredRole: BILLING_ALLOWED_ROLE,
+        }],
       },
     ],
   },

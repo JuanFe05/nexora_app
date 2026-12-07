@@ -9,6 +9,9 @@ import {
   RequireRole,
 } from "@/features/auth/components/route-guards";
 import { PERMISSIONS } from "@/features/auth/permissions";
+import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingSync } from "@/features/billing/resources";
+
+const BillingPage = lazy(() => import("@/features/billing/pages/billing-page"));
 
 const HomePage = lazy(() => import("@/pages/home"));
 const SignInPage = lazy(() => import("@/pages/others/auth/sign-in"));
@@ -74,6 +77,22 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <HomePage /> },
           { path: "/configuracion/perfil", element: <ProfilePage /> },
+          {
+            element: <RequireRole role={BILLING_ALLOWED_ROLE} />,
+            children: [
+              {
+                element: <RequirePermission permission={PERMISSIONS.facturacionCatalogosVer} />,
+                children: billingCatalogs.map((catalog) => ({
+                  path: billingCatalogPath(catalog.slug),
+                  element: <BillingPage key={catalog.slug} catalog={catalog} />,
+                })),
+              },
+              {
+                element: <RequirePermission permission={PERMISSIONS.facturacionSincronizacionVer} />,
+                children: [{ path: billingSync.path, element: <BillingPage key="sync" /> }],
+              },
+            ],
+          },
           {
             element: <RequirePermission permission={PERMISSIONS.moderatorFeesView} />,
             children: [
