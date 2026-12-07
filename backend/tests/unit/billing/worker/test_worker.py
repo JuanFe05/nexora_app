@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -97,6 +98,8 @@ async def test_no_catch_up_before_schedule_or_when_disabled(enabled, hour):
 
 
 async def test_poller_survives_executor_exception_and_reports_disabled(caplog):
+    # Alembic's fileConfig (run by integration tests) disables already-created loggers.
+    logging.getLogger("nexora.billing.worker.runner").disabled = False
     first, second = uuid4(), uuid4()
     pending = iter((first, second))
     stop = asyncio.Event()

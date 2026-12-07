@@ -33,6 +33,16 @@ _TEXT = {
     "nmro_idntfccn",
 }
 _MONEY = {"vlr_ttl", "vlr_lqdd_pcnte", "vlr_crgo_entdd"}
+#: SQL Server primary keys (`unco`) that identify source rows and resolve every relation.
+_SOURCE_IDS = {
+    "unco",
+    "unco_emprsa",
+    "unco_tpo_emprsa",
+    "unco_afldo",
+    "unco_tpo_dcmnto",
+    "unco_sxo",
+    "unco_estdo_rgstro",
+}
 
 
 class InvalidRow(ValueError):
@@ -47,6 +57,8 @@ def _normalize(column: str, value: Any, tz: ZoneInfo) -> Any:
     try:
         if column in _TEXT:
             return str(value)
+        if column in _SOURCE_IDS:
+            return int(value)
         if column in _MONEY:
             money = Decimal(str(value))
             if not money.is_finite():
@@ -112,16 +124,22 @@ class BatchResult:
 _MASTERS = {
     E.TIPOS_EMPRESAS: {"id_origen": "unco_tpo_emprsa", "descripcion": "dscrpcn_tpo_emprsa"},
     E.TIPOS_DOCUMENTOS: {
+        "id_origen": "unco_tpo_dcmnto",
         "codigo_tipo_documento": "cdgo_tpo_dcmnto",
         "descripcion": "dscrpcn_tpo_dcmnto",
     },
-    E.SEXOS: {"codigo_sexo": "cdgo_sexo", "descripcion": "dscrpcn_sexo"},
+    E.SEXOS: {
+        "id_origen": "unco_sxo",
+        "codigo_sexo": "cdgo_sexo",
+        "descripcion": "dscrpcn_sexo",
+    },
     E.EMPRESAS: {
         "id_origen": "unco_emprsa",
         "nit_empresa": "nro_idntfccn_emprsa",
         "nombre_empresa": "dscrpcn_crta_emprsa",
     },
     E.PACIENTES: {
+        "id_origen": "unco_afldo",
         "numero_documento": "nmro_idntfccn",
         "primer_nombre": "prmr_nmbre",
         "segundo_nombre": "sgndo_nmbre",
@@ -172,11 +190,11 @@ def derive(
             try:
                 key_columns = {
                     E.TIPOS_EMPRESAS: ("unco_tpo_emprsa",),
-                    E.TIPOS_DOCUMENTOS: ("cdgo_tpo_dcmnto",),
-                    E.SEXOS: ("cdgo_sexo",),
-                    E.ESTADOS_ORIGEN: (status_code,),
+                    E.TIPOS_DOCUMENTOS: ("unco_tpo_dcmnto",),
+                    E.SEXOS: ("unco_sxo",),
+                    E.ESTADOS_ORIGEN: ("unco_estdo_rgstro",),
                     E.EMPRESAS: ("unco_emprsa",),
-                    E.PACIENTES: ("cdgo_tpo_dcmnto", "nmro_idntfccn"),
+                    E.PACIENTES: ("unco_afldo",),
                 }.get(entity, ("unco",))
                 key = tuple(get(col, required=entity not in _OPTIONAL) for col in key_columns)
                 if None in key:
@@ -197,7 +215,11 @@ def derive(
 
 def _project(entity: E, get: Any, status_code: str, status_name: str) -> dict[str, Any]:
     if entity == E.ESTADOS_ORIGEN:
-        return {"codigo_estado_origen": get(status_code), "nombre": get(status_name, required=True)}
+        return {
+            "id_origen": get("unco_estdo_rgstro"),
+            "codigo_estado_origen": get(status_code, required=True),
+            "nombre": get(status_name, required=True),
+        }
     columns = (
         _MASTERS[entity]
         if entity not in FACTS
@@ -208,6 +230,9 @@ def _project(entity: E, get: Any, status_code: str, status_name: str) -> dict[st
         }
     )
     required = {
+        "codigo_tipo_documento",
+        "codigo_sexo",
+        "numero_documento",
         "descripcion",
         "nombre_empresa",
         "primer_nombre",
@@ -223,13 +248,14 @@ def _project(entity: E, get: Any, status_code: str, status_name: str) -> dict[st
     if entity == E.EMPRESAS:
         values["id_tipo_empresa"] = Reference(E.TIPOS_EMPRESAS, (get("unco_tpo_emprsa"),), True)
     elif entity == E.PACIENTES:
-        values["id_tipo_documento"] = Reference(E.TIPOS_DOCUMENTOS, (get("cdgo_tpo_dcmnto"),))
-        values["id_sexo"] = Reference(E.SEXOS, (get("cdgo_sexo"),), True)
+        values["id_tipo_documento"] = Reference(
+            E.TIPOS_DOCUMENTOS, (get("unco_tpo_dcmnto", required=True),)
+        )
+        values["id_sexo"] = Reference(E.SEXOS, (get("unco_sxo"),), True)
     elif entity in FACTS:
-        document = (get("cdgo_tpo_dcmnto", required=True), get("nmro_idntfccn", required=True))
         values.update(
             id_empresa=Reference(E.EMPRESAS, (get("unco_emprsa", required=True),)),
-            id_paciente=Reference(E.PACIENTES, document),
-            id_estado_origen=Reference(E.ESTADOS_ORIGEN, (get(status_code),), True),
+            id_paciente=Reference(E.PACIENTES, (get("unco_afldo", required=True),)),
+            id_estado_origen=Reference(E.ESTADOS_ORIGEN, (get("unco_estdo_rgstro"),), True),
         )
     return values

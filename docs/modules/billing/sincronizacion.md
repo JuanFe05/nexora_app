@@ -37,21 +37,32 @@ patrón no existe, la ejecución falla con un mensaje claro (guardia contra deri
 
 Catálogos, empresas y pacientes **se derivan de las filas** de las dos consultas (no existen consultas propias):
 
-| Orden | Entidad | Llave de reconocimiento |
+| Orden | Entidad | Llave de origen (`id_origen`, el `unco` de SQL Server) |
 |---|---|---|
 | 1 | tipos_empresas | `unco_tpo_emprsa` |
-| 2 | tipos_documentos | `cdgo_tpo_dcmnto` |
-| 3 | sexos | `cdgo_sexo` |
-| 4 | estados_origen | `cod_estdo_admsn` / `cod_estdo_trnsccn` |
+| 2 | tipos_documentos | `unco_tpo_dcmnto` (con `cdgo_tpo_dcmnto` y `dscrpcn_tpo_dcmnto`) |
+| 3 | sexos | `unco_sxo` (con `cdgo_sexo` y `dscrpcn_sexo`) |
+| 4 | estados_origen | `unco_estdo_rgstro` (con `cod_estdo_*` y `estdo_*`) |
 | 5 | empresas | `unco_emprsa` |
-| 6 | pacientes | (tipo documento, número de documento) |
+| 6 | pacientes | `unco_afldo` (afiliado) |
 | 7 | admisiones | `unco` |
 | 8 | transacciones | `unco` |
 
+**Resolución de relaciones.** Las claves foráneas guardan siempre los UUID internos de PostgreSQL. El `unco` de
+SQL Server solo se guarda en `id_origen` de cada tabla y se usa para buscar el UUID: pacientes → `id_tipo_documento`
+(`unco_tpo_dcmnto`) y `id_sexo` (`unco_sxo`); admisiones y transacciones → `id_empresa` (`unco_emprsa`),
+`id_paciente` (`unco_afldo`) y `id_estado_origen` (`unco_estdo_rgstro`). Si un identificador no se resuelve (o el
+catálogo no pudo crearse por no traer código) la fila se rechaza como `con_error`, se registra el motivo y la
+relación no se asigna. `unco_sxo` y `unco_estdo_rgstro` nulos dejan la relación vacía (las FK son opcionales).
+
+**Filas anteriores sin `id_origen`.** Si una sincronización previa creó un tipo de documento, sexo, estado o
+paciente sin `id_origen`, la fila se *adopta*: se completa su `id_origen` buscándola por su clave natural (código o
+tipo+número de documento) y conserva su UUID. No se crean duplicados. Un documento que ya pertenece a otro afiliado se
+reporta como error de la fila (`numero_documento`), no como fallo de la entidad.
+
 Alcances: **COMPLETA** (1-8), **ADMISIONES** (1-7), **TRANSACCIONES** (1-6 y 8). `estados_gestion` nunca se sincroniza.
 Los pacientes de transacciones solo se insertan si no existen; no sobrescriben datos provenientes de admisiones.
-Limitación conocida: solo se sincronizan los valores presentes en el periodo y los catálogos se reconocen por
-código (las consultas no exponen el `unco` de afiliado ni de los catálogos).
+Limitación conocida: solo se sincronizan los valores presentes en el periodo.
 
 ## Ventana automática y reconciliación
 

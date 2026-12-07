@@ -26,17 +26,30 @@ from nexora.billing.infrastructure.persistence.models import (
 BATCH_SIZE = 500
 _TARGETS: dict[E, tuple[Table, tuple[str, ...]]] = {
     E.TIPOS_EMPRESAS: (CompanyTypeModel.__table__, ("id_origen",)),
-    E.TIPOS_DOCUMENTOS: (DocumentTypeModel.__table__, ("codigo_tipo_documento",)),
-    E.SEXOS: (SexModel.__table__, ("codigo_sexo",)),
-    E.ESTADOS_ORIGEN: (SourceStatusModel.__table__, ("codigo_estado_origen",)),
+    E.TIPOS_DOCUMENTOS: (DocumentTypeModel.__table__, ("id_origen",)),
+    E.SEXOS: (SexModel.__table__, ("id_origen",)),
+    E.ESTADOS_ORIGEN: (SourceStatusModel.__table__, ("id_origen",)),
     E.EMPRESAS: (CompanyModel.__table__, ("id_origen",)),
-    E.PACIENTES: (PatientModel.__table__, ("id_tipo_documento", "numero_documento")),
+    E.PACIENTES: (PatientModel.__table__, ("id_origen",)),
     E.ADMISIONES: (AdmissionModel.__table__, ("id_origen",)),
     E.TRANSACCIONES: (TransactionModel.__table__, ("id_origen",)),
 }
+#: Secondary unique keys whose violation is a row error, not an entity failure.
 _OPERATIONAL_UNIQUES = {
     E.ADMISIONES: ("uq_admisiones_numero_admision", "numero_admision"),
     E.TRANSACCIONES: ("uq_transacciones_numero_transaccion", "numero_transaccion"),
+    E.TIPOS_DOCUMENTOS: ("uq_tipos_documentos_codigo_tipo_documento", "codigo_tipo_documento"),
+    E.SEXOS: ("uq_sexos_codigo_sexo", "codigo_sexo"),
+    E.ESTADOS_ORIGEN: ("uq_estados_origen_codigo_estado_origen", "codigo_estado_origen"),
+    E.PACIENTES: ("uq_pacientes_documento", "numero_documento"),
+}
+#: Natural keys of rows created before source ids were available (`id_origen IS NULL`). Such a row
+#: is adopted (its `id_origen` is filled in) instead of duplicated.
+_LEGACY_KEYS: dict[E, tuple[str, ...]] = {
+    E.TIPOS_DOCUMENTOS: ("codigo_tipo_documento",),
+    E.SEXOS: ("codigo_sexo",),
+    E.ESTADOS_ORIGEN: ("codigo_estado_origen",),
+    E.PACIENTES: ("id_tipo_documento", "numero_documento"),
 }
 
 
@@ -47,18 +60,33 @@ def _keys(columns: list[Any], keys: set[Key]) -> Any:
 
 
 async def _lookup(session: AsyncSession, entity: E, keys: set[Key]) -> dict:
+    """Map source ids (`id_origen`) to internal UUIDs; source ids are never stored in FK columns."""
     table, names = _TARGETS[entity]
-    origin = table
     columns = [table.c[name] for name in names]
-    if entity == E.PACIENTES:
-        docs, _ = _TARGETS[E.TIPOS_DOCUMENTOS]
-        origin = table.join(docs, table.c.id_tipo_documento == docs.c.id_tipo_documento)
-        columns[0] = docs.c.codigo_tipo_documento
     id_column = next(iter(table.primary_key.columns))
-    rows = await session.execute(
-        select(*columns, id_column).select_from(origin).where(_keys(columns, keys))
-    )
+    rows = await session.execute(select(*columns, id_column).where(_keys(columns, keys)))
     return {tuple(row[:-1]): row[-1] for row in rows}
+
+
+async def _adopt_legacy(session: AsyncSession, entity: E, records: list[Record]) -> None:
+    """Fill `id_origen` on rows synchronized before source ids existed, matched by natural key."""
+    natural = _LEGACY_KEYS.get(entity)
+    if natural is None:
+        return
+    table, _ = _TARGETS[entity]
+    columns = [table.c[name] for name in natural]
+    wanted = {tuple(record.values[name] for name in natural): record for record in records}
+    found = await session.execute(
+        select(*columns).where(_keys(columns, set(wanted)), table.c.id_origen.is_(None))
+    )
+    for row in found:
+        record = wanted[tuple(row)]
+        await session.execute(
+            table.update()
+            .where(*(column == value for column, value in zip(columns, row, strict=True)))
+            .where(table.c.id_origen.is_(None))
+            .values(id_origen=record.values["id_origen"])
+        )
 
 
 async def _resolve(
@@ -93,6 +121,7 @@ async def upsert_entity(
     while batch := list(islice(records, BATCH_SIZE)):
         resolved = list(await _resolve(session, batch, result))
         if resolved:
+            await _adopt_legacy(session, entity, resolved)
             await _upsert_batch(session, entity, resolved, result)
 
 
