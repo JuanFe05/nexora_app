@@ -32,7 +32,7 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   compact?: boolean;
   /** Shows the report query status in the header and excludes stale totals after an error. */
   stableQueryLayout?: boolean;
-  /** Fills the height of a flex parent: the card never grows past it and rows scroll inside the table. */
+  /** Content-sized card that never grows past its flex parent: rows scroll inside the table only when they do not fit. */
   fillHeight?: boolean;
 };
 
@@ -41,9 +41,9 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);
   return (
-    <section className={cn("overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex min-h-0 flex-1 flex-col")}>
+    <section className={cn("overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex max-h-full min-h-0 flex-col")}>
       <CardHeader {...header} description={stableQueryLayout && loading ? "Consultando registros…" : header.description} pageSizeOptions={pageSizeOptions} />
-      <div className={cn("custom-scrollbar w-full", fillHeight ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto")}>
+      <div className={cn("custom-scrollbar w-full", fillHeight ? "min-h-0 overflow-auto" : "overflow-x-auto")}>
         <Table aria-label={header.title} aria-busy={loading}>
           <TableHeader className={cn("border-y border-gray-100 dark:border-gray-800", fillHeight && "sticky top-0 z-10 bg-white dark:bg-gray-900")}>
             <TableRow>
