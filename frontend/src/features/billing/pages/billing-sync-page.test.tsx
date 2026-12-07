@@ -212,13 +212,14 @@ it("muestra las columnas del historial, fechas en Bogotá y errores completos en
   items = [run, { ...run, id: "22222222-2222-4222-8222-222222222222", tipo_ejecucion: "AUTOMATICA", consulta: "TRANSACCIONES", estado: "SUCCESS", iniciada_en: "2026-06-03T04:00:00Z" }];
   await mount();
   const table = within(screen.getByRole("table", { name: "Sincronización de Datos" }));
-  for (const name of ["ID", "Consulta", "Tipo de ejecución", "Estado", "Inicio de ventana", "Fin de ventana", "Inicio de ejecución", "Fin de ejecución", "Leídos", "Insertados", "Actualizados", "Sin cambios", "Con error", "Mensaje de error"]) {
+  expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
+  for (const name of ["Consulta", "Tipo de ejecución", "Estado", "Inicio de ventana", "Fin de ventana", "Inicio de ejecución", "Fin de ejecución", "Leídos", "Insertados", "Actualizados", "Sin cambios", "Con error", "Mensaje de error"]) {
     expect(table.getByRole("columnheader", { name })).toBeVisible();
   }
   for (const value of ["Manual", "Automática", "Completa", "Transacciones", "01/06/2026", "2/06/26, 11:00 p. m."]) {
     expect(table.getAllByRole("cell", { name: value })[0]).toBeVisible();
   }
-  expect(within(table.getAllByRole("row")[1]).getAllByRole("cell")[6]).toHaveTextContent("—");
+  expect(within(table.getAllByRole("row")[1]).getAllByRole("cell")[5]).toHaveTextContent("—");
   expect(table.getAllByTitle(run.mensaje_error ?? "")).toHaveLength(2);
 });
 

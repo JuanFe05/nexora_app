@@ -6,6 +6,7 @@ import {
   LayoutGridIcon,
   MegaphoneIcon,
   PulseIcon,
+  RefreshCwIcon,
   ReceiptIcon,
   LockIcon,
   UsersIcon,
@@ -156,7 +157,7 @@ export const navigation: NavigationSection[] = [
       },
       {
         label: "Sincronización",
-        icon: PulseIcon,
+        icon: RefreshCwIcon,
         items: [{
           label: billingSync.title,
           path: billingSync.path,

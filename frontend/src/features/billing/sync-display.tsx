@@ -4,7 +4,6 @@ import { counterColumns, executionLabels, formatTimestamp, formatWindowDate, sco
 import type { SyncRun } from "./sync-types";
 
 export const historyColumns: DataTableColumn<SyncRun>[] = [
-  { id: "id", header: "ID", cell: row => row.id },
   { id: "consulta", header: "Consulta", cell: row => scopeLabels[row.consulta] },
   { id: "tipo_ejecucion", header: "Tipo de ejecución", cell: row => executionLabels[row.tipo_ejecucion] },
   { id: "estado", header: "Estado", cell: row => <StatusBadge status={row.estado} /> },

@@ -8,7 +8,6 @@ import type { BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
 
 const fieldLabels = {
-  id: "ID",
   id_origen: "ID de origen",
   nit_empresa: "NIT",
   nombre_empresa: "Nombre de empresa",
@@ -38,7 +37,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   const resource = `catalogs/${catalog.slug}`;
   const { title, searchable } = catalog;
   const description = "Consulta los registros del catálogo de Facturación.";
-  const fields: readonly BillingField[] = ["id", ...catalog.fields, "fecha_sincronizacion"];
+  const fields: readonly BillingField[] = [...catalog.fields, "fecha_sincronizacion"];
   const columns: DataTableColumn<BillingRow>[] = fields.map((field) => ({
     id: field,
     header: fieldLabels[field],

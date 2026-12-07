@@ -153,6 +153,7 @@ describe("Facturación", () => {
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     const table = within(screen.getByRole("table", { name: title }));
     expect(await table.findByRole("cell", { name: value })).toBeVisible();
+    expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
     expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
     if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);

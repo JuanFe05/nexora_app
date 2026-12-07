@@ -6,7 +6,7 @@ import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/use-auth";
 import { PERMISSIONS } from "@/features/auth/permissions";
-import { PulseIcon } from "@/icons";
+import { RefreshCwIcon } from "@/icons";
 import { getSyncRuns, getSyncSchedule } from "../api/billing-api";
 import { ManualSyncDialog } from "../components/manual-sync-dialog";
 import { SyncRunDialog } from "../components/sync-run-dialog";
@@ -50,7 +50,7 @@ export function BillingSyncPage() {
     <div className="space-y-6">
       <PageMeta description={description} />
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title={billingSync.title} description={description} icon={PulseIcon} />
+        <PageHeader title={billingSync.title} description={description} icon={RefreshCwIcon} />
         {canExecute && <Button type="button" onClick={event => {
           event.currentTarget.focus();
           setManual(current => ({ open: true, session: current.session + 1 }));
