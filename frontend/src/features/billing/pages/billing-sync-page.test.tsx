@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HelmetProvider } from "react-helmet-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -127,8 +128,8 @@ it("permite elegir el día en el calendario, editar el período revisado y devol
   setDate(/Fecha inicial/, "2026-06-01");
   setDate(/Fecha final/, "2026-06-01");
   fireEvent.click(screen.getByLabelText(/Fecha final/));
+  await waitFor(() => expect(screen.getAllByRole("gridcell", { name: "3" }).find(cell => cell.dataset.iso === "2026-06-03")).toBeVisible());
   const day = screen.getAllByRole("gridcell", { name: "3" }).find(cell => cell.dataset.iso === "2026-06-03");
-  expect(day).toBeVisible();
   fireEvent.click(day!);
   expect(screen.getByLabelText(/Fecha final/)).toHaveValue("03/06/2026");
   fireEvent.click(screen.getByRole("button", { name: "Revisar solicitud" }));
@@ -281,4 +282,68 @@ it.each([[404, "No se encontró esta ejecución."], [500, "Error del servidor"]]
   await mount();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ver detalle de la ejecución 11111111-1111-4111-8111-111111111111" })); });
   expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(message);
+});
+
+describe("calendarios del formulario manual", () => {
+  const day = (iso: string) => screen.getAllByRole("gridcell").find(cell => cell.dataset.iso === iso)!;
+
+  it("se muestran en un portal por encima del modal, sin quedar dentro de su contenedor recortable", async () => {
+    await mount();
+    openForm();
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText(/Fecha inicial/));
+    const calendar = await screen.findByLabelText("Calendario");
+    const modal = screen.getByRole("dialog", { name: "Sincronización manual" });
+    expect(modal.contains(calendar)).toBe(false);
+    expect(calendar.closest('[data-slot="dialog-content"]')).toBeNull();
+    expect(calendar.closest(".z-999")).not.toBeNull();
+    expect(calendar).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Sincronización manual" })).toBeVisible();
+  });
+
+  it("permiten navegar entre meses y elegir cada fecha de forma independiente", async () => {
+    await mount();
+    openForm();
+    const user = userEvent.setup();
+    setDate(/Fecha inicial/, "2026-06-01");
+    setDate(/Fecha final/, "2026-07-20");
+
+    await user.click(screen.getByLabelText(/Fecha inicial/));
+    await user.click(await screen.findByRole("button", { name: "Mes siguiente" }));
+    expect(screen.getByRole("button", { name: /Julio 2026/ })).toBeVisible();
+    await user.click(day("2026-07-15"));
+    await waitFor(() => expect(screen.queryByLabelText("Calendario")).toBeNull());
+    expect(screen.getByLabelText(/Fecha inicial/)).toHaveValue("15/07/2026");
+    expect(screen.getByLabelText(/Fecha final/)).toHaveValue("20/07/2026");
+
+    await user.click(screen.getByLabelText(/Fecha final/));
+    expect(await screen.findAllByLabelText("Calendario")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Mes siguiente" }));
+    expect(screen.getByRole("button", { name: /Agosto 2026/ })).toBeVisible();
+    await user.click(day("2026-08-05"));
+    await waitFor(() => expect(screen.queryByLabelText("Calendario")).toBeNull());
+    expect(screen.getByLabelText(/Fecha inicial/)).toHaveValue("15/07/2026");
+    expect(screen.getByLabelText(/Fecha final/)).toHaveValue("05/08/2026");
+
+    await user.click(screen.getByRole("button", { name: "Revisar solicitud" }));
+    expect(screen.getByText("15/07/2026 — 05/08/2026")).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("abrir el segundo calendario cierra el primero y Escape cierra solo el calendario", async () => {
+    await mount();
+    openForm();
+    const user = userEvent.setup();
+    setDate(/Fecha inicial/, "2026-06-01");
+    setDate(/Fecha final/, "2026-06-10");
+    await user.click(screen.getByLabelText(/Fecha inicial/));
+    expect(await screen.findAllByLabelText("Calendario")).toHaveLength(1);
+    await user.click(screen.getByLabelText(/Fecha final/));
+    await waitFor(() => expect(screen.getAllByLabelText("Calendario")).toHaveLength(1));
+    expect(day("2026-06-10")).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByLabelText("Calendario")).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Sincronización manual" })).toBeVisible();
+    expect(screen.getByLabelText(/Fecha final/)).toHaveValue("10/06/2026");
+  });
 });
