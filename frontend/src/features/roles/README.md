@@ -25,7 +25,7 @@ Buscador, tamaños **10/25/50/100**, paginación y `ActionIconButton` son compar
 | Abrir edición (lápiz) | `identity.roles.update` o `identity.roles.assign_permissions` |
 | Cambiar nombre, descripción o estado | `identity.roles.update` |
 | Seleccionar permisos | `identity.roles.assign_permissions` y `identity.permissions.view` |
-| Eliminar (papelera) | `identity.roles.delete`, salvo roles del sistema |
+| Eliminar (papelera) | `identity.roles.delete` |
 
 Las acciones no autorizadas se ocultan, no se muestran como botones deshabilitados.
 En edición, los datos sin permiso de actualización son de solo lectura y el catálogo
@@ -100,18 +100,15 @@ ninguna parte editable ofrece **Cerrar** en lugar de **Guardar cambios**.
   a enviar. El cuerpo tiene scroll independiente y altura máxima relativa a la pantalla;
   el encabezado y el pie permanecen fuera del área de scroll del checklist.
 - **Eliminar** exige ConfirmDialog, con foco inicial en **Cancelar** y controles bloqueados
-  durante la solicitud. Los roles del sistema (`ADMINISTRADOR`, `ESTADISTICA`, `FACTURACION`)
-  no tienen papelera. `ADMINISTRADOR` tampoco permite cambiar estado ni permisos.
-  Si `usuarios_asignados > 0`, el diálogo muestra «Este rol tiene N usuario(s) asignado(s).
-  Revoca sus asignaciones antes de eliminarlo.». El ConfirmDialog compartido no ofrece una
-  opción para deshabilitar solo la confirmación: como alternativa local mínima, **Eliminar**
-  no envía DELETE ni recarga la lista y muestra el mismo mensaje en un toast de advertencia;
-  el diálogo permanece abierto y puede cancelarse. Tras revocar asignaciones, volver a la
-  página obtiene el contador actualizado del backend.
-  Con contador `0`, confirmar envía DELETE normalmente. El backend sigue siendo la autoridad:
-  si el contador está desactualizado y responde 409 (o rechaza con 403), su `detail` aparece
-  en un toast de error, se recarga la tabla y el diálogo permanece abierto. Una eliminación
-  exitosa cierra el diálogo y muestra un toast de éxito.
+  durante la solicitud. La papelera usa ActionIconButton y solo se muestra con
+  `identity.roles.delete`. Todos los roles pueden eliminarse, incluidos los del sistema
+  y los que tienen usuarios asignados. La confirmación siempre indica el nombre del rol,
+  el contador de usuarios asignados y que perderán ese rol y los permisos heredados de él.
+  Confirmar envía DELETE por id mediante el adaptador real; cancelar no envía solicitudes.
+  Una eliminación exitosa cierra el diálogo, muestra un toast de éxito y recarga la tabla.
+  El backend sigue siendo la autoridad: errores 403/409 muestran su `detail` en un toast,
+  recargan la tabla y conservan el diálogo para reintentar.
+  Las protecciones de edición de `ADMINISTRADOR` (estado y permisos) no cambian.
 
 ## Límites del módulo
 
@@ -132,10 +129,10 @@ columnas y estados
 vacío/deshabilitado. La página verifica paneles responsive, permisos precargados y persistencia
 solo de diferencias, incluidos reintentos parciales y códigos fuera del catálogo.
 La tabla prueba conteos `0`, `1` y múltiples usuarios, alineación y recarga al volver a montar.
-La eliminación cubre advertencia con conteos `1`, `7` y `42`, toast.warning y ausencia de
-mutaciones o recargas cuando hay asignaciones; con `0`, papelera, clases destructivas,
-foco inicial, bloqueo pendiente y DELETE. Se conservan los casos de permisos, roles del
-sistema y contador desactualizado con 409, diálogo abierto y reintento.
+La eliminación cubre conteos `0`, `1`, `7` y `42`, los nueve códigos de sistema,
+advertencia uniforme, confirmación por el adaptador real hasta HTTP DELETE y fila ausente
+tras la recarga simulada. Conserva papelera, clases destructivas, foco inicial, bloqueo
+pendiente, cancelación sin mutaciones, autorización y errores 409 con reintento.
 Las pruebas del adaptador comprueban los cuerpos PATCH mínimos, las llamadas HTTP y la
 normalización de conteos ausentes o inválidos en lista, creación, edición y asignación de permisos.
 Las pruebas no necesitan un backend ni credenciales. La estructura de scroll se comprueba

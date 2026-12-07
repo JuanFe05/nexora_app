@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http/api-error";
+import { httpClient } from "@/lib/http/http-client";
 import { PERMISSIONS as P } from "@/features/auth/permissions";
 
 const auth = vi.hoisted(() => ({ codes: new Set<string>() }));
@@ -36,7 +37,7 @@ beforeEach(() => {
   vi.mocked(api.revokePermission).mockResolvedValue(undefined);
   vi.mocked(api.deleteRole).mockResolvedValue(undefined);
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); document.documentElement.classList.remove("dark"); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); vi.useRealTimers(); document.documentElement.classList.remove("dark"); });
 async function openEdit() {
   render(<ToastProvider><RolesPage /></ToastProvider>);
   await userEvent.click(await screen.findByRole("button", { name: "Editar Ventas" }));
@@ -319,28 +320,54 @@ describe("role form presentation", () => {
 });
 
 describe("Roles page", () => {
-  it.each([1, 7, 42])("warns with %i assigned users and blocks deletion without changing the list", async count => {
-    vi.mocked(api.listRoles).mockResolvedValue({ items: [{ ...role, usuarios_asignados: count }], total: 1 });
+  it.each([0, 1, 7, 42])("confirms deletion with %i assigned users and refetches the removed row", async count => {
+    vi.mocked(api.listRoles).mockResolvedValueOnce({ items: [{ ...role, usuarios_asignados: count }], total: 1 }).mockResolvedValue({ items: [], total: 0 });
+    const original = await vi.importActual<typeof api>("../api/roles-api");
+    vi.mocked(api.deleteRole).mockImplementation(original.deleteRole);
+    const remove = vi.spyOn(httpClient, "delete").mockResolvedValue(undefined);
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
     const dialog = screen.getByRole("alertdialog", { name: "Eliminar rol" });
-    const message = `Este rol tiene ${count} usuario(s) asignado(s). Revoca sus asignaciones antes de eliminarlo.`;
-    expect(within(dialog).getByText(message)).toBeVisible();
+    expect(within(dialog).getByText("¿Eliminar el rol Ventas? Esta acción no se puede deshacer.")).toBeVisible();
+    expect(within(dialog).getByText(`Usuarios asignados: ${count}. Los usuarios asignados perderán este rol y los permisos heredados de él.`)).toBeVisible();
+    expect(remove).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Eliminar" }));
-    const notifications = screen.getByRole("region", { name: "Notificaciones" });
-    expect(within(notifications).getByText(message)).toBeVisible();
-    expect(within(notifications).getByRole("alert")).toHaveAttribute("data-variant", "warning");
-    expect(dialog).toBeInTheDocument();
-    expect(api.deleteRole).not.toHaveBeenCalled();
-    expect(api.listRoles).toHaveBeenCalledTimes(1);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    const row = screen.getByText("VENTAS").closest("tr")!;
-    expect(within(row).getByLabelText(`${count} ${count === 1 ? "usuario" : "usuarios"}`)).toHaveTextContent(String(count));
+    expect(api.deleteRole).toHaveBeenCalledExactlyOnceWith("r1");
+    expect(remove).toHaveBeenCalledExactlyOnceWith("/roles/r1");
+    expect(await screen.findByText("No hay roles")).toBeVisible();
+    expect(screen.queryByText("VENTAS")).not.toBeInTheDocument();
+    expect(api.listRoles).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Rol eliminado correctamente.")).toBeVisible();
     expect(api.createRole).not.toHaveBeenCalled();
     expect(api.updateRole).not.toHaveBeenCalled();
     expect(api.assignPermission).not.toHaveBeenCalled();
     expect(api.revokePermission).not.toHaveBeenCalled();
+  });
+  it.each(["ADMINISTRADOR", "ESTADISTICA", "FACTURACION", "COOR_ESTADISTICA", "AUX_ESTADISTICA", "COOR_FACTURACION", "AUX_FACTURACION", "COOR_ASESORES", "AUX_ASESORES"])("deletes system role %s with assigned users", async codigo => {
+    vi.mocked(api.listRoles).mockResolvedValueOnce({ items: [{ ...role, codigo, nombre: codigo, usuarios_asignados: 7 }], total: 1 }).mockResolvedValue({ items: [], total: 0 });
+    render(<ToastProvider><RolesPage /></ToastProvider>);
+    const button = await screen.findByRole("button", { name: `Eliminar ${codigo}` });
+    expect(button).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(button);
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent(`¿Eliminar el rol ${codigo}?`);
+    expect(dialog).toHaveTextContent("Los usuarios asignados perderán este rol y los permisos heredados de él.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+    expect(await screen.findByText("No hay roles")).toBeVisible();
+    expect(api.deleteRole).toHaveBeenCalledExactlyOnceWith("r1");
+  });
+  it("does not send DELETE if authorization is withdrawn while confirming", async () => {
+    const view = render(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
+    auth.codes.delete(P.rolesDelete);
+    view.rerender(<ToastProvider><RolesPage /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    expect(api.deleteRole).not.toHaveBeenCalled();
+    expect(api.listRoles).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(await screen.findByText("VENTAS")).toBeVisible();
   });
   it("keeps zero-count deletion destructive with the trash icon, cancel focus and pending lock", async () => {
     let resolve!: () => void;
@@ -355,7 +382,7 @@ describe("Roles page", () => {
     await userEvent.click(button);
     const dialog = screen.getByRole("alertdialog", { name: "Eliminar rol" });
     expect(within(dialog).getByText("¿Eliminar el rol Ventas? Esta acción no se puede deshacer.")).toBeVisible();
-    expect(within(dialog).queryByText(/Revoca sus asignaciones/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Usuarios asignados: 0. Los usuarios asignados perderán este rol y los permisos heredados de él.")).toBeVisible();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
     const confirm = within(dialog).getByRole("button", { name: "Eliminar" });
     expect(confirm).toBeEnabled();
@@ -550,11 +577,10 @@ describe("Roles page", () => {
     expect(api.createRole).toHaveBeenCalledTimes(1);
     expect(api.updateRole).not.toHaveBeenCalled();
   });
-  it("protects all system role deletions and locks ADMINISTRADOR status/permissions", async () => {
-    vi.mocked(api.listRoles).mockResolvedValue({ items: ["ADMINISTRADOR", "ESTADISTICA", "FACTURACION"].map((codigo, i) => ({ ...role, id: String(i), codigo, nombre: codigo })), total: 3 });
+  it("locks ADMINISTRADOR status/permissions when editing", async () => {
+    vi.mocked(api.listRoles).mockResolvedValue({ items: [{ ...role, codigo: "ADMINISTRADOR", nombre: "ADMINISTRADOR" }], total: 1 });
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await screen.findByRole("button", { name: "Editar ADMINISTRADOR" });
-    for (const code of ["ADMINISTRADOR", "ESTADISTICA", "FACTURACION"]) expect(screen.queryByRole("button", { name: `Eliminar ${code}` })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Editar ADMINISTRADOR" }));
     expect(screen.getByLabelText("Estado", { exact: true })).toBeDisabled();
     await expandPermissions();
@@ -566,16 +592,22 @@ describe("Roles page", () => {
     expect(screen.getByText("Los permisos de ADMINISTRADOR están protegidos por el sistema.")).toBeVisible();
     expect(api.deleteRole).not.toHaveBeenCalled();
   });
-  it("delete cancel does not mutate; 409 stays visible and retry succeeds", async () => {
-    vi.mocked(api.deleteRole).mockRejectedValueOnce(new ApiError(409, "El rol tiene usuarios asignados", {})).mockResolvedValue(undefined);
+  it.each([403, 409])("delete cancel does not mutate; %i stays visible and retry succeeds", async status => {
+    vi.mocked(api.listRoles).mockResolvedValue({ items: [{ ...role, usuarios_asignados: 7 }], total: 1 });
+    vi.mocked(api.deleteRole).mockRejectedValueOnce(new ApiError(status, "No se pudo eliminar el rol", {})).mockResolvedValue(undefined);
     render(<ToastProvider><RolesPage /></ToastProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Eliminar Ventas" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(api.deleteRole).not.toHaveBeenCalled();
+    expect(api.listRoles).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByText("VENTAS").closest("tr")!).getByLabelText("7 usuarios")).toHaveTextContent("7");
     await userEvent.click(screen.getByRole("button", { name: "Eliminar Ventas" }));
     await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("El rol tiene usuarios asignados");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo eliminar el rol");
+    expect(screen.getByRole("alert")).toHaveAttribute("data-variant", "error");
+    await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2));
+    expect(within(screen.getByText("VENTAS").closest("tr")!).getByLabelText("7 usuarios")).toHaveTextContent("7");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

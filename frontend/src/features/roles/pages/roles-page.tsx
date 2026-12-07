@@ -13,7 +13,6 @@ import { useAuth } from "@/features/auth/use-auth";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { deleteRole, listRoles, roleErrorMessage } from "../api/roles-api";
 import { RoleDrawer } from "../components/role-drawer";
-import { canDeleteRole } from "../constants";
 import type { Role } from "../types";
 
 const columns: DataTableColumn<Role>[] = [
@@ -36,17 +35,10 @@ export default function RolesPage() {
   const [pendingDelete, setPendingDelete] = useState(false);
   const deleteLock = useRef(false);
   const toast = useToast();
-  const assignmentWarning = deleting && deleting.usuarios_asignados > 0
-    ? `Este rol tiene ${deleting.usuarios_asignados} usuario(s) asignado(s). Revoca sus asignaciones antes de eliminarlo.`
-    : null;
 
   function openDrawer(role: Role | null) { setDrawer({ role }); }
   async function confirmDelete() {
-    if (!canDelete || !deleting || deleteLock.current || !canDeleteRole(deleting.codigo)) return;
-    if (assignmentWarning) {
-      toast.warning(assignmentWarning);
-      return;
-    }
+    if (!canDelete || !deleting || deleteLock.current) return;
     deleteLock.current = true;
     setPendingDelete(true);
     try {
@@ -63,11 +55,19 @@ export default function RolesPage() {
   }
   return <div className="space-y-6">
     <PageHeader icon={<LockIcon />} title="Administración de roles" description="Define los roles y los permisos que otorgan." />
-    <DataTable title="Roles" columns={columns} rows={query.items} getRowId={row => row.id} loading={query.loading} error={query.error ? { message: roleErrorMessage(query.error), onRetry: query.reload } : null} total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize} search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar roles" headerAction={canCreate ? <Button onClick={() => openDrawer(null)}><PlusIcon aria-hidden="true" />Nuevo rol</Button> : undefined} emptyState={{ title: "No hay roles", description: "Crea el primer rol para comenzar." }} rowActions={row => <>
-      {canEdit && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar ${row.nombre}`} onClick={() => openDrawer(row)} />}
-      {canDelete && canDeleteRole(row.codigo) && <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar ${row.nombre}`} onClick={() => { setDeleting(row); }} />}
-    </>} />
+    <DataTable title="Roles" columns={columns} rows={query.items} getRowId={row => row.id} loading={query.loading} error={query.error ? { message: roleErrorMessage(query.error), onRetry: query.reload } : null} total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize} search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar roles" headerAction={canCreate ? <Button onClick={() => openDrawer(null)}><PlusIcon aria-hidden="true" />Nuevo rol</Button> : undefined} emptyState={{ title: "No hay roles", description: "Crea el primer rol para comenzar." }} rowActions={row => {
+      return <>
+        {canEdit && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar ${row.nombre}`} onClick={() => openDrawer(row)} />}
+        {canDelete && <ActionIconButton
+          icon={Trash2}
+          tone="danger"
+          tooltip="Eliminar"
+          label={`Eliminar ${row.nombre}`}
+          onClick={() => setDeleting(row)}
+        />}
+      </>;
+    }} />
     {drawer && <RoleDrawer role={drawer.role} onClose={() => setDrawer(null)} onReload={query.reload} onSuccess={created => { setDrawer(null); toast.success(created ? "Rol creado correctamente." : "Rol actualizado correctamente."); }} />}
-    <ConfirmDialog open={deleting !== null} onOpenChange={open => { if (!open && !pendingDelete) setDeleting(null); }} title="Eliminar rol" description={<><span>¿Eliminar el rol {deleting?.nombre}? Esta acción no se puede deshacer.</span>{assignmentWarning && <span className="mt-2 block font-medium text-warning-600 dark:text-warning-400">{assignmentWarning}</span>}</>} confirmLabel="Eliminar" variant="danger" pending={pendingDelete} onConfirm={() => { void confirmDelete(); }} />
+    <ConfirmDialog open={deleting !== null} onOpenChange={open => { if (!open && !pendingDelete) setDeleting(null); }} title="Eliminar rol" description={<><span>¿Eliminar el rol {deleting?.nombre}? Esta acción no se puede deshacer.</span><span className="mt-2 block font-medium text-warning-600 dark:text-warning-400">Usuarios asignados: {deleting?.usuarios_asignados}. Los usuarios asignados perderán este rol y los permisos heredados de él.</span></>} confirmLabel="Eliminar" variant="danger" pending={pendingDelete} onConfirm={() => { void confirmDelete(); }} />
   </div>;
 }
