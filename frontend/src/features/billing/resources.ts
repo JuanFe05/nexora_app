@@ -1,6 +1,8 @@
 export const BILLING_ALLOWED_ROLE = "ADMINISTRADOR";
 
 export const billingCatalogs = [
+  { slug: "admisiones", title: "Admisiones", searchable: true, fields: ["id_origen", "numero_admision", "fecha_admision", "numero_factura", "empresa", "tipo_documento", "numero_documento", "paciente", "estado_origen", "estado_gestion", "valor_total"] },
+  { slug: "transacciones", title: "Transacciones", searchable: true, fields: ["id_origen", "numero_transaccion", "fecha_transaccion", "numero_factura", "empresa", "tipo_documento", "numero_documento", "paciente", "estado_origen", "estado_gestion", "valor_total", "valor_liquidado_paciente", "valor_cargo_entidad"] },
   { slug: "empresas", title: "Empresas", searchable: true, fields: ["id_origen", "nit_empresa", "nombre_empresa", "tipo_empresa"] },
   { slug: "pacientes", title: "Pacientes", searchable: true, fields: ["id_origen", "tipo_documento", "numero_documento", "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido", "fecha_nacimiento", "sexo", "telefono"] },
   { slug: "tipos-empresas", title: "Tipos de empresas", searchable: false, fields: ["id_origen", "descripcion"] },

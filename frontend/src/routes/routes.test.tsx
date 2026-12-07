@@ -100,6 +100,8 @@ describe("título global de la pestaña", () => {
 });
 
 const billingPages = [
+  ["catalogos/admisiones", "Admisiones", "catalogs/admisiones", "paciente", "Sari Alegria"],
+  ["catalogos/transacciones", "Transacciones", "catalogs/transacciones", "paciente", "Sari Alegria"],
   ["catalogos/empresas", "Empresas", "catalogs/empresas", "nombre_empresa", "Empresa de prueba"],
   ["catalogos/pacientes", "Pacientes", "catalogs/pacientes", "primer_nombre", "Ana"],
   ["catalogos/tipos-empresas", "Tipos de empresas", "catalogs/tipos-empresas", "descripcion", "Pública"],
@@ -157,7 +159,7 @@ describe("Facturación", () => {
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
     expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
     if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
-    if (path === "catalogos/empresas" || path === "catalogos/pacientes") {
+    if (["catalogos/admisiones", "catalogos/transacciones", "catalogos/empresas", "catalogos/pacientes"].includes(path)) {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
         `/billing/${endpoint}?limit=25&offset=0&q=Ana+%26+Jos%C3%A9`, { signal: expect.any(AbortSignal) },
@@ -184,6 +186,28 @@ describe("Facturación", () => {
     expect(await screen.findByRole("cell", { name: "Segunda" })).toBeVisible();
     expect(screen.queryByRole("cell", { name: "Primera" })).not.toBeInTheDocument();
     expect(httpClient.get).toHaveBeenLastCalledWith("/billing/catalogs/empresas?limit=25&offset=25", { signal: expect.any(AbortSignal) });
+  });
+
+  it("muestra fechas legibles en America/Bogota, valores monetarios y sin columna ID en admisiones", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockResolvedValue({
+      items: [{
+        id: "a1", id_origen: 10, numero_admision: "79307", fecha_admision: "2026-12-07T19:57:40.769413Z",
+        numero_factura: null, empresa: "EPS Norte", tipo_documento: "CC", numero_documento: "1059984442",
+        paciente: "Sari Alegria", estado_origen: "ABIERTO", estado_gestion: "Pendiente", valor_total: 1500000,
+        fecha_sincronizacion: "2026-12-08T03:30:05Z",
+      }],
+      total: 1, limit: 25, offset: 0,
+    });
+    mount("/facturacion/catalogos/admisiones");
+    const table = within(await screen.findByRole("table", { name: "Admisiones" }));
+    expect(await table.findByRole("cell", { name: "07/12/2026 02:57:40 p. m." })).toBeVisible();
+    expect(table.getByRole("cell", { name: "07/12/2026 10:30:05 p. m." })).toBeVisible();
+    expect(table.getByRole("cell", { name: "1.500.000" })).toBeVisible();
+    expect(table.getByRole("cell", { name: "—" })).toBeVisible();
+    expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
+    expect(table.queryByText(/T19:57:40/)).not.toBeInTheDocument();
   });
 });
 

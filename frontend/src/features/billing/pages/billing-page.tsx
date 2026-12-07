@@ -4,6 +4,7 @@ import { PageMeta } from "@/components/shared/page-meta";
 import { DocumentTextIcon } from "@/icons";
 import { useMemo } from "react";
 import { createBillingFetcher } from "../api/billing-api";
+import { formatDate, formatDateTime } from "../format-datetime";
 import type { BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
 
@@ -25,7 +26,30 @@ const fieldLabels = {
   codigo: "Código",
   descripcion: "Descripción",
   nombre: "Nombre",
+  numero_admision: "Número de admisión",
+  fecha_admision: "Fecha de admisión",
+  numero_factura: "Número de factura",
+  empresa: "Empresa",
+  paciente: "Paciente",
+  estado_origen: "Estado de origen",
+  estado_gestion: "Estado de gestión",
+  valor_total: "Valor total",
+  numero_transaccion: "Número de transacción",
+  fecha_transaccion: "Fecha de transacción",
+  valor_liquidado_paciente: "Valor liquidado paciente",
+  valor_cargo_entidad: "Valor cargo entidad",
 } as const;
+
+const dateTimeFields = new Set<BillingField>(["fecha_sincronizacion", "fecha_admision", "fecha_transaccion"]);
+const moneyFields = new Set<BillingField>(["valor_total", "valor_liquidado_paciente", "valor_cargo_entidad"]);
+
+function formatCell(field: BillingField, value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (dateTimeFields.has(field)) return formatDateTime(String(value));
+  if (field === "fecha_nacimiento") return formatDate(String(value));
+  if (moneyFields.has(field) && typeof value === "number") return value.toLocaleString("es-CO");
+  return value;
+}
 
 type BillingField = keyof typeof fieldLabels;
 type BillingRow = { id: string | number } & Partial<Record<BillingField, string | number | null>>;
@@ -41,7 +65,8 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   const columns: DataTableColumn<BillingRow>[] = fields.map((field) => ({
     id: field,
     header: fieldLabels[field],
-    cell: (row) => row[field] ?? "—",
+    cell: (row) => formatCell(field, row[field]),
+    ...(moneyFields.has(field) ? { className: "text-right tabular-nums" } : {}),
   }));
   const fetcher = useMemo(() => createBillingFetcher<BillingRow>(resource, searchable), [resource, searchable]);
   const query = usePagedQuery({ fetcher, initialPageSize: 25 });

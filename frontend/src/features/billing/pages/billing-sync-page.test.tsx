@@ -199,7 +199,7 @@ describe("confirmación manual", () => {
 
 it("muestra los valores de la programación y cambia a inactiva al actualizar", async () => {
   await mount();
-  for (const value of ["Activa", "Diaria", "America/Bogota", "3/06/26, 6:00 a. m.", "06:00 a. m."]) {
+  for (const value of ["Activa", "Diaria", "America/Bogota", "03/06/2026 06:00:00 a. m.", "06:00 a. m."]) {
     expect(screen.getByText(value)).toBeVisible();
   }
   expect(screen.getByText(/30 días de solapamiento/)).toBeVisible();
@@ -216,7 +216,7 @@ it("muestra las columnas del historial, fechas en Bogotá y errores completos en
   for (const name of ["Consulta", "Tipo de ejecución", "Estado", "Inicio de ventana", "Fin de ventana", "Inicio de ejecución", "Fin de ejecución", "Leídos", "Insertados", "Actualizados", "Sin cambios", "Con error", "Mensaje de error"]) {
     expect(table.getByRole("columnheader", { name })).toBeVisible();
   }
-  for (const value of ["Manual", "Automática", "Completa", "Transacciones", "01/06/2026", "2/06/26, 11:00 p. m."]) {
+  for (const value of ["Manual", "Automática", "Completa", "Transacciones", "01/06/2026", "02/06/2026 11:00:00 p. m."]) {
     expect(table.getAllByRole("cell", { name: value })[0]).toBeVisible();
   }
   expect(within(table.getAllByRole("row")[1]).getAllByRole("cell")[5]).toHaveTextContent("—");

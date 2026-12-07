@@ -32,7 +32,7 @@ it("muestra los tres grupos de Facturación y bloquea Envío Soportes", async ()
   expect(groups.map(button => button.getAttribute("aria-label"))).toEqual(["Operaciones", "Catálogos", "Sincronización"]);
   const expectedLeaves = [
     ["Envío Soportes"],
-    ["Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen"],
+    ["Admisiones", "Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen"],
     ["Sincronización de Datos"],
   ];
   groups.forEach((button, index) => {

@@ -20,19 +20,9 @@ export const executionLabels = { MANUAL: "Manual", AUTOMATICA: "Automática" };
 
 export const isActiveRun = (status?: SyncStatus) => status === "PENDING" || status === "RUNNING";
 
-const zone = "America/Bogota";
-const dateTime = new Intl.DateTimeFormat("es-CO", { dateStyle: "short", timeStyle: "short", timeZone: zone });
-const clock = new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: zone });
+const clock = new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "America/Bogota" });
 
-export function formatTimestamp(value?: string | null) {
-  return value ? dateTime.format(new Date(value)) : "—";
-}
-
-// Window dates represent Bogotá calendar days, not UTC instants.
-export function formatWindowDate(value: string) {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
-}
+export { formatDate as formatWindowDate, formatDateTime as formatTimestamp } from "./format-datetime";
 
 export function formatScheduledTime(value: string) {
   return clock.format(new Date(`2000-01-01T${value}:00-05:00`));
