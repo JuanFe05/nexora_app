@@ -117,6 +117,8 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("devoluciones.gestionar", "Gestionar devoluciones"),
     _facturacion("devoluciones.reasignar", "Reasignar devoluciones"),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
+    _facturacion("catalogos.ver", "Consultar catalogos de facturacion"),
+    _facturacion("sincronizacion.ver", "Consultar la sincronizacion de datos de facturacion"),
 )
 
 #: Permisos que un rol trae por defecto (ademas de ADMINISTRADOR, que recibe todo el catalogo).
