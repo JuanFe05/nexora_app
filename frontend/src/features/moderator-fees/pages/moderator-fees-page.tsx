@@ -1,5 +1,7 @@
+import { Pencil, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
 import { useState } from "react";
-import { DataTable, RowActionButton, usePagedQuery, type DataTableColumn, type PagedQueryParams } from "@/components/shared/data-table";
+import { DataTable, usePagedQuery, type DataTableColumn, type PagedQueryParams } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
@@ -43,8 +45,8 @@ export default function ModeratorFeesPage() {
       search={list.search} onSearchChange={list.setSearch} searchPlaceholder="Buscar por vigencia, importe o usuario"
       headerAction={canManage ? <Button onClick={() => setForm({})}><PlusIcon aria-hidden="true" />Nueva vigencia</Button> : undefined}
       rowActions={canManage ? row => <>
-        <RowActionButton aria-label={`Editar vigencia ${row.vigencia}`} onClick={() => setForm({ fee: row })} />
-        <RowActionButton variant="danger" aria-label={`Eliminar vigencia ${row.vigencia}`} onClick={() => setDeleting(row)} />
+        <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar vigencia ${row.vigencia}`} onClick={() => setForm({ fee: row })} />
+        <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar vigencia ${row.vigencia}`} onClick={() => setDeleting(row)} />
       </> : undefined}
       emptyState={{ title: "No hay cuotas moderadoras", description: "No hay vigencias configuradas." }} />
     {form && canManage && <ModeratorFeesFormDialog fee={form.fee} onClose={() => setForm(null)} onSaved={() => {

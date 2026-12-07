@@ -1,5 +1,7 @@
+import { Pencil, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
 import { useState } from "react";
-import { DataTable, RowActionButton, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
+import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
 import { KeyIcon, PlusIcon } from "@/icons";
@@ -40,8 +42,8 @@ export default function PermissionsPage() {
         onSearchChange={value => list.setSearch(value.slice(0, 100))} searchPlaceholder="Buscar por código, nombre o módulo"
         headerAction={canCreate ? <Button onClick={() => { setForm({}); }}><PlusIcon aria-hidden="true" />Nuevo permiso</Button> : undefined}
         rowActions={canUpdate || canDelete ? row => <>
-          {canUpdate && <RowActionButton aria-label={`Editar permiso ${row.nombre}`} onClick={() => { setForm({ permission: row }); }} />}
-          {canDelete && <RowActionButton variant="danger" aria-label={`Eliminar permiso ${row.nombre}`} onClick={() => { setDeleting(row); }} />}
+          {canUpdate && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar permiso ${row.nombre}`} onClick={() => { setForm({ permission: row }); }} />}
+          {canDelete && <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar permiso ${row.nombre}`} onClick={() => { setDeleting(row); }} />}
         </> : undefined}
         emptyState={{ title: "No hay permisos", description: "Crea el primer permiso para comenzar." }} />
       {form && (form.permission ? canUpdate : canCreate) && <PermissionFormDialog permission={form.permission} onClose={() => setForm(null)} onSaved={(message, changed) => {

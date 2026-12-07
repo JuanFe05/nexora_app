@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../toast/toast-provider";
 import { DataTable, type DataTableProps } from "./data-table";
-import { RowActionButton } from "./row-action-button";
+import { Pencil, Trash2 } from "lucide-react";
+import { ActionIconButton } from "../action-icon-button";
 
 afterEach(cleanup);
 type Row = { id: string; name: string };
@@ -34,7 +35,7 @@ describe("DataTable", () => {
 
   it("uses brand hover for editing while retaining destructive hover and equal icon dimensions", () => {
     const edit = vi.fn();
-    render(<><RowActionButton aria-label="Editar Ana" onClick={edit} /><RowActionButton variant="danger" aria-label="Eliminar Ana" /></>);
+    render(<><ActionIconButton icon={Pencil} label="Editar Ana" onClick={edit} /><ActionIconButton icon={Trash2} tone="danger" label="Eliminar Ana" /></>);
     const editButton = screen.getByRole("button", { name: "Editar Ana" });
     const deleteButton = screen.getByRole("button", { name: "Eliminar Ana" });
     expect(editButton).toHaveClass("hover:bg-brand-50", "hover:text-brand-500", "dark:hover:bg-brand-500/15", "dark:hover:text-brand-400");
@@ -51,7 +52,7 @@ describe("DataTable", () => {
 
   it("renders typed columns, rows, description, header slot and trailing labelled actions", () => {
     const edit = vi.fn();
-    render(<DataTable {...props({ headerAction: <button>Nuevo</button>, rowActions: row => <RowActionButton aria-label={`Editar ${row.name}`} onClick={edit}>E</RowActionButton> })} />);
+    render(<DataTable {...props({ headerAction: <button>Nuevo</button>, rowActions: row => <ActionIconButton icon={Pencil} label={`Editar ${row.name}`} onClick={edit}>E</ActionIconButton> })} />);
     expect(screen.getByRole("table", { name: "Usuarios" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Nombre" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Acciones" })).toBeInTheDocument();
@@ -133,7 +134,7 @@ describe("DataTable", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Mostrando 21 a 25 de 25 registros");
   });
   it("supports an sr-only column header and danger action styling", () => {
-    render(<DataTable {...props({ columns: [{ id: "action", header: "Acción", srOnlyHeader: true, cell: () => <RowActionButton variant="danger" aria-label="Eliminar">X</RowActionButton> }] })} />);
+    render(<DataTable {...props({ columns: [{ id: "action", header: "Acción", srOnlyHeader: true, cell: () => <ActionIconButton icon={Trash2} tone="danger" label="Eliminar">X</ActionIconButton> }] })} />);
     expect(screen.getByText("Acción")).toHaveClass("sr-only");
     expect(screen.getByRole("button", { name: "Eliminar" })).toHaveClass("text-red-500");
   });

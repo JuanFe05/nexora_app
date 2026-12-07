@@ -133,7 +133,7 @@ export function ModeratorFeesFormDialog({ fee, onClose, onSaved }: Props) {
           </form>
         </div>
         <DialogFooter className="border-t border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-900/30">
-          <Button type="button" variant="outline" size="lg" disabled={pending} className="focus-visible:ring-brand-500/20" onClick={onClose}>Cancelar</Button>
+          <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onClose}>Cancelar</Button>
           <Button type="submit" form="moderator-fees-form" size="lg" disabled={pending} aria-label={pending ? "Guardando…" : "Guardar"}>
             {pending && <Spinner aria-label="Guardando" />}{pending ? "Guardando…" : "Guardar"}
           </Button>

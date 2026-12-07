@@ -11,7 +11,7 @@ import { listUsers } from "../api/users-api";
 import { userError } from "../api/user-error";
 import { DeleteUserDialog } from "../components/delete-user-dialog";
 import { ResetPasswordDialog } from "../components/reset-password-dialog";
-import { UserActionButton } from "../components/user-action-button";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
 
 import { UserDrawer } from "../components/user-drawer";
 import { userColumns } from "../components/user-columns";
@@ -38,10 +38,10 @@ export default function UsersPage() {
       headerAction={permissions.create ? <Button type="button" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
       emptyState={{ title: "No hay usuarios", description: "Crea el primer usuario para comenzar." }}
       rowActions={user => <div className="flex items-center gap-2">
-        {canEdit && <UserActionButton label={`Editar ${user.nombre_usuario}`} tooltip="Editar usuario" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></UserActionButton>}
-        <UserActionButton label={`Gestionar accesos de ${user.nombre_usuario}`} tooltip="Gestionar accesos" onClick={() => setAccess(user)}><ShieldCheck aria-hidden="true" /></UserActionButton>
-        {permissions.resetPassword && <UserActionButton label={`Restablecer contraseña de ${user.nombre_usuario}`} tooltip="Restablecer contraseña" onClick={() => setResetting(user)}><KeyRound aria-hidden="true" /></UserActionButton>}
-        {permissions.delete && <UserActionButton label={`Eliminar ${user.nombre_usuario}`} tooltip="Eliminar usuario" tone="danger" onClick={() => setDeleting(user)}><Trash2 aria-hidden="true" /></UserActionButton>}
+        {canEdit && <ActionIconButton label={`Editar ${user.nombre_usuario}`} tooltip="Editar usuario" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></ActionIconButton>}
+        <ActionIconButton label={`Gestionar accesos de ${user.nombre_usuario}`} tone="security" tooltip="Gestionar accesos" onClick={() => setAccess(user)}><ShieldCheck aria-hidden="true" /></ActionIconButton>
+        {permissions.resetPassword && <ActionIconButton label={`Restablecer contraseña de ${user.nombre_usuario}`} tone="security" tooltip="Restablecer contraseña" onClick={() => setResetting(user)}><KeyRound aria-hidden="true" /></ActionIconButton>}
+        {permissions.delete && <ActionIconButton label={`Eliminar ${user.nombre_usuario}`} tooltip="Eliminar usuario" tone="danger" onClick={() => setDeleting(user)}><Trash2 aria-hidden="true" /></ActionIconButton>}
       </div>}
     />
     {editor && <UserDrawer user={editor.user} onClose={() => setEditor(null)} onFailed={query.reload} onSaved={() => {

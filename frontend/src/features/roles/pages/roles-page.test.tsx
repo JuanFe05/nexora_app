@@ -350,7 +350,8 @@ describe("Roles page", () => {
     expect(button).toHaveClass("text-red-500", "hover:bg-red-50", "hover:text-red-600", "dark:text-red-400", "dark:hover:bg-red-500/10");
     const icon = button.querySelector("svg")!;
     expect(icon).toHaveAttribute("aria-hidden", "true");
-    expect(icon.querySelector("path")).toHaveAttribute("d", expect.stringContaining("M6.541 3.792"));
+    expect(icon).toHaveClass("lucide-trash-2", "size-5");
+    expect(icon.querySelector('path[d="M10 11v6"]')).toBeInTheDocument();
     await userEvent.click(button);
     const dialog = screen.getByRole("alertdialog", { name: "Eliminar rol" });
     expect(within(dialog).getByText("¿Eliminar el rol Ventas? Esta acción no se puede deshacer.")).toBeVisible();

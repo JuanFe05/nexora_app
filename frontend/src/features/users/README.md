@@ -15,7 +15,7 @@ Roles y Permisos. Los iconos de controles y acciones se conservan. Columnas:
 **Acciones** (iconos con tooltip: Editar usuario, Gestionar accesos, Restablecer contraseña y Eliminar usuario). El nombre completo reúne las partes
 no vacías y usa «—» si faltan todas. Los roles usan `Badge variant="brand"` de texto,
 sin iconos, o «Sin roles»; el estado usa `StatusBadge` semántico.
-Buscador, tamaños **10/25/50/100**, paginación y `UserActionButton` son compartidos.
+Buscador, tamaños **10/25/50/100**, paginación y `ActionIconButton` son compartidos.
 
 ## Permisos y uso
 
@@ -108,3 +108,14 @@ Iconos de `lucide-react` (Pencil, ShieldCheck, KeyRound, Trash2, TriangleAlert, 
 Las cuatro acciones comparten tamaño 40 px, icono 20 px, radio, borde de 1 px y fondo inicial sutil en ambos temas, con un único contenedor flex y gap-2. Usan transition-all duration-200 ease-in-out, hover:scale-105 y foco visible común; eliminar solo cambia colores.
 La papelera solo abre ConfirmDialog (danger), con advertencia destacada, usuario y consecuencias permanentes. **Cancelar** no elimina; **Eliminar usuario** confirma una única petición, con bloqueo mientras está pendiente y conservación de los conflictos del backend.
 Verificación: `npx vitest run src/features/users src/routes src/components/ui`, `npm exec -- tsc --noEmit --incremental false -p tsconfig.app.json`, `npm run lint`. Se requiere comprobación visual móvil y ambos temas; jsdom no verifica dimensiones reales.
+
+## Estándar de botones (S12)
+
+- Primario: `Button variant="default"` (implícito): Nuevo usuario/permiso/rol, Buscar/Consultar, Guardar y Confirmar no destructivo.
+- Secundario: `outline`: Cancelar, Limpiar y acciones auxiliares.
+- Terciario: `ghost`: acciones discretas; `link` para enlaces.
+- Destructivo: `destructive`: Eliminar en confirmaciones; el icono de fila usa `ActionIconButton tone="danger"` y solo abre el diálogo.
+- Usar tamaños de ui/button sin redefinir altura, tipografía o radio. El tamaño normal es h-10; sm/xs y lg son variantes para controles compactos y formularios amplios. Mantener parejas del footer del mismo tamaño.
+- `ActionIconButton` centraliza size-9, iconos size-5, foco y animación, sin fondo/borde permanente; default/security, danger y success solo cambian colores. Tooltip integrado; nombres accesibles conservados.
+
+Auditoría: altas, formularios y confirmaciones IAM reutilizan las variantes correctas. Cuotas moderadoras usa lg tanto para Guardar como Cancelar (formulario amplio), pero Cancelar sobrescribía el color del foco de outline; se elimina esa sobrescritura. Las acciones de exportación/búsqueda de estadísticas son controles generales, no acciones por registro. No se encontraron otros iconos de acción por registro fuera de las cuatro tablas migradas.

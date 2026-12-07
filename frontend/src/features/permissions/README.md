@@ -16,7 +16,7 @@ sin iconos; una descripción nula se presenta como «—».
 
 `DataTable`/`usePagedQuery` comparten buscador, tamaños **10/25/50/100**, resumen y
 paginación. La búsqueda se limita a 100 caracteres y consulta al servidor tras
-300 ms. `RowActionButton` conserva los nombres accesibles de editar/eliminar;
+300 ms. `ActionIconButton` conserva los nombres accesibles de editar/eliminar;
 **Nuevo permiso** mantiene su `PlusIcon` decorativo. Carga, error con reintento,
 catálogo vacío y búsqueda sin resultados conservan sus estados existentes.
 

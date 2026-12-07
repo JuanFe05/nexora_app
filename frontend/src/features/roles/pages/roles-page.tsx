@@ -1,6 +1,8 @@
+import { Pencil, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
 import { useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { DataTable, RowActionButton, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
+import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
 import { KeyIcon, LockIcon, PlusIcon, UsersIcon } from "@/icons";
@@ -62,8 +64,8 @@ export default function RolesPage() {
   return <div className="space-y-6">
     <PageHeader icon={<LockIcon />} title="Administración de roles" description="Define los roles y los permisos que otorgan." />
     <DataTable title="Roles" columns={columns} rows={query.items} getRowId={row => row.id} loading={query.loading} error={query.error ? { message: roleErrorMessage(query.error), onRetry: query.reload } : null} total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize} search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar roles" headerAction={canCreate ? <Button onClick={() => openDrawer(null)}><PlusIcon aria-hidden="true" />Nuevo rol</Button> : undefined} emptyState={{ title: "No hay roles", description: "Crea el primer rol para comenzar." }} rowActions={row => <>
-      {canEdit && <RowActionButton aria-label={`Editar ${row.nombre}`} onClick={() => openDrawer(row)} />}
-      {canDelete && canDeleteRole(row.codigo) && <RowActionButton variant="danger" aria-label={`Eliminar ${row.nombre}`} onClick={() => { setDeleting(row); }} />}
+      {canEdit && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar ${row.nombre}`} onClick={() => openDrawer(row)} />}
+      {canDelete && canDeleteRole(row.codigo) && <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar ${row.nombre}`} onClick={() => { setDeleting(row); }} />}
     </>} />
     {drawer && <RoleDrawer role={drawer.role} onClose={() => setDrawer(null)} onReload={query.reload} onSuccess={created => { setDrawer(null); toast.success(created ? "Rol creado correctamente." : "Rol actualizado correctamente."); }} />}
     <ConfirmDialog open={deleting !== null} onOpenChange={open => { if (!open && !pendingDelete) setDeleting(null); }} title="Eliminar rol" description={<><span>¿Eliminar el rol {deleting?.nombre}? Esta acción no se puede deshacer.</span>{assignmentWarning && <span className="mt-2 block font-medium text-warning-600 dark:text-warning-400">{assignmentWarning}</span>}</>} confirmLabel="Eliminar" variant="danger" pending={pendingDelete} onConfirm={() => { void confirmDelete(); }} />

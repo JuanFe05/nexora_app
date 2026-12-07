@@ -15,7 +15,7 @@ secundaria. Los iconos de controles y acciones se conservan. Columnas: **Código
 `CountIndicator`: `KeyIcon` para permisos, `UsersIcon` para usuarios, incluyendo `0`
 y etiquetas accesibles singulares/plurales. Los códigos de permisos completos quedan
 en `title`; el contador de usuarios mantiene alineación derecha y cifras tabulares.
-Buscador, tamaños **10/25/50/100**, paginación y `RowActionButton` son compartidos.
+Buscador, tamaños **10/25/50/100**, paginación y `ActionIconButton` son compartidos.
 
 ## Acciones y permisos
 
