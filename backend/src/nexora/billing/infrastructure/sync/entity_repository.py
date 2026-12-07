@@ -1,0 +1,183 @@
+"""Batch source-owned PostgreSQL upserts and foreign-key resolution."""
+
+from collections import defaultdict
+from collections.abc import Iterable
+from itertools import groupby, islice
+from typing import Any
+
+from sqlalchemy import Table, func, literal_column, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from nexora.billing.application.sync.rows import BatchResult, Key, Record, Reference, source_hash
+from nexora.billing.domain.sync import SyncEntity as E
+from nexora.billing.infrastructure.persistence.models import (
+    AdmissionModel,
+    CompanyModel,
+    CompanyTypeModel,
+    DocumentTypeModel,
+    PatientModel,
+    SexModel,
+    SourceStatusModel,
+    TransactionModel,
+)
+
+BATCH_SIZE = 500
+_TARGETS: dict[E, tuple[Table, tuple[str, ...]]] = {
+    E.TIPOS_EMPRESAS: (CompanyTypeModel.__table__, ("id_origen",)),
+    E.TIPOS_DOCUMENTOS: (DocumentTypeModel.__table__, ("codigo_tipo_documento",)),
+    E.SEXOS: (SexModel.__table__, ("codigo_sexo",)),
+    E.ESTADOS_ORIGEN: (SourceStatusModel.__table__, ("codigo_estado_origen",)),
+    E.EMPRESAS: (CompanyModel.__table__, ("id_origen",)),
+    E.PACIENTES: (PatientModel.__table__, ("id_tipo_documento", "numero_documento")),
+    E.ADMISIONES: (AdmissionModel.__table__, ("id_origen",)),
+    E.TRANSACCIONES: (TransactionModel.__table__, ("id_origen",)),
+}
+_OPERATIONAL_UNIQUES = {
+    E.ADMISIONES: ("uq_admisiones_numero_admision", "numero_admision"),
+    E.TRANSACCIONES: ("uq_transacciones_numero_transaccion", "numero_transaccion"),
+}
+
+
+def _keys(columns: list[Any], keys: set[Key]) -> Any:
+    if len(columns) == 1:
+        return columns[0].in_([key[0] for key in keys])
+    return tuple_(*columns).in_(keys)
+
+
+async def _lookup(session: AsyncSession, entity: E, keys: set[Key]) -> dict:
+    table, names = _TARGETS[entity]
+    origin = table
+    columns = [table.c[name] for name in names]
+    if entity == E.PACIENTES:
+        docs, _ = _TARGETS[E.TIPOS_DOCUMENTOS]
+        origin = table.join(docs, table.c.id_tipo_documento == docs.c.id_tipo_documento)
+        columns[0] = docs.c.codigo_tipo_documento
+    id_column = next(iter(table.primary_key.columns))
+    rows = await session.execute(
+        select(*columns, id_column).select_from(origin).where(_keys(columns, keys))
+    )
+    return {tuple(row[:-1]): row[-1] for row in rows}
+
+
+async def _resolve(
+    session: AsyncSession, records: list[Record], result: BatchResult
+) -> Iterable[Record]:
+    keys: dict[E, set[Key]] = defaultdict(set)
+    for record in records:
+        for ref in record.values.values():
+            if isinstance(ref, Reference) and not (ref.optional and None in ref.key):
+                keys[ref.entity].add(ref.key)
+    lookups = {entity: await _lookup(session, entity, needed) for entity, needed in keys.items()}
+    resolved = []
+    for record in records:
+        values = record.values.copy()
+        for column, ref in record.values.items():
+            if not isinstance(ref, Reference):
+                continue
+            value = lookups.get(ref.entity, {}).get(ref.key)
+            if value is None and not (ref.optional and None in ref.key):
+                result.reject(record.position, f"Referencia de origen desconocida: {column}")
+                break
+            values[column] = value
+        else:
+            resolved.append(Record(record.position, values, record.insert_only))
+    return resolved
+
+
+async def upsert_entity(
+    session: AsyncSession, entity: E, records: Iterable[Record], result: BatchResult
+) -> None:
+    records = iter(records)
+    while batch := list(islice(records, BATCH_SIZE)):
+        resolved = list(await _resolve(session, batch, result))
+        if resolved:
+            await _upsert_batch(session, entity, resolved, result)
+
+
+async def _upsert_batch(
+    session: AsyncSession, entity: E, records: list[Record], result: BatchResult
+) -> None:
+    table, names = _TARGETS[entity]
+    keys = [tuple(record.values[name] for name in names) for record in records]
+    columns = [table.c[name] for name in names]
+    hashed = "hash_origen" in table.c
+    source_columns = list(records[0].values)
+    compared = ["hash_origen"] if hashed else source_columns
+    old = await session.execute(
+        select(*columns, *(table.c[name] for name in compared)).where(_keys(columns, set(keys)))
+    )
+    existing = {tuple(row[: len(names)]): tuple(row[len(names) :]) for row in old}
+    pending = []
+    for key, record in zip(keys, records, strict=True):
+        values = record.values.copy()
+        if hashed:
+            values["hash_origen"] = source_hash(values)
+        previous = existing.get(key)
+        if previous is not None and (
+            record.insert_only or previous == tuple(values[name] for name in compared)
+        ):
+            result.unchanged += 1
+            continue
+        pending.append((record, previous is None, values))
+
+    # Group adjacent insert-only records separately without changing source order.
+    for insert_only, group in groupby(pending, key=lambda item: item[0].insert_only):
+        await _write(session, entity, list(group), insert_only, result)
+
+
+def _statement(entity: E, rows: list[dict[str, Any]], insert_only: bool) -> Any:
+    table, names = _TARGETS[entity]
+    stamps = {"fecha_sincronizacion": func.now()}
+    # Use the database default, not the ORM's equivalent client-side default.
+    management = (
+        {"id_estado_gestion": literal_column("DEFAULT")}
+        if entity in (E.ADMISIONES, E.TRANSACCIONES)
+        else {}
+    )
+    stmt = insert(table).values([{**values, **stamps, **management} for values in rows])
+    if insert_only:
+        return stmt.on_conflict_do_nothing(index_elements=names)
+    updates = {name: stmt.excluded[name] for name in rows[0] if name not in names}
+    changed = (
+        table.c.hash_origen.is_distinct_from(stmt.excluded.hash_origen)
+        if "hash_origen" in table.c
+        else None
+    )
+    return stmt.on_conflict_do_update(
+        index_elements=names,
+        set_={**updates, **stamps, "fecha_actualizacion": func.now()},
+        where=changed,
+    )
+
+
+async def _write(
+    session: AsyncSession,
+    entity: E,
+    pending: list[tuple[Record, bool, dict[str, Any]]],
+    insert_only: bool,
+    result: BatchResult,
+) -> None:
+    constraint = _OPERATIONAL_UNIQUES.get(entity)
+    try:
+        statement = _statement(entity, [row for _, _, row in pending], insert_only)
+        if constraint:
+            async with session.begin_nested():
+                await session.execute(statement)
+        else:
+            await session.execute(statement)
+    except IntegrityError as exc:
+        # Only the secondary operational number UK is a recoverable row error.
+        diag = getattr(exc.orig, "diag", None)
+        if not constraint or getattr(diag, "constraint_name", None) != constraint[0]:
+            raise
+        if len(pending) == 1:
+            result.reject(pending[0][0].position, f"Valor duplicado: {constraint[1]}")
+        else:
+            for item in pending:
+                await _write(session, entity, [item], insert_only, result)
+    else:
+        inserted = sum(is_new for _, is_new, _ in pending)
+        result.inserted += inserted
+        result.updated += len(pending) - inserted
