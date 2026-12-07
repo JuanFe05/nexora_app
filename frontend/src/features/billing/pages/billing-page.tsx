@@ -70,7 +70,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     className: catalogColumnClass(field, moneyFields.has(field) ? "text-right tabular-nums" : undefined),
   }));
   const fetcher = useMemo(() => createBillingFetcher<BillingRow>(resource, searchable), [resource, searchable]);
-  const query = usePagedQuery({ fetcher, initialPageSize: 25 });
+  const query = usePagedQuery({ fetcher, initialPageSize: 10 });
 
   return (
     <div className="space-y-6">

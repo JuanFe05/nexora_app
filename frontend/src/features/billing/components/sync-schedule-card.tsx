@@ -4,7 +4,7 @@ import type { SyncSchedule } from "../sync-types";
 export function SyncScheduleCard({ schedule, loading, error }: { schedule?: SyncSchedule; loading: boolean; error?: string }) {
   const active = schedule?.estado === "ACTIVA";
   return (
-    <section aria-labelledby="billing-sync-schedule" className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700 dark:border-gray-800 dark:bg-white/3 dark:text-gray-300">
+    <section aria-labelledby="billing-sync-schedule" className="shrink-0 space-y-2 rounded-2xl border border-gray-200 bg-white p-4 text-sm text-gray-700 dark:border-gray-800 dark:bg-white/3 dark:text-gray-300">
       <h2 id="billing-sync-schedule" className="text-lg font-semibold text-gray-800 dark:text-white/90">Programación automática</h2>
       {loading && <p role="status">Cargando la programación…</p>}
       {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}

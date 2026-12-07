@@ -32,18 +32,20 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   compact?: boolean;
   /** Shows the report query status in the header and excludes stale totals after an error. */
   stableQueryLayout?: boolean;
+  /** Fills the height of a flex parent: the card never grows past it and rows scroll inside the table. */
+  fillHeight?: boolean;
 };
 
-export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = [10, 25, 50, 100], compact = false, stableQueryLayout = false, ...header }: DataTableProps<TRow>) {
+export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = [10, 25, 50, 100], compact = false, stableQueryLayout = false, fillHeight = false, ...header }: DataTableProps<TRow>) {
   const colSpan = columns.length + (rowActions ? 1 : 0);
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);
   return (
-    <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+    <section className={cn("overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex min-h-0 flex-1 flex-col")}>
       <CardHeader {...header} description={stableQueryLayout && loading ? "Consultando registros…" : header.description} pageSizeOptions={pageSizeOptions} />
-      <div className="custom-scrollbar w-full overflow-x-auto">
+      <div className={cn("custom-scrollbar w-full", fillHeight ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto")}>
         <Table aria-label={header.title} aria-busy={loading}>
-          <TableHeader className="border-y border-gray-100 dark:border-gray-800">
+          <TableHeader className={cn("border-y border-gray-100 dark:border-gray-800", fillHeight && "sticky top-0 z-10 bg-white dark:bg-gray-900")}>
             <TableRow>
               {columns.map(column => <TableCell key={column.id} isHeader className={cn("h-11 px-5 py-3 text-start font-normal whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400", compact ? "text-xs" : "text-sm", column.className)}><span className={column.srOnlyHeader ? "sr-only" : undefined}>{column.header}</span></TableCell>)}
               {rowActions && <TableCell isHeader className="px-5 py-3 sm:px-6"><span className="sr-only">Acciones</span></TableCell>}

@@ -6,6 +6,7 @@ import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/use-auth";
 import { PERMISSIONS } from "@/features/auth/permissions";
+import { useViewportFill } from "@/components/layout/app-layout/viewport-fill";
 import { RefreshCwIcon } from "@/icons";
 import { getSyncRuns, getSyncSchedule } from "../api/billing-api";
 import { ManualSyncDialog } from "../components/manual-sync-dialog";
@@ -46,10 +47,12 @@ export function BillingSyncPage() {
     if (!schedule.pending) schedule.reload();
   });
 
+  useViewportFill();
+
   return (
-    <div className="space-y-6">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <PageMeta description={description} />
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-4">
         <PageHeader title={billingSync.title} description={description} icon={RefreshCwIcon} />
         {canExecute && <Button type="button" onClick={event => {
           event.currentTarget.focus();
@@ -67,6 +70,7 @@ export function BillingSyncPage() {
       <DataTable
         compact
         stableQueryLayout
+        fillHeight
         title={billingSync.title}
         columns={historyColumns}
         rows={rows}

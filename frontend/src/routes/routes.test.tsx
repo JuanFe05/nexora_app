@@ -157,12 +157,12 @@ describe("Facturación", () => {
     expect(await table.findByRole("cell", { name: value })).toBeVisible();
     expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
-    expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=25&offset=0`, { signal: expect.any(AbortSignal) });
+    expect(httpClient.get).toHaveBeenCalledWith(`/billing/${endpoint}?limit=${isSync ? 25 : 10}&offset=0`, { signal: expect.any(AbortSignal) });
     if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
     if (["catalogos/admisiones", "catalogos/transacciones", "catalogos/empresas", "catalogos/pacientes"].includes(path)) {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-        `/billing/${endpoint}?limit=25&offset=0&q=Ana+%26+Jos%C3%A9`, { signal: expect.any(AbortSignal) },
+        `/billing/${endpoint}?limit=10&offset=0&q=Ana+%26+Jos%C3%A9`, { signal: expect.any(AbortSignal) },
       ));
     } else {
       expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
@@ -179,13 +179,37 @@ describe("Facturación", () => {
     auth.permissions = [billingPermissions[0]];
     vi.mocked(httpClient.get)
       .mockResolvedValueOnce({ items: [{ id: 1, nombre_empresa: "Primera" }], total: 26, limit: 25, offset: 0 })
-      .mockResolvedValueOnce({ items: [{ id: 26, nombre_empresa: "Segunda" }], total: 26, limit: 25, offset: 25 });
+      .mockResolvedValueOnce({ items: [{ id: 26, nombre_empresa: "Segunda" }], total: 26, limit: 10, offset: 10 });
     mount("/facturacion/catalogos/empresas");
     expect(await screen.findByRole("cell", { name: "Primera" })).toBeVisible();
     fireEvent.click(screen.getByLabelText("Página 2"));
     expect(await screen.findByRole("cell", { name: "Segunda" })).toBeVisible();
     expect(screen.queryByRole("cell", { name: "Primera" })).not.toBeInTheDocument();
-    expect(httpClient.get).toHaveBeenLastCalledWith("/billing/catalogs/empresas?limit=25&offset=25", { signal: expect.any(AbortSignal) });
+    expect(httpClient.get).toHaveBeenLastCalledWith("/billing/catalogs/empresas?limit=10&offset=10", { signal: expect.any(AbortSignal) });
+  });
+
+  it("Sincronización de Datos ajusta la tarjeta de la tabla al alto disponible y desplaza solo dentro de ella", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[1]];
+    vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
+      ? { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, dias_solapamiento: 30 }
+      : { items: [], total: 0, limit: 25, offset: 0 });
+    mount("/facturacion/sincronizacion");
+    const table = await screen.findByRole("table", { name: "Sincronización de Datos" });
+    expect(table.closest("section")).toHaveClass("min-h-0", "flex-1", "flex-col");
+    expect(table.parentElement).toHaveClass("overflow-auto", "min-h-0", "flex-1");
+  });
+
+  it("los catálogos inician con 10 registros por página y no fuerzan la altura de la tarjeta", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+    mount("/facturacion/catalogos/empresas");
+    const table = await screen.findByRole("table", { name: "Empresas" });
+    expect(httpClient.get).toHaveBeenCalledWith("/billing/catalogs/empresas?limit=10&offset=0", { signal: expect.any(AbortSignal) });
+    expect(table.closest("section")).not.toHaveClass("flex-1");
+    expect(table.parentElement).toHaveClass("overflow-x-auto");
+    expect(table.parentElement).not.toHaveClass("overflow-auto");
   });
 
   it("muestra fechas legibles en America/Bogota, valores monetarios y sin columna ID en admisiones", async () => {
