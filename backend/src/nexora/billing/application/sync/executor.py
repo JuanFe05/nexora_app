@@ -4,7 +4,6 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -28,14 +27,12 @@ class SyncRunExecutor:
         *,
         session_factory: async_sessionmaker[AsyncSession],
         reader: SqlServerReader,
-        sql_dir: Path,
         timezone: ZoneInfo = _BOGOTA,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._factory = session_factory
         self._runs = RunRepository(session_factory)
         self._reader = reader
-        self._sql_dir = sql_dir
         self._timezone = timezone
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
 
@@ -106,13 +103,9 @@ class SyncRunExecutor:
             if origin not in entities:
                 continue
             try:
-                query = load_query(self._sql_dir, origin)
+                query = load_query(origin)
             except SqlTemplateError as exc:
                 failures[origin] = f"{origin}: {type(exc).__name__}: {exc}"
-                logger.error("Fallo de plantilla %s: %s", origin, type(exc).__name__)
-                continue
-            except (OSError, UnicodeError) as exc:
-                failures[origin] = f"{origin}: {type(exc).__name__}: plantilla no disponible"
                 logger.error("Fallo de plantilla %s: %s", origin, type(exc).__name__)
                 continue
             try:

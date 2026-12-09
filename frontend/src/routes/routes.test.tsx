@@ -194,7 +194,7 @@ describe("Facturación", () => {
     expect(httpClient.get).toHaveBeenLastCalledWith("/billing/catalogs/empresas?limit=10&offset=10", { signal: expect.any(AbortSignal) });
   });
 
-  it("Sincronización de Datos adapta la tarjeta de la tabla a sus registros y desplaza solo dentro de ella cuando no caben", async () => {
+  it("Sincronización de Datos muestra todos los registros de la página sin scroll vertical propio", async () => {
     auth.roles = ["ADMINISTRADOR"];
     auth.permissions = [billingPermissions[1]];
     vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
@@ -202,10 +202,9 @@ describe("Facturación", () => {
       : { items: [], total: 0, limit: 25, offset: 0 });
     mount("/facturacion/sincronizacion");
     const table = await screen.findByRole("table", { name: "Sincronización de Datos" });
-    expect(table.closest("section")).toHaveClass("min-h-0", "max-h-full", "flex-col");
-    expect(table.closest("section")).not.toHaveClass("flex-1");
-    expect(table.parentElement).toHaveClass("overflow-auto", "min-h-0");
-    expect(table.parentElement).not.toHaveClass("flex-1");
+    expect(table.closest("section")).not.toHaveClass("max-h-full");
+    expect(table.parentElement).toHaveClass("overflow-x-auto");
+    expect(table.parentElement).not.toHaveClass("overflow-auto");
   });
 
   it("los catálogos inician con 10 registros por página y no fuerzan la altura de la tarjeta", async () => {

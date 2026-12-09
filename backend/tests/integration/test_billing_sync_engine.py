@@ -1,6 +1,5 @@
 import asyncio
 from datetime import UTC, date, datetime
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,7 +24,6 @@ from nexora.billing.infrastructure.sync import entity_repository
 from nexora.billing.infrastructure.sync.postgres_lock import SYNC_ADVISORY_LOCK_KEY
 from nexora.integration_management.application.ports import ExternalQueryFailed
 
-SQL_DIR = Path(__file__).resolve().parents[3] / "data_ips"
 START, END = date(2026, 12, 1), date(2026, 12, 3)
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
 COUNTS = ("read_count", "inserted_count", "updated_count", "unchanged_count", "error_count")
@@ -112,9 +110,7 @@ async def claim(factory, scope):
 
 
 def executor(factory, reader):
-    return SyncRunExecutor(
-        session_factory=factory, reader=reader, sql_dir=SQL_DIR, clock=lambda: NOW
-    )
+    return SyncRunExecutor(session_factory=factory, reader=reader, clock=lambda: NOW)
 
 
 async def result(factory, run_id, status):

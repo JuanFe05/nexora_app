@@ -31,7 +31,6 @@ def build_worker(container: Container) -> SyncExecutor:
             container.database.engine, expire_on_commit=False, autoflush=False
         ),
         reader=container.sqlserver,
-        sql_dir=container.settings.sync_sql_dir,
         timezone=ZoneInfo(container.settings.sync_timezone),
         clock=container.clock.now,
     )

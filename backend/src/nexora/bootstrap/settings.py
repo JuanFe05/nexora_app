@@ -65,7 +65,6 @@ class Settings(BaseSettings):
     sync_timezone: str = "America/Bogota"
     sync_auto_lookback_days: int = Field(default=30, ge=0, le=365)
     sync_poll_interval_seconds: int = Field(default=5, ge=1, le=300)
-    sync_sql_dir: Path = _REPO_ROOT / "data_ips"
 
     jwt_secret: SecretStr = SecretStr(DEVELOPMENT_JWT_SECRET)
     jwt_algorithm: str = "HS256"

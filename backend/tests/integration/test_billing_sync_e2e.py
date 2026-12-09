@@ -1,6 +1,5 @@
 """End to end: HTTP request -> queue claim -> executor -> history API (fake SQL Server only)."""
 
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,7 +10,6 @@ from nexora.billing.application.sync.executor import SyncRunExecutor
 from nexora.billing.worker.queue import WorkerQueue
 from tests.integration.test_billing_api import RUNS, role_headers
 
-SQL_DIR = Path(__file__).resolve().parents[3] / "data_ips"
 BODY = {"alcance": "ADMISIONES", "fecha_inicial": "2026-12-01", "fecha_final": "2026-12-03"}
 ORDER = [
     "tipos_empresas",
@@ -67,9 +65,7 @@ async def _run_worker_once(engine, reader: FakeSqlServer) -> UUID | None:
     run_id = await WorkerQueue(engine).claim_next_pending()
     if run_id is not None:
         factory = async_sessionmaker(engine, expire_on_commit=False)
-        await SyncRunExecutor(session_factory=factory, reader=reader, sql_dir=SQL_DIR).execute(
-            run_id
-        )
+        await SyncRunExecutor(session_factory=factory, reader=reader).execute(run_id)
     return run_id
 
 

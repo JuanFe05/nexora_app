@@ -13,7 +13,7 @@ FastAPI ── solo valida y registra; nunca ejecuta la sincronización ni abre 
 PostgreSQL  billing.ejecuciones_sincronizacion (+ _detalle, sincronizacion_worker_estado)
    ▲                                  │ claim atómico (FOR UPDATE SKIP LOCKED)
    │                                  ▼
-Worker independiente (`python -m nexora.billing.worker`, servicio `billing-worker`)
+Worker independiente (`python -m nexora.billing.worker`)
    ├─ APScheduler: cron diario 06:00 America/Bogota (sin job store)
    ├─ Poller cada NEXORA_SYNC_POLL_INTERVAL_SECONDS: latido + toma ejecuciones PENDING
    └─ SyncRunExecutor ── lee SQL Server (solo lectura) ── upsert en PostgreSQL
@@ -108,7 +108,7 @@ Las credenciales de SQL Server (`NEXORA_MSSQL_*`) se leen del entorno y no se es
 
 ## Operación
 
-- Levantar: `docker compose up -d billing-worker` (depende de `postgres` y `migrate`).
+- El servicio `billing-worker` ya no forma parte de `docker-compose.yml`; el contenedor no se crea.
 - Salud: `python -m nexora.billing.worker --healthcheck` (éxito si el latido es reciente).
 - Permisos: `facturacion.sincronizacion.ver` (consultar) y `facturacion.sincronizacion.ejecutar` (solicitar manual);
   ambos solo para `ADMINISTRADOR` por defecto.

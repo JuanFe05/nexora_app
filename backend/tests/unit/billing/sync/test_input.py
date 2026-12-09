@@ -1,6 +1,5 @@
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -8,28 +7,29 @@ from sqlalchemy import text
 
 from nexora.billing.application.sync.rows import normalize_row
 from nexora.billing.domain.sync import SyncEntity
-from nexora.billing.infrastructure.sync.sql_loader import SqlTemplateError, load_query
-
-SQL_DIR = Path(__file__).resolve().parents[5] / "data_ips"
+from nexora.billing.infrastructure.sync.sql_loader import (
+    SqlTemplateError,
+    bind_template,
+    load_query,
+)
 
 
 @pytest.mark.parametrize("entity", [SyncEntity.ADMISIONES, SyncEntity.TRANSACCIONES])
 def test_real_query_binds(entity):
-    query = load_query(SQL_DIR, entity)
+    query = load_query(entity)
     assert set(text(query.sql).compile().params) == {"fecha_inicial", "fecha_final"}
 
 
-def test_loader_escapes_literal_binds_and_rejects_drift(tmp_path):
-    path = tmp_path / "Admisiones_Nexora.sql"
+def test_loader_escapes_literal_binds_and_rejects_drift():
+    name = "Admisiones_Nexora.sql"
     start = "DECLARE @fcha_inicio DATE = '20261201';"
-    path.write_text(start, encoding="utf-8-sig")
     with pytest.raises(SqlTemplateError, match="@fcha_fin"):
-        load_query(tmp_path, SyncEntity.ADMISIONES)
-    path.write_text(
+        bind_template(SyncEntity.ADMISIONES, name, start)
+    sql = bind_template(
+        SyncEntity.ADMISIONES,
+        name,
         start + "\nDECLARE @fcha_fin    DATE = '20261203';\nSELECT ':literal';",
-        encoding="utf-8-sig",
-    )
-    sql = load_query(tmp_path, SyncEntity.ADMISIONES).sql
+    ).sql
     assert set(text(sql).compile().params) == {"fecha_inicial", "fecha_final"}
     assert "SELECT ':literal';" in str(text(sql).compile())
 
