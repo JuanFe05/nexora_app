@@ -136,13 +136,21 @@ describe("Facturación", () => {
     },
   );
 
-  it("no registra una ruta para Envío Soportes", async () => {
+  it.each([
+    ["/facturacion/envio-soportes", "facturacion.soportes.ver", "COOR_FACTURACION"],
+    ["/configuracion/almacenamiento", "facturacion.almacenamiento.ver", null],
+  ])("protege %s con su permiso", async (path, permission, role) => {
+    auth.roles = role ? [role] : ["ADMINISTRADOR"];
+    auth.permissions = [];
+    let router = mount(path);
+    expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/");
+    cleanup();
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = billingPermissions;
-    const router = mount("/facturacion/soportes");
-    expect(await screen.findByRole("heading", { name: "ERROR" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/facturacion/soportes");
-    expect(httpClient.get).not.toHaveBeenCalled();
+    auth.permissions = [permission];
+    router = mount(path);
+    await waitFor(() => expect(router.state.location.pathname).toBe(path));
+    expect(screen.queryByRole("heading", { name: "Inicio" })).not.toBeInTheDocument();
   });
 
   it.each(billingPages)("muestra la página de solo lectura %s", async (path, title, endpoint, field, value) => {

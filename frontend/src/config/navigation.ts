@@ -13,7 +13,7 @@ import {
   type IconProps,
 } from "@/icons";
 import { PERMISSIONS, type PermissionCode } from "@/features/auth/permissions";
-import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingSync } from "@/features/billing/resources";
+import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
 
 const billingCatalogAccess = {
   requiredPermission: PERMISSIONS.facturacionCatalogosVer,
@@ -144,7 +144,12 @@ export const navigation: NavigationSection[] = [
       {
         label: "Operaciones",
         icon: ReceiptIcon,
-        items: [{ label: "Envío Soportes", locked: true, ...billingCatalogAccess }],
+        items: [{
+          label: "Envío de Soportes",
+          path: billingSupports.path,
+          requiredPermission: PERMISSIONS.facturacionSoportesVer,
+          requiredRole: BILLING_ALLOWED_ROLE,
+        }],
       },
       {
         label: "Catálogos",
@@ -192,6 +197,7 @@ export const navigation: NavigationSection[] = [
         icon: DocumentTextIcon,
         items: [
           { label: "Cuotas Moderadoras", path: "/configuracion/cuotas-moderadoras", requiredPermission: PERMISSIONS.moderatorFeesView },
+          { label: "Ruta de almacenamiento", path: billingStorage.path, requiredPermission: PERMISSIONS.facturacionAlmacenamientoVer },
         ],
       },
     ],

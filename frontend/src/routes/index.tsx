@@ -9,8 +9,10 @@ import {
   RequireRole,
 } from "@/features/auth/components/route-guards";
 import { PERMISSIONS } from "@/features/auth/permissions";
-import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingSync } from "@/features/billing/resources";
+import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
 
+const SupportDeliveryPage = lazy(() => import("@/features/billing/pages/support-delivery-page"));
+const StorageSettingsPage = lazy(() => import("@/features/billing/pages/storage-settings-page"));
 const BillingPage = lazy(() => import("@/features/billing/pages/billing-page"));
 
 const HomePage = lazy(() => import("@/pages/home"));
@@ -88,10 +90,18 @@ export const routes: RouteObject[] = [
                 })),
               },
               {
+                element: <RequirePermission permission={PERMISSIONS.facturacionSoportesVer} />,
+                children: [{ path: billingSupports.path, element: <SupportDeliveryPage /> }],
+              },
+              {
                 element: <RequirePermission permission={PERMISSIONS.facturacionSincronizacionVer} />,
                 children: [{ path: billingSync.path, element: <BillingPage key="sync" /> }],
               },
             ],
+          },
+          {
+            element: <RequirePermission permission={PERMISSIONS.facturacionAlmacenamientoVer} />,
+            children: [{ path: billingStorage.path, element: <StorageSettingsPage /> }],
           },
           {
             element: <RequirePermission permission={PERMISSIONS.moderatorFeesView} />,

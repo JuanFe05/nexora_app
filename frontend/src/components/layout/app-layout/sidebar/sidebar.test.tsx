@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -18,9 +17,9 @@ function mount(open = true, pathname = "/") {
   return render(<MemoryRouter initialEntries={[pathname]}><SidebarProvider defaultOpen={open}><AppSidebar /></SidebarProvider></MemoryRouter>);
 }
 
-const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
+const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver", "facturacion.soportes.ver"];
 
-it("muestra los tres grupos de Facturación y bloquea Envío Soportes", async () => {
+it("muestra los tres grupos de Facturación con Envío de Soportes navegable y sin icono", async () => {
   auth.permissions.push("pym_services.reports.bai_nutricion_cyd.view", ...billingPermissions);
   mount();
   const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
@@ -31,8 +30,8 @@ it("muestra los tres grupos de Facturación y bloquea Envío Soportes", async ()
   const groups = within(section).getAllByRole("button");
   expect(groups.map(button => button.getAttribute("aria-label"))).toEqual(["Operaciones", "Catálogos", "Sincronización"]);
   const expectedLeaves = [
-    ["Envío Soportes"],
-    ["Admisiones", "Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen"],
+    ["Envío de Soportes"],
+    ["Admisiones", "Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen", "Estados de gestión", "Estados de devoluciones", "Motivos de devoluciones"],
     ["Sincronización de Datos"],
   ];
   groups.forEach((button, index) => {
@@ -42,18 +41,10 @@ it("muestra los tres grupos de Facturación y bloquea Envío Soportes", async ()
     expect(panel).toBeVisible();
     expect(Array.from(panel?.querySelectorAll("li") ?? [], leaf => leaf.textContent)).toEqual(expectedLeaves[index]);
   });
-  const locked = within(section).getByText("Envío Soportes");
-  expect(locked).toHaveAttribute("aria-disabled", "true");
-  expect(locked).toHaveClass("cursor-not-allowed");
-  expect(locked.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  expect(locked.closest("a")).toBeNull();
-  expect(locked.tabIndex).toBe(0);
-  groups[0].focus();
-  await userEvent.tab();
-  expect(locked).toHaveFocus();
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Próximamente");
-  fireEvent.click(locked);
-  expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+  const link = within(section).getByRole("link", { name: "Envío de Soportes" });
+  expect(link).toHaveAttribute("href", "/facturacion/envio-soportes");
+  expect(link.querySelector("svg")).toBeNull();
+  expect(within(section).queryByText("Próximamente")).not.toBeInTheDocument();
 });
 
 it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
@@ -69,7 +60,8 @@ it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
 
 it.each([
   { permissions: [], groups: [] },
-  { permissions: [billingPermissions[0]], groups: ["Operaciones", "Catálogos"] },
+  { permissions: [billingPermissions[0]], groups: ["Catálogos"] },
+  { permissions: [billingPermissions[2]], groups: ["Operaciones"] },
   { permissions: [billingPermissions[1]], groups: ["Sincronización"] },
 ])("filtra los grupos de Facturación según los permisos del administrador: $permissions", ({ permissions, groups }) => {
   auth.permissions = permissions;
