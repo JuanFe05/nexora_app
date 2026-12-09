@@ -635,3 +635,45 @@ async def test_bogota_day_boundaries_use_local_midnight(client, admin, billing_d
         params={"fecha_inicial": "2026-12-06", "fecha_final": "2026-12-06"},
     )
     assert on_sixth.json()["items"] == []
+
+
+async def test_management_statuses_crud_respects_integrity(client, admin, billing_db):
+    listed = await client.get(f"{CATALOGS}/estados-gestion", headers=admin)
+    assert listed.status_code == 200
+    items = {item["codigo"]: item for item in listed.json()["items"]}
+    assert set(items) == {"PENDIENTE", "ENTREGADO", "NO_FACTURABLE", "DEVUELTO", "ANULADO"}
+
+    body = {"codigo": "en_revision", "nombre": "En revisión", "descripcion": None, "activo": True}
+    created = await client.post(f"{CATALOGS}/estados-gestion", headers=admin, json=body)
+    assert created.status_code == 201
+    assert created.json()["codigo"] == "EN_REVISION"
+    assert (
+        await client.post(f"{CATALOGS}/estados-gestion", headers=admin, json=body)
+    ).status_code == 409
+
+    item_url = f"{CATALOGS}/estados-gestion/{created.json()['id']}"
+    edited = await client.put(
+        item_url, headers=admin, json={**body, "nombre": "Revisión", "activo": False}
+    )
+    assert (edited.status_code, edited.json()["nombre"], edited.json()["activo"]) == (
+        200,
+        "Revisión",
+        False,
+    )
+    assert (await client.delete(item_url, headers=admin)).status_code == 204
+    assert (await client.delete(item_url, headers=admin)).status_code == 404
+
+    pending = f"{CATALOGS}/estados-gestion/{items['PENDIENTE']['id']}"
+    assert (await client.delete(pending, headers=admin)).status_code == 409
+
+
+async def test_return_statuses_catalog_lists_exactly_the_initial_ones(client, admin, billing_db):
+    response = await client.get(f"{CATALOGS}/estados-devoluciones", headers=admin)
+    assert response.status_code == 200
+    assert {(i["codigo"], i["nombre"]) for i in response.json()["items"]} == {
+        ("PENDIENTE", "Pendiente"),
+        ("EN_PROCESO", "En proceso"),
+        ("SUBSANADA", "Subsanada"),
+        ("REENVIADA", "Reenviada"),
+        ("CERRADA", "Cerrada"),
+    }

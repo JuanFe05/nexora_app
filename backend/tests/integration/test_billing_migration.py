@@ -166,13 +166,35 @@ def test_management_statuses_seeded_exactly(conn: Connection) -> None:
             ("ANULADO", "Anulado"),
         ]
     )
+    # The catalog is administrable: new codes are accepted, duplicated ones are not.
+    conn.execute(
+        text(
+            "INSERT INTO billing.estados_gestion (id_estado_gestion, codigo, nombre) "
+            "VALUES (gen_random_uuid(), 'OTRO', 'Otro')"
+        )
+    )
     with pytest.raises(IntegrityError):
         conn.execute(
             text(
                 "INSERT INTO billing.estados_gestion (id_estado_gestion, codigo, nombre) "
-                "VALUES (gen_random_uuid(), 'OTRO', 'Otro')"
+                "VALUES (gen_random_uuid(), 'OTRO', 'Otro 2')"
             )
         )
+
+
+def test_return_statuses_are_exactly_the_five_initial_ones(conn: Connection) -> None:
+    rows = conn.execute(
+        text("SELECT codigo, nombre FROM billing.estados_devoluciones ORDER BY codigo")
+    ).all()
+    assert sorted(rows) == sorted(
+        [
+            ("PENDIENTE", "Pendiente"),
+            ("EN_PROCESO", "En proceso"),
+            ("SUBSANADA", "Subsanada"),
+            ("REENVIADA", "Reenviada"),
+            ("CERRADA", "Cerrada"),
+        ]
+    )
 
 
 def test_new_admissions_and_transactions_start_pending(conn: Connection) -> None:

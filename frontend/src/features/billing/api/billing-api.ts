@@ -35,3 +35,17 @@ export function createBillingFetcher<Row>(resource: string, searchable: boolean,
     return httpClient.get<BillingPageResponse<Row>>(`/billing/${resource}?${params}`, { signal });
   };
 }
+
+export type OwnCatalogInput = { codigo: string; nombre: string; descripcion: string | null; activo: boolean };
+
+export function createOwnCatalogItem(slug: string, body: OwnCatalogInput) {
+  return httpClient.post<unknown>(`/billing/catalogs/${slug}`, { body });
+}
+
+export function updateOwnCatalogItem(slug: string, id: string, body: OwnCatalogInput) {
+  return httpClient.put<unknown>(`/billing/catalogs/${slug}/${id}`, { body });
+}
+
+export function deleteOwnCatalogItem(slug: string, id: string) {
+  return httpClient.delete<unknown>(`/billing/catalogs/${slug}/${id}`);
+}

@@ -115,13 +115,7 @@ class SourceStatusModel(_Synced, Base):
 
 class ManagementStatusModel(_Audit, Base):
     __tablename__ = "estados_gestion"
-    __table_args__ = (
-        CheckConstraint(
-            "codigo IN ('PENDIENTE','ENTREGADO','NO_FACTURABLE','DEVUELTO','ANULADO')",
-            name="codigo_valido",
-        ),
-        {"schema": SCHEMA},
-    )
+    __table_args__ = ({"schema": SCHEMA},)
     id: Mapped[UUID] = _id("id_estado_gestion")
     code: Mapped[str] = mapped_column("codigo", String(20), nullable=False, unique=True)
     name: Mapped[str] = mapped_column("nombre", String(50), nullable=False)
@@ -137,6 +131,20 @@ class ReturnStatusModel(_Audit, Base):
     id: Mapped[UUID] = _id("id_estado_devolucion")
     code: Mapped[str] = mapped_column("codigo", String(30), nullable=False, unique=True)
     name: Mapped[str] = mapped_column("nombre", String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column("descripcion", Text)
+    active: Mapped[bool] = mapped_column(
+        "estado", Boolean, nullable=False, server_default=text("true")
+    )
+
+
+class ReturnReasonModel(_Audit, Base):
+    """Motivo de devolucion: catalogo propio y editable, relacionado con ambas devoluciones."""
+
+    __tablename__ = "motivos_devoluciones"
+    __table_args__ = ({"schema": SCHEMA},)
+    id: Mapped[UUID] = _id("id_motivo_devolucion")
+    code: Mapped[str] = mapped_column("codigo", String(30), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column("nombre", String(200), nullable=False, unique=True)
     description: Mapped[str | None] = mapped_column("descripcion", Text)
     active: Mapped[bool] = mapped_column(
         "estado", Boolean, nullable=False, server_default=text("true")
@@ -344,6 +352,12 @@ class AdmissionReturnModel(_ReturnBase, Base):
         nullable=False,
         index=True,
     )
+    return_reason_id = mapped_column(
+        "id_motivo_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
+        index=True,
+    )
 
 
 class TransactionReturnModel(_ReturnBase, Base):
@@ -362,6 +376,12 @@ class TransactionReturnModel(_ReturnBase, Base):
         PG_UUID(as_uuid=True),
         ForeignKey(f"{SCHEMA}.estados_devoluciones.id_estado_devolucion", ondelete="RESTRICT"),
         nullable=False,
+        index=True,
+    )
+    return_reason_id = mapped_column(
+        "id_motivo_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
         index=True,
     )
 

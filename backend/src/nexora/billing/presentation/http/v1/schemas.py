@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    StringConstraints,
     ValidationInfo,
     field_validator,
 )
@@ -93,6 +94,33 @@ class CodedDescriptionItem(SyncedItem):
 class SourceStatusItem(SyncedItem):
     codigo: str
     nombre: str
+
+
+class OwnCatalogItem(BaseModel):
+    """Catalogo propio de NEXORA (estados y motivos de devolucion): editable, no sincronizado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    codigo: str
+    nombre: str
+    descripcion: str | None
+    activo: bool
+    fecha_actualizacion: datetime
+
+
+class OwnCatalogWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    codigo: Annotated[str, StringConstraints(min_length=1, max_length=30, to_upper=True)]
+    nombre: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    descripcion: Annotated[str | None, StringConstraints(max_length=500)] = None
+    activo: bool = True
+
+    @field_validator("descripcion")
+    @classmethod
+    def blank_description_is_none(cls, value: str | None) -> str | None:
+        return value or None
 
 
 class SyncResult(BaseModel):
@@ -183,4 +211,5 @@ type CatalogItem = (
     | CompanyTypeItem
     | CodedDescriptionItem
     | SourceStatusItem
+    | OwnCatalogItem
 )

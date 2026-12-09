@@ -7,13 +7,26 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from nexora.billing.application.ports import ActiveSyncRunError, Catalog, ReadPage
+from nexora.billing.application.ports import (
+    OWN_CATALOG_CODE_LIMITS,
+    OWN_CATALOG_NAME_LIMITS,
+    OWN_CATALOGS,
+    ActiveSyncRunError,
+    Catalog,
+    CatalogItemInUseError,
+    CatalogItemNotFoundError,
+    DuplicateCatalogItemError,
+    OwnCatalogData,
+    OwnCatalogRepository,
+    ReadPage,
+)
 from nexora.billing.application.queries import BillingQueries
 from nexora.billing.application.sync_requests import (
     GetSyncSchedule,
     RequestManualSync,
     SyncSchedule,
 )
+from nexora.billing.infrastructure.repositories.own_catalog import SqlAlchemyOwnCatalogRepository
 from nexora.billing.infrastructure.repositories.read import (
     SqlAlchemyBillingReadRepository,
     SqlAlchemySyncRequestRepository,
@@ -21,6 +34,8 @@ from nexora.billing.infrastructure.repositories.read import (
 from nexora.billing.presentation.http.v1.schemas import (
     CatalogItem,
     ManualSyncRequest,
+    OwnCatalogItem,
+    OwnCatalogWrite,
     PageResponse,
     SyncRunDetail,
     SyncRunItem,
@@ -57,6 +72,11 @@ def get_sync_schedule_query(container: ContainerDep, session: SessionDep) -> Get
     return GetSyncSchedule(SqlAlchemyBillingReadRepository(session), schedule, container.clock.now)
 
 
+def get_own_catalogs(session: SessionDep) -> OwnCatalogRepository:
+    return SqlAlchemyOwnCatalogRepository(session)
+
+
+OwnCatalogsDep = Annotated[OwnCatalogRepository, Depends(get_own_catalogs)]
 QueriesDep = Annotated[BillingQueries, Depends(get_billing_queries)]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
@@ -102,6 +122,88 @@ async def list_catalog(
         date_from=fecha_inicial,
         date_to=fecha_final,
     )
+
+
+def _own_catalog(catalog: str) -> Catalog:
+    try:
+        selected = Catalog(catalog)
+    except ValueError:
+        selected = None
+    if selected not in OWN_CATALOGS:
+        raise HTTPException(404, "Catálogo de facturación no editable o no encontrado")
+    return selected
+
+
+def _own_data(catalog: Catalog, body: OwnCatalogWrite) -> OwnCatalogData:
+    code_limit = OWN_CATALOG_CODE_LIMITS[catalog]
+    if len(body.codigo) > code_limit:
+        raise HTTPException(422, f"El código no puede superar {code_limit} caracteres.")
+    limit = OWN_CATALOG_NAME_LIMITS[catalog]
+    if len(body.nombre) > limit:
+        raise HTTPException(422, f"El nombre no puede superar {limit} caracteres.")
+    return OwnCatalogData(body.codigo, body.nombre, body.descripcion, body.activo)
+
+
+_DUPLICATE = "Ya existe un registro con ese código o nombre."
+_IN_USE = "No se puede eliminar: el registro está en uso. Desactívelo en su lugar."
+_MISSING = "Registro del catálogo no encontrado"
+_MANAGE = "facturacion.catalogos.gestionar"
+
+
+@billing_router.post(
+    "/catalogs/{catalog}",
+    dependencies=[Depends(require_permission(_MANAGE))],
+    status_code=201,
+    response_model=OwnCatalogItem,
+    responses={404: {"description": "Catálogo no editable"}, 409: {"description": _DUPLICATE}},
+    summary="Crear un registro de un catálogo propio de facturación",
+)
+async def create_own_catalog_item(
+    catalog: CatalogPath, body: OwnCatalogWrite, repository: OwnCatalogsDep
+) -> Mapping[str, object]:
+    selected = _own_catalog(catalog)
+    try:
+        return await repository.create(selected, _own_data(selected, body))
+    except DuplicateCatalogItemError:
+        raise HTTPException(409, _DUPLICATE) from None
+
+
+@billing_router.put(
+    "/catalogs/{catalog}/{item_id}",
+    dependencies=[Depends(require_permission(_MANAGE))],
+    response_model=OwnCatalogItem,
+    responses={404: {"description": _MISSING}, 409: {"description": _DUPLICATE}},
+    summary="Actualizar un registro de un catálogo propio de facturación",
+)
+async def update_own_catalog_item(
+    catalog: CatalogPath, item_id: UUID, body: OwnCatalogWrite, repository: OwnCatalogsDep
+) -> Mapping[str, object]:
+    selected = _own_catalog(catalog)
+    try:
+        return await repository.update(selected, item_id, _own_data(selected, body))
+    except DuplicateCatalogItemError:
+        raise HTTPException(409, _DUPLICATE) from None
+    except CatalogItemNotFoundError:
+        raise HTTPException(404, _MISSING) from None
+
+
+@billing_router.delete(
+    "/catalogs/{catalog}/{item_id}",
+    dependencies=[Depends(require_permission(_MANAGE))],
+    status_code=204,
+    responses={404: {"description": _MISSING}, 409: {"description": _IN_USE}},
+    summary="Eliminar un registro de un catálogo propio de facturación",
+)
+async def delete_own_catalog_item(
+    catalog: CatalogPath, item_id: UUID, repository: OwnCatalogsDep
+) -> None:
+    selected = _own_catalog(catalog)
+    try:
+        await repository.delete(selected, item_id)
+    except CatalogItemNotFoundError:
+        raise HTTPException(404, _MISSING) from None
+    except CatalogItemInUseError:
+        raise HTTPException(409, _IN_USE) from None
 
 
 @billing_router.get(

@@ -15,3 +15,10 @@ describe("catalogColumnClass", () => {
     expect(catalogColumnClass("valor_total", "text-right tabular-nums")).toContain("text-right");
   });
 });
+
+it("lists the billing catalogs in the agreed order with Estados de gestión before Estados de devoluciones", () => {
+  expect(billingCatalogs.map(catalog => catalog.title).slice(0, 10)).toEqual([
+    "Admisiones", "Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos",
+    "Sexos", "Estados de origen", "Estados de gestión", "Estados de devoluciones",
+  ]);
+});

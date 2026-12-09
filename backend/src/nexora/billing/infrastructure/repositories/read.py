@@ -27,6 +27,7 @@ from nexora.billing.infrastructure.persistence.models import (
     SyncWorkerStateModel,
     TransactionModel,
 )
+from nexora.billing.infrastructure.repositories.own_catalog import own_catalog_model
 
 BOGOTA = ZoneInfo("America/Bogota")
 
@@ -220,6 +221,18 @@ def _transactions(q: str | None, date_from: date | None, date_to: date | None) -
     )
 
 
+def _own_catalog(catalog: Catalog) -> Select[Any]:
+    model = own_catalog_model(catalog)
+    return select(
+        model.id.label("id"),
+        model.code.label("codigo"),
+        model.name.label("nombre"),
+        model.description.label("descripcion"),
+        model.active.label("activo"),
+        model.updated_at.label("fecha_actualizacion"),
+    ).order_by(model.name, model.id)
+
+
 def _reference_catalog(catalog: Catalog) -> Select[Any]:
     match catalog:
         case Catalog.COMPANY_TYPES:
@@ -273,6 +286,8 @@ class SqlAlchemyBillingReadRepository:
                 query = _companies(q)
             case Catalog.PATIENTS:
                 query = _patients(q)
+            case Catalog.MANAGEMENT_STATUSES | Catalog.RETURN_STATUSES | Catalog.RETURN_REASONS:
+                query = _own_catalog(catalog)
             case _:
                 query = _reference_catalog(catalog)
         return await self._page(query, limit=limit, offset=offset)

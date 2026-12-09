@@ -19,6 +19,57 @@ class Catalog(StrEnum):
     DOCUMENT_TYPES = "tipos-documentos"
     SEXES = "sexos"
     SOURCE_STATUSES = "estados-origen"
+    MANAGEMENT_STATUSES = "estados-gestion"
+    RETURN_STATUSES = "estados-devoluciones"
+    RETURN_REASONS = "motivos-devoluciones"
+
+
+#: Catalogos propios de NEXORA: se administran desde la aplicacion (nunca se sincronizan).
+OWN_CATALOGS = frozenset(
+    {Catalog.MANAGEMENT_STATUSES, Catalog.RETURN_STATUSES, Catalog.RETURN_REASONS}
+)
+#: Longitud maxima de `nombre` segun la columna de cada catalogo propio.
+OWN_CATALOG_NAME_LIMITS = {
+    Catalog.MANAGEMENT_STATUSES: 50,
+    Catalog.RETURN_STATUSES: 100,
+    Catalog.RETURN_REASONS: 200,
+}
+#: Longitud maxima de `codigo` segun la columna de cada catalogo propio.
+OWN_CATALOG_CODE_LIMITS = {
+    Catalog.MANAGEMENT_STATUSES: 20,
+    Catalog.RETURN_STATUSES: 30,
+    Catalog.RETURN_REASONS: 30,
+}
+
+
+class DuplicateCatalogItemError(Exception):
+    """The code or name already exists in the catalog."""
+
+
+class CatalogItemInUseError(Exception):
+    """The item is referenced by other records and cannot be deleted."""
+
+
+class CatalogItemNotFoundError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class OwnCatalogData:
+    code: str
+    name: str
+    description: str | None
+    active: bool
+
+
+class OwnCatalogRepository(Protocol):
+    async def create(self, catalog: Catalog, data: OwnCatalogData) -> Mapping[str, object]: ...
+
+    async def update(
+        self, catalog: Catalog, item_id: UUID, data: OwnCatalogData
+    ) -> Mapping[str, object]: ...
+
+    async def delete(self, catalog: Catalog, item_id: UUID) -> None: ...
 
 
 @dataclass(frozen=True)

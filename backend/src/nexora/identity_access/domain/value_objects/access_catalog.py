@@ -118,6 +118,7 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("devoluciones.reasignar", "Reasignar devoluciones"),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
     _facturacion("catalogos.ver", "Consultar catalogos de facturacion"),
+    _facturacion("catalogos.gestionar", "Administrar catalogos propios de facturacion"),
     _facturacion("sincronizacion.ver", "Consultar la sincronizacion de datos de facturacion"),
     _facturacion("sincronizacion.ejecutar", "Solicitar sincronizaciones manuales de facturacion"),
 )
