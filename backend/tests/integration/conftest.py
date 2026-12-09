@@ -100,7 +100,10 @@ async def clean_tables(settings: Settings) -> AsyncIterator[None]:
             text("TRUNCATE billing.ejecuciones_sincronizacion_detalle, "
                  "billing.ejecuciones_sincronizacion, billing.sincronizacion_worker_estado, "
                  "billing.devoluciones_admisiones, billing.devoluciones_transacciones, "
-                 "billing.estados_devoluciones, billing.admisiones, billing.transacciones, "
+                 "billing.soportes_admisiones, billing.soportes_transacciones, "
+                 "billing.historial_envios_soportes, billing.configuracion_almacenamiento, "
+                 "billing.configuracion_almacenamiento_auditoria, "
+                 "billing.admisiones, billing.transacciones, "
                  "billing.pacientes, billing.empresas, billing.tipos_empresas, "
                  "billing.tipos_documentos, billing.sexos, billing.estados_origen")
         )

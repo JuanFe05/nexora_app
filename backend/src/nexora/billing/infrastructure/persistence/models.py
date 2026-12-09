@@ -492,3 +492,107 @@ class SyncWorkerStateModel(Base):
     automatic_enabled: Mapped[bool] = mapped_column(
         "automatica_habilitada", Boolean, nullable=False
     )
+
+
+# -------------------------------------------------------------------- soportes y almacenamiento
+
+SUPPORT_TYPES = ("HEV", "PDX", "CRC", "TAP", "OPF", "LDP", "HAM", "OTROS")
+_ALLOWED_SUPPORT_TYPES = "tipo_soporte IN " + str(SUPPORT_TYPES)
+
+
+class _SupportBase(_Audit):
+    """Metadatos de un PDF en el NAS. `ruta_relativa` es relativa a la raiz configurada."""
+
+    support_type: Mapped[str] = mapped_column("tipo_soporte", String(10), nullable=False)
+    sequence: Mapped[int] = mapped_column(
+        "consecutivo", SmallInteger, nullable=False, server_default="1"
+    )
+    file_name: Mapped[str] = mapped_column("nombre_archivo", String(255), nullable=False)
+    original_name: Mapped[str] = mapped_column("nombre_original", String(255), nullable=False)
+    relative_path: Mapped[str] = mapped_column("ruta_relativa", Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column("tamano_bytes", BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column("hash_sha256", String(64), nullable=False)
+    sent_by_user_id: Mapped[UUID] = mapped_column("id_usuario_envia", PG_UUID(as_uuid=True))
+    sent_at: Mapped[datetime] = mapped_column("fecha_envio", _TS, nullable=False)
+
+
+class AdmissionSupportModel(_SupportBase, Base):
+    __tablename__ = "soportes_admisiones"
+    __table_args__ = (
+        CheckConstraint(_ALLOWED_SUPPORT_TYPES, name="tipo_valido"),
+        CheckConstraint("tamano_bytes > 0", name="tamano_positivo"),
+        CheckConstraint("consecutivo >= 1", name="consecutivo_positivo"),
+        UniqueConstraint("id_admision", "tipo_soporte", "consecutivo", name="registro_tipo"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_soporte")
+    admission_id = mapped_column(
+        "id_admision",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.admisiones.id_admision", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+
+class TransactionSupportModel(_SupportBase, Base):
+    __tablename__ = "soportes_transacciones"
+    __table_args__ = (
+        CheckConstraint(_ALLOWED_SUPPORT_TYPES, name="tipo_valido"),
+        CheckConstraint("tamano_bytes > 0", name="tamano_positivo"),
+        CheckConstraint("consecutivo >= 1", name="consecutivo_positivo"),
+        UniqueConstraint("id_transaccion", "tipo_soporte", "consecutivo", name="registro_tipo"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_soporte")
+    transaction_id = mapped_column(
+        "id_transaccion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.transacciones.id_transaccion", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+
+class SupportHistoryModel(Base):
+    """Auditoria de envios, reemplazos y eliminaciones de soportes."""
+
+    __tablename__ = "historial_envios_soportes"
+    __table_args__ = (
+        CheckConstraint("tipo_registro IN ('ADMISION','TRANSACCION')", name="tipo_registro"),
+        CheckConstraint("accion IN ('ENVIO','REEMPLAZO','ELIMINACION')", name="accion"),
+        Index("ix_historial_envios_soportes_registro", "tipo_registro", "id_registro", "fecha"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_historial")
+    record_type: Mapped[str] = mapped_column("tipo_registro", String(15), nullable=False)
+    record_id: Mapped[UUID] = mapped_column("id_registro", PG_UUID(as_uuid=True), nullable=False)
+    action: Mapped[str] = mapped_column("accion", String(15), nullable=False)
+    support_type: Mapped[str] = mapped_column("tipo_soporte", String(10), nullable=False)
+    file_name: Mapped[str] = mapped_column("nombre_archivo", String(255), nullable=False)
+    size_bytes: Mapped[int | None] = mapped_column("tamano_bytes", BigInteger)
+    user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
+    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.now())
+
+
+class StorageConfigModel(_Audit, Base):
+    __tablename__ = "configuracion_almacenamiento"
+    __table_args__ = ({"schema": SCHEMA},)
+    id: Mapped[UUID] = _id("id_configuracion")
+    code: Mapped[str] = mapped_column("clave", String(40), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column("nombre", String(120), nullable=False)
+    root_path: Mapped[str] = mapped_column("ruta_raiz", Text, nullable=False)
+    updated_by_user_id: Mapped[UUID | None] = mapped_column(
+        "id_usuario_actualiza", PG_UUID(as_uuid=True)
+    )
+
+
+class StorageConfigAuditModel(Base):
+    __tablename__ = "configuracion_almacenamiento_auditoria"
+    __table_args__ = ({"schema": SCHEMA},)
+    id: Mapped[UUID] = _id("id_auditoria")
+    code: Mapped[str] = mapped_column("clave", String(40), nullable=False)
+    previous_path: Mapped[str | None] = mapped_column("ruta_anterior", Text)
+    new_path: Mapped[str] = mapped_column("ruta_nueva", Text, nullable=False)
+    user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
+    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.now())

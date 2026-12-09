@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     mssql_connect_timeout_seconds: int = Field(default=10, gt=0, le=120)
     mssql_query_timeout_seconds: int = Field(default=300, gt=0, le=900)
 
+    #: Almacenamiento de soportes de facturacion (NAS). Las raices permitidas son la unica
+    #: frontera de seguridad: la ruta administrada desde la pantalla debe quedar dentro de una
+    #: de ellas. Sin raices permitidas el almacenamiento queda deshabilitado.
+    billing_storage_allowed_roots: tuple[str, ...] = ()
+    billing_storage_default_root: str | None = None
+    billing_support_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
+
     #: Sincronizacion de facturacion (worker independiente). La hora programada se interpreta
     #: siempre en `sync_timezone`. El solapamiento relee N dias previos a la fecha final porque
     #: las consultas filtran por fecha de creacion y no exponen fecha de modificacion.

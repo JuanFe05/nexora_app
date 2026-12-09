@@ -1,0 +1,148 @@
+"""Support storage root: permissions, path policy, persistence and audit."""
+
+import pytest
+from sqlalchemy import text
+
+from tests.integration.test_billing_api import role_headers
+
+STORAGE = "/api/v1/billing/storage"
+
+
+@pytest.fixture
+async def admin(client, seeder, db_session):
+    return await role_headers(client, seeder, db_session, "ADMINISTRADOR")
+
+
+@pytest.fixture
+def allowed(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        app.state.container.settings, "billing_storage_allowed_roots", (str(tmp_path),)
+    )
+    return tmp_path
+
+
+async def test_requires_authentication_and_dedicated_permissions(client, seeder, db_session):
+    assert (await client.get(STORAGE)).status_code == 401
+    headers = await role_headers(client, seeder, db_session, "COOR_FACTURACION")
+    assert (await client.get(STORAGE, headers=headers)).status_code == 403
+    body = {"ruta_raiz": "/x"}
+    assert (await client.post(f"{STORAGE}/validate", headers=headers, json=body)).status_code == 403
+    assert (await client.put(STORAGE, headers=headers, json=body)).status_code == 403
+
+
+async def test_unconfigured_storage_is_reported_without_path(client, admin, allowed):
+    response = await client.get(STORAGE, headers=admin)
+    assert response.status_code == 200
+    assert response.json()["ruta_raiz"] is None
+    assert response.json()["disponible"] is False
+
+
+async def test_validate_rejects_empty_relative_traversal_and_outside_paths(client, admin, allowed):
+    outside = str(allowed.parent)
+    cases = ["", "relativa/carpeta", f"{allowed}/../otra", outside, str(allowed / "no-existe")]
+    for path in cases:
+        result = await client.post(f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": path})
+        assert result.status_code == 200, path
+        assert result.json()["valida"] is False, path
+
+
+async def test_save_persists_audits_and_does_not_touch_files(client, admin, allowed, db_session):
+    folder = allowed / "nexora"
+    folder.mkdir()
+    marker = folder / "existing.pdf"
+    marker.write_bytes(b"%PDF-1.4")
+    valid = await client.post(f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": str(folder)})
+    assert valid.json()["valida"] is True
+    saved = await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(folder)})
+    assert saved.status_code == 200
+    assert saved.json()["ruta_raiz"] == str(folder)
+    assert saved.json()["disponible"] is True
+    assert saved.json()["usuario_actualiza"]
+    assert (await client.get(STORAGE, headers=admin)).json()["ruta_raiz"] == str(folder)
+    assert marker.read_bytes() == b"%PDF-1.4"
+    rows = (
+        await db_session.execute(
+            text(
+                "SELECT ruta_anterior, ruta_nueva "
+                "FROM billing.configuracion_almacenamiento_auditoria"
+            )
+        )
+    ).all()
+    assert rows == [(None, str(folder))]
+
+
+async def test_save_rejects_invalid_path_and_keeps_previous(client, admin, allowed, db_session):
+    folder = allowed / "nexora"
+    folder.mkdir()
+    await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(folder)})
+    rejected = await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(allowed.parent)})
+    assert rejected.status_code == 422
+    assert (await client.get(STORAGE, headers=admin)).json()["ruta_raiz"] == str(folder)
+
+
+async def test_without_authorized_shares_explains_it_and_keeps_the_restriction(
+    client, admin, app, monkeypatch
+):
+    monkeypatch.setattr(app.state.container.settings, "billing_storage_allowed_roots", ())
+    status = (await client.get(STORAGE, headers=admin)).json()
+    assert status["recursos_autorizados"] is False
+    assert "servidor" in status["mensaje"]
+    result = await client.post(f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": "/tmp"})
+    assert result.json()["valida"] is False
+    assert (await client.get(f"{STORAGE}/folders", headers=admin)).json() == {"carpetas": []}
+
+
+async def test_folder_browser_lists_shares_then_only_directories(client, admin, allowed):
+    (allowed / "Facturacion" / "2026").mkdir(parents=True)
+    (allowed / "Documentos IPS").mkdir()
+    (allowed / "$RECYCLE.BIN").mkdir()
+    (allowed / "archivo.pdf").write_bytes(b"x")
+    roots = (await client.get(f"{STORAGE}/folders", headers=admin)).json()["carpetas"]
+    assert [item["ruta"] for item in roots] == [str(allowed)]
+    inside = await client.get(f"{STORAGE}/folders", headers=admin, params={"ruta": str(allowed)})
+    assert [item["nombre"] for item in inside.json()["carpetas"]] == [
+        "Documentos IPS",
+        "Facturacion",
+    ]
+    deeper = await client.get(
+        f"{STORAGE}/folders", headers=admin, params={"ruta": str(allowed / "Facturacion")}
+    )
+    assert [item["nombre"] for item in deeper.json()["carpetas"]] == ["2026"]
+
+
+async def test_folder_browser_rejects_paths_outside_the_shares(client, admin, allowed):
+    for path in (str(allowed.parent), f"{allowed}/../x", "relativa"):
+        response = await client.get(f"{STORAGE}/folders", headers=admin, params={"ruta": path})
+        assert response.status_code == 422, path
+
+
+async def test_folder_browser_requires_the_manage_permission(client, seeder, db_session, allowed):
+    headers = await role_headers(client, seeder, db_session, "COOR_FACTURACION")
+    assert (await client.get(f"{STORAGE}/folders", headers=headers)).status_code == 403
+
+
+async def test_status_splits_share_and_destination_folder(client, admin, allowed):
+    folder = allowed / "Soportes 2026"
+    folder.mkdir()
+    saved = await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(folder)})
+    body = saved.json()
+    assert (body["recurso_compartido"], body["carpeta_destino"]) == (str(allowed), "Soportes 2026")
+    assert (await client.get(STORAGE, headers=admin)).json()["carpeta_destino"] == "Soportes 2026"
+
+
+async def test_validation_distinguishes_missing_share_and_missing_folder(
+    client, admin, allowed, app, monkeypatch
+):
+    missing_folder = await client.post(
+        f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": str(allowed / "nope")}
+    )
+    assert "no existe" in missing_folder.json()["mensaje"]
+    gone = allowed / "gone-share"
+    monkeypatch.setattr(app.state.container.settings, "billing_storage_allowed_roots", (str(gone),))
+    missing_share = await client.post(
+        f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": str(gone / "x")}
+    )
+    assert missing_share.json() == {
+        "valida": False,
+        "mensaje": "El recurso compartido no está disponible.",
+    }

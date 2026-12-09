@@ -1,0 +1,223 @@
+"""Support delivery: search, eligibility, upload/replace, NAS layout, audit and permissions."""
+
+import pytest
+from sqlalchemy import text
+
+from tests.integration.test_billing_api import (
+    _operational_rows,
+    admin,
+    billing_db,
+    role_headers,
+)
+
+__all__ = ["admin", "billing_db"]  # fixtures reused by pytest
+
+BASE = "/api/v1/billing/supports"
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n"
+
+
+def pdf(tag: str) -> bytes:
+    return PDF.replace(b"obj<<>>", f"obj<<{tag}>>".encode())
+
+
+@pytest.fixture
+def nas(app, tmp_path, monkeypatch):
+    settings = app.state.container.settings
+    monkeypatch.setattr(settings, "billing_storage_allowed_roots", (str(tmp_path),))
+    monkeypatch.setattr(settings, "billing_storage_default_root", str(tmp_path))
+    return tmp_path
+
+
+async def find(client, admin, number="79307", tipo="admision"):
+    return await client.get(
+        f"{BASE}/search", headers=admin, params={"tipo": tipo, "numero": number}
+    )
+
+
+async def send(client, admin, record, kind, support, content, name="x.pdf", mime="application/pdf"):
+    return await client.post(
+        f"{BASE}/{kind}/{record['id']}/files",
+        headers={**admin, "Content-Type": mime},
+        params={"soporte": support, "nombre": name},
+        content=content,
+    )
+
+
+async def test_requires_permissions(client, seeder, db_session):
+    assert (
+        await client.get(f"{BASE}/search", params={"tipo": "admision", "numero": "1"})
+    ).status_code == 401
+    headers = await role_headers(client, seeder, db_session, "COOR_FACTURACION")
+    response = await client.get(
+        f"{BASE}/search", headers=headers, params={"tipo": "admision", "numero": "1"}
+    )
+    assert response.status_code == 403
+
+
+async def test_search_found_missing_and_invalid_kind(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    found = await find(client, admin)
+    body = found.json()
+    assert found.status_code == 200
+    assert (body["numero"], body["empresa"], body["estado_gestion"]) == (
+        "79307",
+        "EPS Norte",
+        "Pendiente",
+    )
+    assert body["elegible"] is True and body["soportes"] == []
+    assert (await find(client, admin, "nope")).status_code == 404
+    assert (await find(client, admin, tipo="otro")).status_code == 404
+    assert (await find(client, admin, "277923", "transaccion")).json()["tipo"] == "transaccion"
+
+
+async def test_upload_stores_pdf_in_record_folder_and_marks_delivered(
+    client, admin, billing_db, nas
+):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    first = await send(client, admin, record, "admision", "HEV", pdf("a"))
+    assert first.status_code == 201
+    assert (
+        nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf"
+    ).read_bytes() == pdf("a")
+    after = (await find(client, admin)).json()
+    assert after["estado_gestion"] == "Entregado"
+    assert after["usuario_envia"] and after["fecha_entrega_soportes"]
+    assert [s["nombre_archivo"] for s in after["soportes"]] == ["HEV_79307.pdf"]
+    assert after["elegible"] is False
+    history = (
+        await billing_db.execute(
+            text("SELECT accion, tipo_soporte FROM billing.historial_envios_soportes")
+        )
+    ).all()
+    assert history == [("ENVIO", "HEV")]
+    assert not [p for p in nas.rglob("*") if p.is_dir() and p.name in {"HEV", "OTROS"}]
+
+
+async def test_otros_accepts_many_files_and_duplicates_are_rejected(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin, "277923", "transaccion")).json()
+    assert (await send(client, admin, record, "transaccion", "OTROS", pdf("1"))).status_code == 201
+    folder = nas / "Facturacion" / "EPS Norte" / "Transacciones" / "277923"
+    assert (folder / "OTROS_277923_1.pdf").exists()
+    # Still eligible? Delivered blocks further uploads, so return the record first.
+    await billing_db.execute(
+        text(
+            "UPDATE billing.transacciones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+        )
+    )
+    assert (await send(client, admin, record, "transaccion", "OTROS", pdf("2"))).status_code == 201
+    assert (folder / "OTROS_277923_2.pdf").exists()
+    await billing_db.execute(
+        text(
+            "UPDATE billing.transacciones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+        )
+    )
+    duplicated = await send(client, admin, record, "transaccion", "OTROS", pdf("2"))
+    assert duplicated.status_code == 409
+
+
+async def test_replacement_overwrites_file_without_versioning(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    await send(client, admin, record, "admision", "PDX", pdf("old"))
+    await billing_db.execute(
+        text(
+            "UPDATE billing.admisiones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+        )
+    )
+    assert (await send(client, admin, record, "admision", "PDX", pdf("new"))).status_code == 201
+    folder = nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307"
+    assert [p.name for p in folder.iterdir()] == ["PDX_79307.pdf"]
+    assert (folder / "PDX_79307.pdf").read_bytes() == pdf("new")
+    actions = (
+        (
+            await billing_db.execute(
+                text("SELECT accion FROM billing.historial_envios_soportes ORDER BY fecha")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert actions == ["ENVIO", "REEMPLAZO"]
+
+
+async def test_invalid_files_never_touch_storage_or_status(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    cases = [
+        (b"", "application/pdf", 422),
+        (b"MZ not a pdf %%EOF", "application/pdf", 422),
+        (b"%PDF-1.4 truncated", "application/pdf", 422),
+        (PDF, "text/plain", 415),
+    ]
+    for content, mime, status in cases:
+        assert (
+            await send(client, admin, record, "admision", "HEV", content, mime=mime)
+        ).status_code == status
+    assert (await send(client, admin, record, "admision", "RAN", PDF)).status_code == 422
+    assert list(nas.iterdir()) == []
+    assert (await find(client, admin)).json()["estado_gestion"] == "Pendiente"
+
+
+async def test_ineligible_record_and_unavailable_storage_reject(
+    client, admin, billing_db, nas, app
+):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    await billing_db.execute(
+        text(
+            "UPDATE billing.admisiones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='ANULADO')"
+        )
+    )
+    rejected = await send(client, admin, record, "admision", "HEV", PDF)
+    assert rejected.status_code == 409
+    assert list(nas.iterdir()) == []
+    app.state.container.settings.billing_storage_default_root = str(nas / "missing")
+    await billing_db.execute(
+        text(
+            "UPDATE billing.admisiones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='PENDIENTE')"
+        )
+    )
+    unavailable = await send(client, admin, record, "admision", "HEV", PDF)
+    assert unavailable.status_code == 503
+    assert str(nas) not in unavailable.text
+
+
+async def test_download_and_delete_rules(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    await send(client, admin, record, "admision", "HEV", pdf("a"))
+    support = (await find(client, admin)).json()["soportes"][0]
+    url = f"{BASE}/admision/{record['id']}/files/{support['id']}"
+    downloaded = await client.get(url, headers=admin)
+    assert downloaded.status_code == 200 and downloaded.content == pdf("a")
+    assert downloaded.headers["content-type"] == "application/pdf"
+    # Delivered records are not eligible: deletion is refused and nothing changes.
+    assert (await client.delete(url, headers=admin)).status_code == 409
+    assert (nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").exists()
+
+
+async def test_delete_removes_file_and_metadata_for_unbilled_returned_record(
+    client, admin, billing_db, nas
+):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin, "277924", "transaccion")).json()
+    await send(client, admin, record, "transaccion", "HAM", pdf("h"))
+    await billing_db.execute(
+        text(
+            "UPDATE billing.transacciones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+        )
+    )
+    support = (await find(client, admin, "277924", "transaccion")).json()["soportes"][0]
+    url = f"{BASE}/transaccion/{record['id']}/files/{support['id']}"
+    assert (await client.delete(url, headers=admin)).status_code == 204
+    assert not list(nas.rglob("*.pdf"))
+    assert (await find(client, admin, "277924", "transaccion")).json()["soportes"] == []
+    assert (await client.get(url, headers=admin)).status_code == 404

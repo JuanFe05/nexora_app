@@ -118,12 +118,17 @@ def test_empty_page(http, path, params):
 def test_openapi_lists_protected_operations_with_typed_responses(http):
     client, _, _ = http
     schema = client.get("/openapi.json").json()
+    # Storage and supports have their own routers and integration tests.
+    own = ("/billing/storage", "/billing/supports")
     paths = {
-        path: operations for path, operations in schema["paths"].items() if "/billing/" in path
+        path: operations
+        for path, operations in schema["paths"].items()
+        if "/billing/" in path and not any(part in path for part in own)
     }
     catalog_path = CATALOG.replace("empresas", "{catalog}")
     assert {path: set(operations) for path, operations in paths.items()} == {
-        catalog_path: {"get"},
+        catalog_path: {"get", "post"},
+        f"{catalog_path}/{{item_id}}": {"put", "delete"},
         RUNS: {"get", "post"},
         f"{RUNS}/{{run_id}}": {"get"},
         "/test-api/billing/sync/schedule": {"get"},
@@ -131,7 +136,12 @@ def test_openapi_lists_protected_operations_with_typed_responses(http):
     for operations in paths.values():
         for method, operation in operations.items():
             assert operation["security"] == [{"HTTPBearer": []}]
-            success = "202" if method == "post" else "200"
+            success = {"post": "202", "delete": "204"}.get(method, "200")
+            if method == "delete":
+                assert success in operation["responses"]
+                continue
+            if operation["operationId"].startswith("create_own"):
+                success = "201"
             assert (
                 "$ref" in operation["responses"][success]["content"]["application/json"]["schema"]
             )
