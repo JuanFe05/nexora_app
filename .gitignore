@@ -97,3 +97,5 @@ temp/
 # ---------------------------------------------------------------------------
 odd/
 data_ips/
+# Soportes de facturacion (carpeta local por defecto del volumen de la API)
+data/storage/

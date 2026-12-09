@@ -1,0 +1,19 @@
+# Monta el recurso compartido SMB del PC de almacenamiento en /mnt/nexora-storage del contenedor de la API.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.smb.yml up -d
+# Las credenciales viven solo en el archivo de entorno del servidor; NEXORA y React nunca las manejan.
+#   NEXORA_SMB_HOST=192.168.1.20          (IP del PC de almacenamiento)
+#   NEXORA_SMB_SHARE=Almacenamiento        (recurso compartido, p. ej. \\PC-ARCHIVOS\Almacenamiento)
+#   NEXORA_SMB_USER / NEXORA_SMB_PASSWORD  (y opcionalmente NEXORA_SMB_DOMAIN)
+services:
+  api:
+    volumes:
+      - nexora-storage-smb:/mnt/nexora-storage
+
+volumes:
+  nexora-storage-smb:
+    name: nexora-storage-smb
+    driver: local
+    driver_opts:
+      type: cifs
+      device: "//${NEXORA_SMB_HOST:?defina NEXORA_SMB_HOST}/${NEXORA_SMB_SHARE:?defina NEXORA_SMB_SHARE}"
+      o: "addr=${NEXORA_SMB_HOST},username=${NEXORA_SMB_USER:?defina NEXORA_SMB_USER},password=${NEXORA_SMB_PASSWORD:?defina NEXORA_SMB_PASSWORD},domain=${NEXORA_SMB_DOMAIN:-WORKGROUP},vers=3.0,file_mode=0777,dir_mode=0777"

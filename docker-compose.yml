@@ -34,6 +34,9 @@ x-backend-environment: &backend-environment
   NEXORA_MSSQL_TRUST_SERVER_CERTIFICATE: ${NEXORA_MSSQL_TRUST_SERVER_CERTIFICATE:-false}
   NEXORA_MSSQL_CONNECT_TIMEOUT_SECONDS: ${NEXORA_MSSQL_CONNECT_TIMEOUT_SECONDS:-10}
   NEXORA_MSSQL_QUERY_TIMEOUT_SECONDS: ${NEXORA_MSSQL_QUERY_TIMEOUT_SECONDS:-300}
+  # Soportes de facturacion: la raiz autorizada es el punto de montaje del recurso compartido.
+  NEXORA_BILLING_STORAGE_ALLOWED_ROOTS: '${NEXORA_BILLING_STORAGE_ALLOWED_ROOTS:-["/mnt/nexora-storage"]}'
+  NEXORA_BILLING_STORAGE_DEFAULT_ROOT: ${NEXORA_BILLING_STORAGE_DEFAULT_ROOT:-}
 
 x-backend-build: &backend-build
   build:
@@ -113,6 +116,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    volumes:
+      # Por defecto una carpeta local; apunte NEXORA_STORAGE_SOURCE a un montaje del recurso compartido
+      # o use docker-compose.smb.yml para montarlo por SMB (ver docs/modules/billing/soportes.md).
+      - ${NEXORA_STORAGE_SOURCE:-./data/storage}:/mnt/nexora-storage
     ports:
       - "${API_HOST_PORT:-45335}:8000"
     restart: ${RESTART_POLICY:-unless-stopped}
