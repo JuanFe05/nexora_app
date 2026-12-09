@@ -23,7 +23,6 @@ export function ConsumptionTable({ title, rows, visible, onVisibleChange, emptyT
   const pageRows = rows.slice(start, start + pageSize);
   return (
     <DataTable
-      compact
       title={title}
       columns={generalConsumptionColumns.filter((column) => visible.includes(column.id))}
       rows={pageRows}

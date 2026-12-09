@@ -30,7 +30,6 @@ function IncapacityResults({ filters, visibleColumns, onVisibleColumnsChange, on
 
   return (
     <DataTable
-      compact
       title="Resultados"
       stableQueryLayout
       columns={columns.filter(({ id }) => visibleColumns.includes(id))}

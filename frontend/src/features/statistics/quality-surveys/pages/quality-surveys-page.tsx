@@ -65,7 +65,6 @@ function SurveyResults({ report, filters, loading, error }: {
 
   return (
     <DataTable
-      compact
       title="Resultados"
       description="La descarga usa los filtros aplicados y las columnas visibles."
       columns={columns}

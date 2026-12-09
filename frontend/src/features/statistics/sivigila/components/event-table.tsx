@@ -31,7 +31,6 @@ export function EventTable({ event, report, error, loading, allowEmptyExport = f
   const pageRows = rows.slice(start, start + pageSize);
   return (
     <DataTable
-      compact
       title="Resultados"
       columns={columns.filter((column) => visible.includes(column.id))}
       rows={pageRows}

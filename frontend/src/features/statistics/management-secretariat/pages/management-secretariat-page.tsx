@@ -55,7 +55,6 @@ function SerLaboralResults({ rows, visible, onVisibleChange, loading }: {
   const columns: DataTableColumn<ManagementSecretariatRow>[] = managementSecretariatColumns.filter((column) => visible.includes(column.id));
   return (
     <DataTable
-      compact
       title="Ser Laboral"
       columns={columns}
       rows={pageRows}

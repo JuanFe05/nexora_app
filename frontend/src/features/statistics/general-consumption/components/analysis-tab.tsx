@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner } from "@/components/ui/spinner";
 import { downloadBlob } from "@/lib/table-export";
 import { generalConsumptionApi } from "../api/general-consumption-api";
@@ -47,21 +48,21 @@ export function AnalysisTab({ indicators }: { indicators: ConsumptionIndicator[]
       </div>
       <Card className="min-w-0">
         <p className="text-sm text-gray-500 dark:text-gray-400">Valores en pesos colombianos (COP), calculados solo con Facturas Detalladas válidas.</p>
-        <div className="custom-scrollbar max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
-          <table aria-label="Indicadores de consumo general" className="w-full border-collapse text-sm">
-            <thead className="bg-gray-50 text-gray-600 dark:bg-white/[0.03] dark:text-gray-300">
-              <tr><th scope="col" className="px-4 py-3 text-left">Indicador</th><th scope="col" className="px-4 py-3 text-right whitespace-nowrap">Valor (COP)</th></tr>
-            </thead>
-            <tbody className="text-gray-700 dark:text-gray-300">
+        <TableContainer>
+          <Table aria-label="Indicadores de consumo general">
+            <TableHeader>
+              <TableRow><TableCell isHeader>Indicador</TableCell><TableCell isHeader className="text-end">Valor (COP)</TableCell></TableRow>
+            </TableHeader>
+            <TableBody>
               {indicators.map((indicator) => (
-                <tr key={indicator.clave} className="border-t border-gray-100 dark:border-gray-800">
-                  <th scope="row" className="px-4 py-3 text-left font-medium">{indicator.etiqueta}</th>
-                  <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-brand-700 tabular-nums dark:text-brand-300">{cop.format(indicator.valor)}</td>
-                </tr>
+                <TableRow key={indicator.clave}>
+                  <TableCell rowHeader>{indicator.etiqueta}</TableCell>
+                  <TableCell className="text-end font-semibold whitespace-nowrap tabular-nums">{cop.format(indicator.valor)}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Card>
     </div>
   );

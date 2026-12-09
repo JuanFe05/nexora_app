@@ -57,7 +57,6 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
   }, [onQuerySummaryChange, query.search, query.total]);
   return (
     <DataTable
-      compact
       title={title}
       stableQueryLayout={report.stableQueryLayout}
       description={query.loading && !report.stableQueryLayout ? "Consultando registros…" : undefined}

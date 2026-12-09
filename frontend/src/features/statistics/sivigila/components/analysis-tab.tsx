@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner } from "@/components/ui/spinner";
 import { downloadBlob } from "@/lib/table-export";
 import { cn } from "@/utils";
@@ -9,35 +10,35 @@ import { sivigilaApi } from "../api/sivigila-api";
 import type { AnalysisTable, SivigilaReport } from "../types";
 
 const numberFormat = new Intl.NumberFormat("es-CO");
-const cell = "border-b border-gray-100 px-3 py-2.5 text-right tabular-nums whitespace-nowrap dark:border-gray-800";
+const cell = "text-end tabular-nums whitespace-nowrap";
 
 /** Hoja estadística: columna de etiqueta, una columna por grupo de edad y una columna Total resaltada. */
 export function AnalysisTableView({ table, totalRowIndexes, id }: { table: AnalysisTable; totalRowIndexes?: number[]; id: string }) {
   return (
     <Card className="min-w-0 space-y-4">
-      <div className="custom-scrollbar max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
-        <table aria-label={table.titulo} id={id} className="w-full min-w-max border-collapse text-sm">
-          <thead>
-            <tr className="bg-gray-50 text-gray-600 dark:bg-white/[0.03] dark:text-gray-300">
-              <th scope="col" className="sticky left-0 z-10 min-w-56 bg-gray-50 px-3 py-3 text-left text-xs font-semibold tracking-wide uppercase dark:bg-gray-900">{table.titulo}</th>
-              {table.columnas.map((column) => <th key={column} scope="col" className="px-3 py-3 text-right text-xs font-semibold whitespace-nowrap">{column}</th>)}
-              <th scope="col" className="bg-brand-50 px-3 py-3 text-right text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Total</th>
-            </tr>
-          </thead>
-          <tbody className="text-gray-700 dark:text-gray-300">
+      <TableContainer>
+        <Table aria-label={table.titulo} id={id} className="min-w-max">
+          <TableHeader>
+            <TableRow>
+              <TableCell isHeader className="sticky left-0 z-10 min-w-56 bg-white dark:bg-gray-900">{table.titulo}</TableCell>
+              {table.columnas.map((column) => <TableCell key={column} isHeader className="text-end">{column}</TableCell>)}
+              <TableCell isHeader className="bg-brand-50 text-end text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Total</TableCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {table.filas.map((row, index) => {
               const emphasised = totalRowIndexes?.includes(index);
               return (
-                <tr key={row.etiqueta} className={cn(emphasised && "bg-gray-50 font-semibold text-gray-900 dark:bg-white/[0.04] dark:text-white/90")}>
-                  <th scope="row" className={cn("sticky left-0 z-10 border-b border-gray-100 px-3 py-2.5 text-left font-medium dark:border-gray-800", emphasised ? "bg-gray-50 dark:bg-gray-900" : "bg-white dark:bg-gray-900")}>{row.etiqueta}</th>
-                  {row.valores.map((value, valueIndex) => <td key={table.columnas[valueIndex]} className={cn(cell, value === 0 && !emphasised && "text-gray-400 dark:text-gray-500")}>{numberFormat.format(value)}</td>)}
-                  <td className={cn(cell, "bg-brand-50/60 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300")}>{numberFormat.format(row.total)}</td>
-                </tr>
+                <TableRow key={row.etiqueta} className={cn(emphasised && "bg-gray-50 font-semibold text-gray-900 dark:bg-white/[0.04] dark:text-white/90")}>
+                  <TableCell rowHeader className={cn("sticky left-0 z-10", emphasised ? "bg-gray-50 dark:bg-gray-900" : "bg-white dark:bg-gray-900")}>{row.etiqueta}</TableCell>
+                  {row.valores.map((value, valueIndex) => <TableCell key={table.columnas[valueIndex]} className={cn(cell, value === 0 && !emphasised && "text-gray-400 dark:text-gray-500")}>{numberFormat.format(value)}</TableCell>)}
+                  <TableCell className={cn(cell, "bg-brand-50/60 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300")}>{numberFormat.format(row.total)}</TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </TableContainer>
     </Card>
   );
 }

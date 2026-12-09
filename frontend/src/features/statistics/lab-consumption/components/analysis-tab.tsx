@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner } from "@/components/ui/spinner";
 import { downloadBlob } from "@/lib/table-export";
 import { labConsumptionApi } from "../api/lab-consumption-api";
@@ -12,12 +13,12 @@ type AnalysisTableRow = { codigo: string; descripcion: string; cantidad: number 
 function AnalysisTable({ title, codeLabel, rows, empty }: { title: string; codeLabel: string; rows: AnalysisTableRow[]; empty: string }) {
   return <Card className="min-w-0 space-y-3">
     <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">{title}</h2>
-    <div className="custom-scrollbar max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
-      <table aria-label={title} className="w-full border-collapse text-sm">
-        <thead className="bg-gray-50 text-gray-600 dark:bg-white/[0.03] dark:text-gray-300"><tr><th scope="col" className="px-4 py-3 text-left">{codeLabel}</th><th scope="col" className="px-4 py-3 text-left">Descripción</th><th scope="col" className="px-4 py-3 text-right">Cantidad</th></tr></thead>
-        <tbody className="text-gray-700 dark:text-gray-300">{rows.length ? rows.map((row) => <tr key={`${row.codigo}-${row.descripcion}`} className="border-t border-gray-100 dark:border-gray-800"><td className="px-4 py-3">{row.codigo}</td><td className="px-4 py-3">{row.descripcion || "—"}</td><td className="px-4 py-3 text-right tabular-nums">{formatNumber(row.cantidad)}</td></tr>) : <tr><td colSpan={3} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">{empty}</td></tr>}</tbody>
-      </table>
-    </div>
+    <TableContainer>
+      <Table aria-label={title}>
+        <TableHeader><TableRow><TableCell isHeader>{codeLabel}</TableCell><TableCell isHeader>Descripción</TableCell><TableCell isHeader className="text-end">Cantidad</TableCell></TableRow></TableHeader>
+        <TableBody>{rows.length ? rows.map((row) => <TableRow key={`${row.codigo}-${row.descripcion}`}><TableCell>{row.codigo}</TableCell><TableCell>{row.descripcion || "—"}</TableCell><TableCell className="text-end tabular-nums">{formatNumber(row.cantidad)}</TableCell></TableRow>) : <TableRow><TableCell colSpan={3} className="h-auto py-8 text-center text-gray-500 dark:text-gray-400">{empty}</TableCell></TableRow>}</TableBody>
+      </Table>
+    </TableContainer>
   </Card>;
 }
 export function AnalysisTab({ facturas, admisiones, serLaboral, annar }: { facturas: LabConsumptionRow[]; admisiones: LabConsumptionRow[]; serLaboral: LabConsumptionRow[]; annar: AnnarAnalysis[] }) {
