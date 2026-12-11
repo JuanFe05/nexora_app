@@ -1,211 +1,185 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, Folder, FolderSearch, Info, Save, ShieldCheck, TriangleAlert } from "lucide-react";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { FileText, Folder, FolderSearch, Info, RotateCcw, Save, Eraser } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
-import { getStorage, saveStorage, validateStorage, type StorageConfig, type StorageValidation } from "../api/storage-api";
+import { getStorage, saveStorage, type StorageConfig, type StorageInput } from "../api/storage-api";
 import { FolderPickerDialog } from "../components/folder-picker-dialog";
 import { formatDateTime } from "../format-datetime";
 import { errorMessage } from "../sync-format";
+import { COMPANY_VAR, RECORD_VAR, patternError, previewTree, renamePatternFolder, type RecordKind } from "../storage-patterns";
 
-const description = "Configure la carpeta de red donde se almacenarán los soportes del módulo de Envío de Soportes.";
+const description = "Configura la carpeta principal y las rutas donde se organizarán los soportes documentales.";
 const notes = [
-  "La carpeta debe estar compartida en la red.",
-  "El servidor de NEXORA debe tener acceso de lectura y escritura.",
-  "Los cambios de ubicación se aplicarán a los nuevos envíos.",
-  "Los archivos existentes no se moverán automáticamente.",
+  "La carpeta debe estar compartida en la red y el servidor de NEXORA debe tener acceso de lectura y escritura.",
+  "Los cambios se aplican solo a los nuevos envíos; los archivos existentes no se moverán automáticamente.",
+  "Las variables son datos del sistema y deben conservarse en el patrón.",
+  "Las carpetas se crean automáticamente cuando son necesarias.",
 ];
 
-type Status = "configured" | "unset" | "unavailable" | "checking" | "error";
-const statusBadge: Record<Status, { text: string; variant: "success" | "neutral" | "error" | "brand" | "warning" }> = {
-  configured: { text: "Configurado", variant: "success" },
-  unset: { text: "Sin configurar", variant: "neutral" },
-  unavailable: { text: "No disponible", variant: "error" },
-  checking: { text: "Validando", variant: "brand" },
-  error: { text: "Error de acceso", variant: "warning" },
-};
+const toDraft = (config: StorageConfig): StorageInput => ({
+  ruta_raiz: config.ruta_raiz ?? "",
+  carpeta_admisiones: config.carpeta_admisiones, patron_admisiones: config.patron_admisiones,
+  carpeta_transacciones: config.carpeta_transacciones, patron_transacciones: config.patron_transacciones,
+});
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("No se pudo copiar al portapapeles.");
-    }
-  }
+const kinds: { kind: RecordKind; title: string; description: string; folder: keyof StorageInput; pattern: keyof StorageInput; folderLabel: string; patternLabel: string }[] = [
+  { kind: "admision", title: "Ruta de admisiones", description: "Define cómo se organizarán las carpetas correspondientes a las admisiones.", folder: "carpeta_admisiones", pattern: "patron_admisiones", folderLabel: "Carpeta principal de admisiones", patternLabel: "Patrón de carpeta de cada admisión" },
+  { kind: "transaccion", title: "Ruta de transacciones", description: "Define cómo se organizarán las carpetas correspondientes a las transacciones.", folder: "carpeta_transacciones", pattern: "patron_transacciones", folderLabel: "Carpeta principal de transacciones", patternLabel: "Patrón de carpeta de cada transacción" },
+];
+
+function Section({ title, description: text, children, label }: { title: string; description?: string; children: ReactNode; label: string }) {
   return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={label} onClick={() => void copy()} />}>
-          {copied ? <Check aria-hidden="true" className="size-4 text-green-600" /> : <Copy aria-hidden="true" className="size-4" />}
-        </TooltipTrigger>
-        <TooltipContent>{copied ? "Copiado" : label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Card role="region" aria-label={label} className="min-w-0">
+      <div>
+        <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">{title}</h2>
+        {text && <p className="text-sm text-gray-500 dark:text-gray-400">{text}</p>}
+      </div>
+      {children}
+    </Card>
   );
 }
 
-function Row({ label, children, copy }: { label: string; children: ReactNode; copy?: { value: string; label: string } }) {
-  return (
-    <div className="grid gap-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center">
-      <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-1 break-all text-sm text-gray-800 dark:text-white/90">
-        <span className="min-w-0">{children}</span>
-        {copy && <CopyButton value={copy.value} label={copy.label} />}
-      </dd>
-    </div>
-  );
-}
-
-/** Storage destination: one card. The share is configured on the server; the folder is chosen here. */
+/** Storage settings: root folder plus admissions/transactions folder patterns, saved in one operation. */
 export default function StorageSettingsPage() {
   const toast = useToast();
   const { hasPermission } = useAuth();
   const canManage = hasPermission(PERMISSIONS.facturacionAlmacenamientoGestionar);
   const [config, setConfig] = useState<StorageConfig | null>(null);
+  const [draft, setDraft] = useState<StorageInput | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pending, setPending] = useState<string | null>(null);
-  const [result, setResult] = useState<StorageValidation | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [accessError, setAccessError] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setConfig(await getStorage());
+      const loaded = await getStorage();
+      setConfig(loaded);
+      setDraft(toDraft(loaded));
     } catch (cause) {
       toast.error(errorMessage(cause, "No se pudo consultar la configuración de almacenamiento."));
     }
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
 
-  const target = pending ?? config?.ruta_raiz ?? null;
-  const noShares = config !== null && !config.recursos_autorizados;
-  // The badge only says «Configurado» when the backend reported the saved path as reachable.
-  const saved: Status = !config?.ruta_raiz ? "unset" : config.disponible ? "configured" : "unavailable";
-  const status: Status = checking ? "checking" : accessError ? "error" : !pending && result ? (result.valida ? "configured" : "unavailable") : saved;
-  const badge = statusBadge[status];
-  const share = config?.recurso_compartido ?? null;
-  const folder = pending
-    ? (share && pending.startsWith(share) ? pending.slice(share.length).replace(/^[\\/]+/, "") || "(raíz del recurso)" : pending)
-    : config?.carpeta_destino || (config?.ruta_raiz ? "(raíz del recurso)" : null);
-  const problem = result && !result.valida ? result.mensaje : !pending && config?.ruta_raiz && !config.disponible ? config.mensaje : null;
-
-  function choose(path: string) {
-    setPending(path);
-    setResult(null);
-    setAccessError(false);
-    setPickerOpen(false);
+  if (!config || !draft) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        <PageMeta description={description} />
+        <PageHeader icon={<Folder />} title="Ruta de almacenamiento" description={description} />
+        <p role="status" className="flex items-center gap-2 text-sm text-gray-500"><Spinner /> Cargando…</p>
+      </div>
+    );
   }
 
-  async function check() {
-    if (!target) return;
-    setChecking(true);
-    setAccessError(false);
-    try {
-      setResult(await validateStorage(target));
-    } catch (cause) {
-      setResult(null);
-      setAccessError(true);
-      toast.error(errorMessage(cause, "No se pudo validar el acceso."));
-    } finally {
-      setChecking(false);
-    }
-  }
+  const saved = toDraft(config);
+  const dirty = (Object.keys(saved) as (keyof StorageInput)[]).some((key) => saved[key] !== draft[key]);
+  const errors = Object.fromEntries(kinds.map((k) => [k.kind, patternError(k.kind, draft[k.folder], draft[k.pattern])])) as Record<RecordKind, string | null>;
+  const rootMissing = !draft.ruta_raiz.trim();
+  const noShares = !config.recursos_autorizados;
+  const savedStatus = !config.ruta_raiz ? { text: "Sin configurar", variant: "neutral" as const } : config.disponible ? { text: "Configurado", variant: "success" as const } : { text: "No disponible", variant: "error" as const };
+  const problem = config.ruta_raiz && !config.disponible ? config.mensaje : null;
+  const change = (patch: Partial<StorageInput>) => setDraft({ ...draft, ...patch });
 
   async function save() {
-    if (!pending) return;
+    if (!draft) return;
     setSaving(true);
     try {
-      setConfig(await saveStorage(pending));
-      toast.success("La carpeta de destino fue actualizada. Los archivos existentes no se movieron.");
-      setPending(null);
-      setResult(null);
+      const updated = await saveStorage({ ...draft, ruta_raiz: draft.ruta_raiz.trim() });
+      setConfig(updated);
+      setDraft(toDraft(updated));
+      toast.success("La configuración de almacenamiento fue actualizada. Los archivos existentes no se movieron.");
     } catch (cause) {
       toast.error(errorMessage(cause, "No se pudo guardar la configuración."));
     } finally {
-      setConfirmOpen(false);
       setSaving(false);
     }
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <PageMeta description={description} />
       <PageHeader icon={<Folder />} title="Ruta de almacenamiento" description={description} />
-      {!config && <p role="status" className="flex items-center gap-2 text-sm text-gray-500"><Spinner /> Cargando…</p>}
-      {config && (
-        <Card role="region" aria-label="Almacenamiento de soportes" className="max-w-5xl">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Almacenamiento de soportes</h2>
-            <Badge variant={badge.variant} aria-live="polite">{badge.text}</Badge>
+
+      <Section label="Carpeta principal" title="Carpeta principal" description="Raíz desde donde se generarán las carpetas de cada empresa.">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={savedStatus.variant} aria-live="polite">{savedStatus.text}</Badge>
+          {dirty && <Badge variant="warning">Cambios sin guardar</Badge>}
+        </div>
+        <Field controlId="storage-root">
+          <FieldLabel>Ruta de la carpeta principal</FieldLabel>
+          <Input value={draft.ruta_raiz} disabled={!canManage || saving} className="font-mono" placeholder="Ej. \\SERVIDOR\Recurso\Soportes"
+            onChange={(event) => change({ ruta_raiz: event.target.value })} />
+        </Field>
+        {problem && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{problem}</p>}
+        {noShares && <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">No hay recursos compartidos autorizados. Primero debe configurarse el acceso al recurso compartido desde el servidor.</p>}
+        {canManage && (
+          <div className="flex flex-wrap gap-3">
+            <Button type="button" variant="outline" disabled={noShares || saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
+            <Button type="button" variant="outline" disabled={rootMissing || saving} onClick={() => change({ ruta_raiz: "" })}><Eraser aria-hidden="true" /> Limpiar</Button>
           </div>
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
-            <dl className="flex min-w-0 flex-col gap-3">
-              <Row label="Ubicación compartida" copy={share ? { value: share, label: "Copiar ubicación compartida" } : undefined}>{share ?? "Sin autorizar"}</Row>
-              <Row label="Carpeta de destino">{folder ?? "Sin configurar"}</Row>
-              <Row label="Ruta completa" copy={target ? { value: target, label: "Copiar ruta completa" } : undefined}>
-                <span className="font-mono">{target ?? "Sin configurar"}</span>
-              </Row>
-              <Row label="Última actualización">
-                {config.fecha_actualizacion ? `${formatDateTime(config.fecha_actualizacion)}${config.usuario_actualiza ? ` · ${config.usuario_actualiza}` : ""}` : "—"}
-              </Row>
-              {pending && <Row label="Cambio pendiente"><span className="text-amber-700 dark:text-amber-400">Sin guardar: valide el acceso y guarde.</span></Row>}
-              {result?.valida && <p role="status" className="text-sm text-green-700 dark:text-green-400">{result.mensaje}</p>}
-              {problem && (
-                <p className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger render={<button type="button" aria-label={problem} className="rounded text-amber-500 focus-visible:outline-2 focus-visible:outline-brand-500" />}>
-                        <TriangleAlert aria-hidden="true" className="size-4" />
-                      </TooltipTrigger>
-                      <TooltipContent>{problem}</TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                  <span role="alert">{problem}</span>
-                </p>
-              )}
-              {noShares && <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">No hay recursos compartidos autorizados. Primero debe configurarse el acceso al recurso compartido desde el servidor.</p>}
-            </dl>
-            <aside aria-label="Información importante" className="h-fit rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-white/3">
-              <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300"><Info aria-hidden="true" className="size-4" /> Información importante</h3>
-              <ul className="flex list-disc flex-col gap-1.5 ps-4 text-xs text-gray-600 dark:text-gray-400">
-                {notes.map((note) => <li key={note}>{note}</li>)}
-              </ul>
-            </aside>
+        )}
+      </Section>
+
+      <Section label="Configuración de rutas" title="Configuración de rutas" description={`Variables del sistema: ${COMPANY_VAR}, ${RECORD_VAR.admision} y ${RECORD_VAR.transaccion}. No se pueden sustituir por otros valores.`}>
+        <div className="grid gap-6 lg:grid-cols-2">
+          {kinds.map((k) => (
+            <section key={k.kind} aria-label={k.title} className="flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+              <div>
+                <h3 className="font-semibold text-gray-800 dark:text-white/90">{k.title}</h3>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{k.description}</p>
+              </div>
+              <Field controlId={`storage-${k.kind}-folder`}>
+                <FieldLabel>{k.folderLabel}</FieldLabel>
+                <Input value={draft[k.folder]} disabled={!canManage || saving}
+                  onChange={(event) => change({ [k.folder]: event.target.value, [k.pattern]: renamePatternFolder(draft[k.pattern], draft[k.folder], event.target.value) })} />
+              </Field>
+              <Field controlId={`storage-${k.kind}-pattern`}>
+                <FieldLabel>{k.patternLabel}</FieldLabel>
+                <Input value={draft[k.pattern]} disabled={!canManage || saving} className="font-mono" aria-invalid={Boolean(errors[k.kind])}
+                  onChange={(event) => change({ [k.pattern]: event.target.value })} />
+              </Field>
+              {errors[k.kind] && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{errors[k.kind]}</p>}
+              <div>
+                <h4 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400"><FileText aria-hidden="true" className="size-3.5" /> Vista previa</h4>
+                <pre aria-label={`Vista previa de ${k.title.toLowerCase()}`} className="overflow-x-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300">
+                  {errors[k.kind] ? "Corrige el patrón para ver la vista previa." : previewTree(k.kind, draft[k.pattern], draft.ruta_raiz)}
+                </pre>
+              </div>
+            </section>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Los ejemplos son ilustrativos: al guardar soportes se usan los datos reales de cada empresa, admisión y transacción.</p>
+      </Section>
+
+      <aside aria-label="Información importante" className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/3">
+        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300"><Info aria-hidden="true" className="size-4" /> Información importante</h2>
+        <ul className="grid list-disc gap-1.5 ps-4 text-xs text-gray-600 md:grid-cols-2 dark:text-gray-400">
+          {notes.map((note) => <li key={note}>{note}</li>)}
+        </ul>
+      </aside>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-800">
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Última actualización: {config.fecha_actualizacion ? `${formatDateTime(config.fecha_actualizacion)}${config.usuario_actualiza ? ` · ${config.usuario_actualiza}` : ""}` : "—"}
+        </p>
+        {canManage && (
+          <div className="flex flex-wrap gap-3">
+            <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setDraft(toDraft(config))}><RotateCcw aria-hidden="true" /> Descartar cambios</Button>
+            <Button type="button" disabled={!dirty || saving || rootMissing || Boolean(errors.admision || errors.transaccion)} onClick={() => void save()}>
+              {saving ? <Spinner /> : <Save aria-hidden="true" />} Guardar cambios
+            </Button>
           </div>
-          {canManage && (
-            <div className="flex flex-wrap justify-end gap-3">
-              <Button type="button" size="lg" variant="outline" disabled={noShares || saving} onClick={() => setPickerOpen(true)}>
-                <FolderSearch aria-hidden="true" /> Cambiar carpeta
-              </Button>
-              <Button type="button" size="lg" variant="outline" disabled={!target || checking || saving} onClick={() => void check()}>
-                {checking ? <Spinner /> : <ShieldCheck aria-hidden="true" />} Validar acceso
-              </Button>
-              <Button type="button" size="lg" disabled={!pending || !result?.valida || saving || checking} onClick={() => setConfirmOpen(true)}>
-                <Save aria-hidden="true" /> Guardar cambios
-              </Button>
-            </div>
-          )}
-        </Card>
-      )}
-      <FolderPickerDialog open={pickerOpen} onOpenChange={setPickerOpen} initialPath={target} onConfirm={choose} />
-      <ConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!saving) setConfirmOpen(open); }} title="Guardar nueva carpeta de destino"
-        description={<>Los nuevos envíos se guardarán en <span className="break-all font-mono">{pending}</span>. Los archivos existentes no se moverán.</>}
-        confirmLabel="Guardar" pending={saving} pendingLabel="Guardando…" onConfirm={() => void save()} />
+        )}
+      </footer>
+      <FolderPickerDialog open={pickerOpen} onOpenChange={setPickerOpen} initialPath={draft.ruta_raiz || null} onConfirm={(path) => { change({ ruta_raiz: path }); setPickerOpen(false); }} />
     </div>
   );
 }

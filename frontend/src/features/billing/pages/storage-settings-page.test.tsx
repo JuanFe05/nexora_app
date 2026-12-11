@@ -15,6 +15,7 @@ vi.mock("../api/storage-api");
 const SHARE = "\\\\PC-ARCHIVOS\\Almacenamiento";
 const config: api.StorageConfig = {
   nombre: "Almacenamiento de soportes", ruta_raiz: `${SHARE}\\Facturacion`, recurso_compartido: SHARE, carpeta_destino: "Facturacion",
+  carpeta_admisiones: "Admisiones", patron_admisiones: "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/", carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/",
   recursos_autorizados: true, disponible: true, mensaje: "La ruta está disponible y tiene los permisos necesarios.",
   fecha_actualizacion: "2026-12-01T10:00:00Z", usuario_actualiza: "Ana Perez",
 };
@@ -29,17 +30,94 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-it("shows share, destination folder, full path, status and last change in one card", async () => {
+const region = (name: string) => screen.findByRole("region", { name });
+
+it("loads the saved configuration, status, previews, info panel and last update", async () => {
   mount();
-  const card = await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  expect(within(card).getByText(SHARE)).toBeVisible();
-  expect(within(card).getByText("Facturacion")).toBeVisible();
-  expect(within(card).getByText(`${SHARE}\\Facturacion`)).toBeVisible();
-  expect(within(card).getByText("Configurado", { selector: "[aria-live]" })).toBeVisible();
-  for (const note of ["La carpeta debe estar compartida en la red.", "El servidor de NEXORA debe tener acceso de lectura y escritura.", "Los cambios de ubicación se aplicarán a los nuevos envíos.", "Los archivos existentes no se moverán automáticamente."]) expect(within(card).getByText(note)).toBeVisible();
-  expect(within(card).getByText(/Ana Perez/)).toBeVisible();
-  for (const name of ["Cambiar carpeta", "Validar acceso", "Guardar cambios"]) expect(within(card).getByRole("button", { name })).toBeVisible();
-  expect(within(card).getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  const root = await region("Carpeta principal");
+  expect(within(root).getByLabelText("Ruta de la carpeta principal")).toHaveValue(`${SHARE}\\Facturacion`);
+  expect(within(root).getByText("Configurado", { selector: "[aria-live]" })).toBeVisible();
+  const paths = await region("Configuración de rutas");
+  expect(within(paths).getByLabelText("Carpeta principal de admisiones")).toHaveValue("Admisiones");
+  expect(within(paths).getByLabelText("Patrón de carpeta de cada admisión")).toHaveValue("{EMPRESA}/Admisiones/{NUMERO_ADMISION}/");
+  expect(within(paths).getByLabelText("Patrón de carpeta de cada transacción")).toHaveValue("{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/");
+  expect(within(paths).getByLabelText("Vista previa de ruta de admisiones")).toHaveTextContent("ADM-75006");
+  expect(within(paths).getByLabelText("Vista previa de ruta de transacciones")).toHaveTextContent("TRA-001");
+  expect(screen.getByText(/Ana Perez/)).toBeVisible();
+  expect(screen.getByRole("complementary", { name: "Información importante" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Descartar cambios" })).toBeDisabled();
+});
+
+it("updates the preview live without persisting, and discards back to the saved values", async () => {
+  const user = userEvent.setup();
+  mount();
+  const paths = await region("Configuración de rutas");
+  const folder = within(paths).getByLabelText("Carpeta principal de admisiones");
+  await user.clear(folder);
+  await user.type(folder, "Ingresos");
+  expect(within(paths).getByLabelText("Patrón de carpeta de cada admisión")).toHaveValue("{EMPRESA}/Ingresos/{NUMERO_ADMISION}/");
+  expect(within(paths).getByLabelText("Vista previa de ruta de admisiones")).toHaveTextContent("Ingresos/");
+  expect(api.saveStorage).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Descartar cambios" }));
+  expect(within(paths).getByLabelText("Carpeta principal de admisiones")).toHaveValue("Admisiones");
+});
+
+it("blocks saving a pattern that loses a required variable", async () => {
+  const user = userEvent.setup();
+  mount();
+  const paths = await region("Configuración de rutas");
+  const pattern = within(paths).getByLabelText("Patrón de carpeta de cada transacción");
+  await user.clear(pattern);
+  await user.type(pattern, "Transacciones");
+  expect(await within(paths).findByRole("alert")).toHaveTextContent("{EMPRESA}");
+  expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+});
+
+it("saves root and both patterns in one operation and shows the new update", async () => {
+  const user = userEvent.setup();
+  const updated = { ...config, carpeta_admisiones: "Ingresos", patron_admisiones: "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/", fecha_actualizacion: "2026-12-02T10:00:00Z", usuario_actualiza: "Luis Gomez" };
+  vi.mocked(api.saveStorage).mockResolvedValue(updated);
+  mount();
+  const paths = await region("Configuración de rutas");
+  const folder = within(paths).getByLabelText("Carpeta principal de admisiones");
+  await user.clear(folder);
+  await user.type(folder, "Ingresos");
+  await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+  expect(api.saveStorage).toHaveBeenCalledExactlyOnceWith({
+    ruta_raiz: `${SHARE}\\Facturacion`, carpeta_admisiones: "Ingresos", patron_admisiones: "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/",
+    carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/",
+  });
+  expect(await screen.findByText(/Luis Gomez/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+});
+
+it("keeps the draft and reports the error when saving fails", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.saveStorage).mockRejectedValue(new Error("boom"));
+  mount();
+  const root = await region("Carpeta principal");
+  await user.click(within(root).getByRole("button", { name: "Limpiar" }));
+  await user.type(within(root).getByLabelText("Ruta de la carpeta principal"), "X");
+  await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+  expect(await screen.findByText("boom")).toBeVisible();
+  expect(within(root).getByLabelText("Ruta de la carpeta principal")).toHaveValue("X");
+});
+
+it("selects a folder with the server-side picker and clears the field", async () => {
+  const user = userEvent.setup();
+  mount();
+  const root = await region("Carpeta principal");
+  await user.click(within(root).getByRole("button", { name: "Seleccionar carpeta" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(await within(dialog).findByRole("button", { name: `Expandir ${SHARE}` }));
+  await user.click(await within(dialog).findByRole("button", { name: "Soportes 2026" }));
+  await user.click(within(dialog).getByRole("button", { name: "Confirmar selección" }));
+  expect(within(root).getByLabelText("Ruta de la carpeta principal")).toHaveValue(`${SHARE}\\Soportes 2026`);
+  expect(api.saveStorage).not.toHaveBeenCalled();
+  await user.click(within(root).getByRole("button", { name: "Limpiar" }));
+  expect(within(root).getByLabelText("Ruta de la carpeta principal")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
 });
 
 it("explains that a share must be authorized on the server when none exists", async () => {
@@ -47,94 +125,27 @@ it("explains that a share must be authorized on the server when none exists", as
   mount();
   expect(await screen.findByText(/Primero debe configurarse el acceso al recurso compartido desde el servidor/)).toBeVisible();
   expect(screen.getByText("Sin configurar", { selector: "[aria-live]" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Cambiar carpeta" })).toBeDisabled();
-});
-
-it("hides the actions without the manage permission", async () => {
-  hasPermission.mockReturnValue(false);
-  mount();
-  await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  expect(screen.queryByRole("button", { name: "Cambiar carpeta" })).not.toBeInTheDocument();
-});
-
-async function pickSoportes(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Cambiar carpeta" }));
-  const dialog = await screen.findByRole("dialog");
-  await user.click(await within(dialog).findByRole("button", { name: `Expandir ${SHARE}` }));
-  await user.click(await within(dialog).findByRole("button", { name: "Soportes 2026" }));
-  expect(within(dialog).getByText(`${SHARE}\\Soportes 2026`)).toBeVisible();
-  return dialog;
-}
-
-it("browses the backend tree, validates the selected folder and saves only after confirmation", async () => {
-  const user = userEvent.setup();
-  vi.mocked(api.validateStorage).mockResolvedValue({ valida: true, mensaje: "La ruta está disponible y tiene los permisos necesarios." });
-  vi.mocked(api.saveStorage).mockResolvedValue({ ...config, ruta_raiz: `${SHARE}\\Soportes 2026`, carpeta_destino: "Soportes 2026" });
-  mount();
-  const dialog = await pickSoportes(user);
-  expect(api.browseFolders).toHaveBeenCalledWith();
-  expect(api.browseFolders).toHaveBeenCalledWith(SHARE);
-  await user.click(within(dialog).getByRole("button", { name: "Confirmar selección" }));
-  const card = await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  expect(within(card).getByText(`${SHARE}\\Soportes 2026`)).toBeVisible();
-  expect(within(card).getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
-  await user.click(within(card).getByRole("button", { name: "Validar acceso" }));
-  expect(api.validateStorage).toHaveBeenCalledWith(`${SHARE}\\Soportes 2026`);
-  await user.click(await within(card).findByRole("button", { name: "Guardar cambios" }));
-  expect(api.saveStorage).not.toHaveBeenCalled();
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Guardar" }));
-  expect(api.saveStorage).toHaveBeenCalledWith(`${SHARE}\\Soportes 2026`);
-  expect(await screen.findByText("Soportes 2026")).toBeVisible();
-});
-
-it("keeps the current configuration when the picker is cancelled", async () => {
-  const user = userEvent.setup();
-  mount();
-  const dialog = await pickSoportes(user);
-  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-  expect(api.saveStorage).not.toHaveBeenCalled();
-  const card = await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  expect(within(card).getByText(`${SHARE}\\Facturacion`)).toBeVisible();
-});
-
-it("blocks saving when the validation fails", async () => {
-  const user = userEvent.setup();
-  vi.mocked(api.validateStorage).mockResolvedValue({ valida: false, mensaje: "El directorio no tiene permiso de escritura." });
-  mount();
-  const dialog = await pickSoportes(user);
-  await user.click(within(dialog).getByRole("button", { name: "Confirmar selección" }));
-  const card = await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  await user.click(within(card).getByRole("button", { name: "Validar acceso" }));
-  expect(await within(card).findByText("El directorio no tiene permiso de escritura.")).toBeVisible();
-  expect(within(card).getByRole("button", { name: "El directorio no tiene permiso de escritura." })).toBeVisible();
-  expect(within(card).getByText("Configurado", { selector: "[aria-live]" })).toBeVisible();
-  expect(within(card).getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Seleccionar carpeta" })).toBeDisabled();
 });
 
 it("never says Configurado when the backend reports the saved path as unreachable", async () => {
   vi.mocked(api.getStorage).mockResolvedValue({ ...config, disponible: false, mensaje: "El recurso compartido no está disponible." });
   mount();
-  const card = await screen.findByRole("region", { name: "Almacenamiento de soportes" });
-  expect(within(card).getByText("No disponible", { selector: "[aria-live]" })).toBeVisible();
-  expect(within(card).queryByText("Configurado")).not.toBeInTheDocument();
-  expect(within(card).getByRole("alert")).toHaveTextContent("El recurso compartido no está disponible.");
+  const root = await region("Carpeta principal");
+  expect(within(root).getByText("No disponible", { selector: "[aria-live]" })).toBeVisible();
+  expect(within(root).getByRole("alert")).toHaveTextContent("El recurso compartido no está disponible.");
 });
 
-it("copies the shared location and the full path", async () => {
-  const user = userEvent.setup();
+it("is read-only without the manage permission", async () => {
+  hasPermission.mockReturnValue(false);
   mount();
-  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-  await user.click(await screen.findByRole("button", { name: "Copiar ubicación compartida" }));
-  await user.click(screen.getByRole("button", { name: "Copiar ruta completa" }));
-  expect(writeText.mock.calls.map(([value]) => value)).toEqual([SHARE, `${SHARE}\\Facturacion`]);
+  const root = await region("Carpeta principal");
+  expect(within(root).getByLabelText("Ruta de la carpeta principal")).toBeDisabled();
+  for (const name of ["Seleccionar carpeta", "Limpiar", "Descartar cambios", "Guardar cambios"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
 });
 
-it("uses the requested header, description and action icons", async () => {
+it("uses the requested header and description", async () => {
   mount();
   expect(await screen.findByRole("heading", { level: 1, name: "Ruta de almacenamiento" })).toBeVisible();
-  expect(screen.getByText("Configure la carpeta de red donde se almacenarán los soportes del módulo de Envío de Soportes.")).toBeVisible();
-  const icon = (name: string) => screen.getByRole("button", { name }).querySelector("svg");
-  expect(icon("Cambiar carpeta")).toHaveClass("lucide-folder-search");
-  expect(icon("Validar acceso")).toHaveClass("lucide-shield-check");
-  expect(icon("Guardar cambios")).toHaveClass("lucide-save");
+  expect(screen.getByText("Configura la carpeta principal y las rutas donde se organizarán los soportes documentales.")).toBeVisible();
 });
