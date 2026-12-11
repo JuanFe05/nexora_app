@@ -146,3 +146,37 @@ async def test_validation_distinguishes_missing_share_and_missing_folder(
         "valida": False,
         "mensaje": "El recurso compartido no está disponible.",
     }
+
+
+async def test_patterns_default_persist_and_are_validated(client, admin, allowed):
+    folder = allowed / "nexora"
+    folder.mkdir()
+    initial = await client.get(STORAGE, headers=admin)
+    assert initial.json()["patron_admisiones"] == "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/"
+    assert initial.json()["carpeta_transacciones"] == "Transacciones"
+    bad = await client.put(
+        STORAGE,
+        headers=admin,
+        json={"ruta_raiz": str(folder), "patron_admisiones": "Admisiones/{NUMERO_ADMISION}"},
+    )
+    assert bad.status_code == 422
+    checked = await client.post(
+        f"{STORAGE}/validate",
+        headers=admin,
+        json={"ruta_raiz": str(folder), "patron_transacciones": "{EMPRESA}/../x"},
+    )
+    assert checked.json()["valida"] is False
+    saved = await client.put(
+        STORAGE,
+        headers=admin,
+        json={
+            "ruta_raiz": str(folder),
+            "carpeta_admisiones": "Ingresos",
+            "patron_admisiones": "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/",
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["carpeta_admisiones"] == "Ingresos"
+    assert saved.json()["patron_transacciones"] == "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/"
+    again = await client.get(STORAGE, headers=admin)
+    assert again.json()["patron_admisiones"] == "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/"

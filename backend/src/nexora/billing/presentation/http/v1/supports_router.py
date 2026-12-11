@@ -69,6 +69,7 @@ async def get_service(container: ContainerDep, session: SessionDep) -> SupportSe
         SupportRepository(session),
         root=config.root_path if config else settings.billing_storage_default_root,
         allowed_roots=settings.billing_storage_allowed_roots,
+        patterns=config.patterns if config else None,
         max_bytes=settings.billing_support_max_bytes,
         now=container.clock.now,
     )

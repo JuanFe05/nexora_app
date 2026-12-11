@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexora.billing.application.storage import STORAGE_KEY, STORAGE_NAME
+from nexora.billing.application.storage import STORAGE_KEY, STORAGE_NAME, PathPatterns
 from nexora.billing.infrastructure.persistence.models import (
     StorageConfigAuditModel,
     StorageConfigModel,
@@ -20,6 +20,7 @@ class StorageConfig:
     root_path: str
     updated_at: datetime | None
     updated_by: str | None
+    patterns: PathPatterns = PathPatterns()
 
 
 class SqlAlchemyStorageRepository:
@@ -48,15 +49,25 @@ class SqlAlchemyStorageRepository:
                     {"id": row.updated_by_user_id},
                 )
             ).scalar_one_or_none()
-        return StorageConfig(row.name, row.root_path, row.updated_at, author)
+        patterns = PathPatterns(
+            row.admissions_folder,
+            row.admissions_pattern,
+            row.transactions_folder,
+            row.transactions_pattern,
+        )
+        return StorageConfig(row.name, row.root_path, row.updated_at, author, patterns)
 
-    async def save(self, root_path: str, user_id: UUID) -> None:
+    async def save(self, root_path: str, patterns: PathPatterns, user_id: UUID) -> None:
         row = await self._row(lock=True)
         previous = row.root_path if row else None
         if row is None:
             row = StorageConfigModel(code=STORAGE_KEY, name=STORAGE_NAME, root_path=root_path)
             self._session.add(row)
         row.root_path = root_path
+        row.admissions_folder = patterns.admissions_folder
+        row.admissions_pattern = patterns.admissions_pattern
+        row.transactions_folder = patterns.transactions_folder
+        row.transactions_pattern = patterns.transactions_pattern
         row.updated_by_user_id = user_id
         self._session.add(
             StorageConfigAuditModel(

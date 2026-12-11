@@ -14,7 +14,6 @@ from pathlib import Path, PurePath
 
 STORAGE_KEY = "SOPORTES"
 STORAGE_NAME = "Almacenamiento de soportes"
-BASE_FOLDER = "Facturacion"
 _UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
 
@@ -135,9 +134,84 @@ def support_file_name(support_type: str, number: str, sequence: int) -> str:
     return f"{base}_{sequence}.pdf" if support_type == "OTROS" else f"{base}.pdf"
 
 
-def record_folder(company: str, kind_folder: str, number: str) -> tuple[str, ...]:
-    """Relative folder segments: Facturacion/Empresa/(Admisiones|Transacciones)/Numero."""
-    return (BASE_FOLDER, safe_segment(company), kind_folder, safe_segment(number))
+EMPRESA_VAR = "{EMPRESA}"
+MAX_PATTERN_LENGTH = 300
+MAX_PATTERN_SEGMENTS = 8
+_TOKEN = re.compile(r"\{[^{}]*\}")
+_RECORD_VARS = {"admision": "{NUMERO_ADMISION}", "transaccion": "{NUMERO_TRANSACCION}"}
+
+
+@dataclass(frozen=True)
+class PathPatterns:
+    """Configurable folder layout of the supports; variables are system data, never free text."""
+
+    admissions_folder: str = "Admisiones"
+    admissions_pattern: str = "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/"
+    transactions_folder: str = "Transacciones"
+    transactions_pattern: str = "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/"
+
+    def for_kind(self, slug: str) -> tuple[str, str]:
+        """(folder name, pattern) of a record kind slug (`admision` or `transaccion`)."""
+        if slug == "admision":
+            return self.admissions_folder, self.admissions_pattern
+        return self.transactions_folder, self.transactions_pattern
+
+
+def _literal_segment(text: str, label: str) -> None:
+    if not text.strip() or text.strip(" .") != text or _UNSAFE.search(text) or len(text) > 120:
+        raise InvalidStoragePathError(f"{label}: nombre de carpeta no válido.")
+
+
+def validate_pattern(slug: str, folder: str, pattern: str) -> tuple[str, str]:
+    """Normalized (folder, pattern) or `InvalidStoragePathError`; pure, never touches the disk."""
+    record_var = _RECORD_VARS[slug]
+    label = "Ruta de admisiones" if slug == "admision" else "Ruta de transacciones"
+    folder = folder.strip()
+    pattern = pattern.strip().replace("\\", "/")
+    if "{" in folder or "}" in folder:
+        raise InvalidStoragePathError(f"{label}: el nombre de la carpeta no admite variables.")
+    _literal_segment(folder, label)
+    if len(pattern) > MAX_PATTERN_LENGTH or pattern.startswith("/") or "\x00" in pattern:
+        raise InvalidStoragePathError(f"{label}: el patrón no es válido o es una ruta absoluta.")
+    segments = [part.strip() for part in pattern.split("/") if part.strip()]
+    if not segments or len(segments) > MAX_PATTERN_SEGMENTS:
+        raise InvalidStoragePathError(f"{label}: el patrón debe tener entre 1 y 8 carpetas.")
+    found: list[str] = []
+    for segment in segments:
+        if segment in {".", ".."}:
+            raise InvalidStoragePathError(f"{label}: el patrón contiene segmentos no permitidos.")
+        tokens = _TOKEN.findall(segment)
+        found.extend(tokens)
+        if any(token not in {EMPRESA_VAR, record_var} for token in tokens):
+            raise InvalidStoragePathError(f"{label}: variable no permitida en el patrón.")
+        literal = _TOKEN.sub("", segment)
+        if literal and (_UNSAFE.search(literal) or "{" in literal or "}" in literal):
+            raise InvalidStoragePathError(f"{label}: el patrón contiene caracteres no válidos.")
+        if not literal and not tokens:
+            raise InvalidStoragePathError(f"{label}: el patrón contiene segmentos vacíos.")
+    if EMPRESA_VAR not in found or record_var not in found:
+        raise InvalidStoragePathError(
+            f"{label}: el patrón debe conservar {EMPRESA_VAR} y {record_var}."
+        )
+    if folder not in segments:
+        raise InvalidStoragePathError(f"{label}: el patrón debe incluir la carpeta «{folder}».")
+    return folder, "/".join(segments) + "/"
+
+
+def validate_patterns(patterns: PathPatterns) -> PathPatterns:
+    adm = validate_pattern("admision", patterns.admissions_folder, patterns.admissions_pattern)
+    tra = validate_pattern(
+        "transaccion", patterns.transactions_folder, patterns.transactions_pattern
+    )
+    return PathPatterns(*adm, *tra)
+
+
+def record_folder(patterns: PathPatterns, slug: str, company: str, number: str) -> tuple[str, ...]:
+    """Relative folder segments of one record, from the configured pattern and real data."""
+    _, pattern = patterns.for_kind(slug)
+    values = {EMPRESA_VAR: safe_segment(company), _RECORD_VARS[slug]: safe_segment(number)}
+    segments = [part for part in pattern.split("/") if part]
+    return tuple(_TOKEN.sub(lambda m: values[m.group(0)], part) for part in segments)
 
 
 MAX_PDF_TAIL = 1024

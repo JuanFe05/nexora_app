@@ -582,6 +582,24 @@ class StorageConfigModel(_Audit, Base):
     code: Mapped[str] = mapped_column("clave", String(40), nullable=False, unique=True)
     name: Mapped[str] = mapped_column("nombre", String(120), nullable=False)
     root_path: Mapped[str] = mapped_column("ruta_raiz", Text, nullable=False)
+    admissions_folder: Mapped[str] = mapped_column(
+        "carpeta_admisiones", String(120), nullable=False, server_default="Admisiones"
+    )
+    admissions_pattern: Mapped[str] = mapped_column(
+        "patron_admisiones",
+        String(300),
+        nullable=False,
+        server_default="{EMPRESA}/Admisiones/{NUMERO_ADMISION}/",
+    )
+    transactions_folder: Mapped[str] = mapped_column(
+        "carpeta_transacciones", String(120), nullable=False, server_default="Transacciones"
+    )
+    transactions_pattern: Mapped[str] = mapped_column(
+        "patron_transacciones",
+        String(300),
+        nullable=False,
+        server_default="{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/",
+    )
     updated_by_user_id: Mapped[UUID | None] = mapped_column(
         "id_usuario_actualiza", PG_UUID(as_uuid=True)
     )

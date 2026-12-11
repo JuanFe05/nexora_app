@@ -11,11 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from nexora.billing.application.storage import (
     STORAGE_NAME,
     InvalidStoragePathError,
+    PathPatterns,
     check_directory,
     list_folders,
     normalize_root,
     relative_to_share,
     share_of,
+    validate_patterns,
 )
 from nexora.billing.infrastructure.repositories.storage import SqlAlchemyStorageRepository
 from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
@@ -33,6 +35,10 @@ _MANAGE = "facturacion.almacenamiento.gestionar"
 class StorageWrite(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     ruta_raiz: str = Field(max_length=500)
+    carpeta_admisiones: str | None = Field(default=None, max_length=120)
+    patron_admisiones: str | None = Field(default=None, max_length=300)
+    carpeta_transacciones: str | None = Field(default=None, max_length=120)
+    patron_transacciones: str | None = Field(default=None, max_length=300)
 
 
 class StorageResponse(BaseModel):
@@ -45,6 +51,10 @@ class StorageResponse(BaseModel):
     mensaje: str
     fecha_actualizacion: datetime | None
     usuario_actualiza: str | None
+    carpeta_admisiones: str
+    patron_admisiones: str
+    carpeta_transacciones: str
+    patron_transacciones: str
 
 
 class FolderItem(BaseModel):
@@ -54,6 +64,27 @@ class FolderItem(BaseModel):
 
 class FolderListing(BaseModel):
     carpetas: list[FolderItem]
+
+
+def _pattern_fields(patterns: PathPatterns) -> dict[str, str]:
+    return {
+        "carpeta_admisiones": patterns.admissions_folder,
+        "patron_admisiones": patterns.admissions_pattern,
+        "carpeta_transacciones": patterns.transactions_folder,
+        "patron_transacciones": patterns.transactions_pattern,
+    }
+
+
+def _merge_patterns(body: StorageWrite, current: PathPatterns) -> PathPatterns:
+    """Body values override the current ones; omitted fields keep them. Always validated."""
+    return validate_patterns(
+        PathPatterns(
+            body.carpeta_admisiones or current.admissions_folder,
+            body.patron_admisiones or current.admissions_pattern,
+            body.carpeta_transacciones or current.transactions_folder,
+            body.patron_transacciones or current.transactions_pattern,
+        )
+    )
 
 
 def _paths(root: str, allowed: tuple[str, ...]) -> dict[str, object]:
@@ -107,6 +138,7 @@ async def get_storage(container: ContainerDep, session: SessionDep) -> Mapping[s
             ),
             "fecha_actualizacion": None,
             "usuario_actualiza": None,
+            **_pattern_fields(config.patterns if config else PathPatterns()),
         }
     _, result = _validate(root, allowed)
     return {
@@ -116,6 +148,7 @@ async def get_storage(container: ContainerDep, session: SessionDep) -> Mapping[s
         "mensaje": result.mensaje,
         "fecha_actualizacion": config.updated_at if config else None,
         "usuario_actualiza": config.updated_by if config else None,
+        **_pattern_fields(config.patterns if config else PathPatterns()),
     }
 
 
@@ -143,7 +176,14 @@ async def browse_folders(
     response_model=StorageValidation,
     summary="Validar una ruta raíz sin guardarla",
 )
-async def validate_storage(body: StorageWrite, container: ContainerDep) -> StorageValidation:
+async def validate_storage(
+    body: StorageWrite, container: ContainerDep, session: SessionDep
+) -> StorageValidation:
+    config = await SqlAlchemyStorageRepository(session).get()
+    try:
+        _merge_patterns(body, config.patterns if config else PathPatterns())
+    except InvalidStoragePathError as exc:
+        return StorageValidation(valida=False, mensaje=str(exc))
     return _validate(body.ruta_raiz, container.settings.billing_storage_allowed_roots)[1]
 
 
@@ -163,7 +203,12 @@ async def save_storage(
     if root is None or not result.valida:
         raise HTTPException(422, result.mensaje)
     repository = SqlAlchemyStorageRepository(session)
-    await repository.save(root, principal.user.id)
+    current = await repository.get()
+    try:
+        patterns = _merge_patterns(body, current.patterns if current else PathPatterns())
+    except InvalidStoragePathError as exc:
+        raise HTTPException(422, str(exc)) from None
+    await repository.save(root, patterns, principal.user.id)
     await session.commit()
     config = await repository.get()
     if config is None:  # pragma: no cover - just written in this transaction
@@ -175,4 +220,5 @@ async def save_storage(
         "mensaje": result.mensaje,
         "fecha_actualizacion": config.updated_at,
         "usuario_actualiza": config.updated_by,
+        **_pattern_fields(config.patterns),
     }

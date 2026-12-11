@@ -77,9 +77,7 @@ async def test_upload_stores_pdf_in_record_folder_and_marks_delivered(
     record = (await find(client, admin)).json()
     first = await send(client, admin, record, "admision", "HEV", pdf("a"))
     assert first.status_code == 201
-    assert (
-        nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf"
-    ).read_bytes() == pdf("a")
+    assert (nas / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").read_bytes() == pdf("a")
     after = (await find(client, admin)).json()
     assert after["estado_gestion"] == "Entregado"
     assert after["usuario_envia"] and after["fecha_entrega_soportes"]
@@ -98,7 +96,7 @@ async def test_otros_accepts_many_files_and_duplicates_are_rejected(client, admi
     await _operational_rows(billing_db)
     record = (await find(client, admin, "277923", "transaccion")).json()
     assert (await send(client, admin, record, "transaccion", "OTROS", pdf("1"))).status_code == 201
-    folder = nas / "Facturacion" / "EPS Norte" / "Transacciones" / "277923"
+    folder = nas / "EPS Norte" / "Transacciones" / "277923"
     assert (folder / "OTROS_277923_1.pdf").exists()
     # Still eligible? Delivered blocks further uploads, so return the record first.
     await billing_db.execute(
@@ -130,7 +128,7 @@ async def test_replacement_overwrites_file_without_versioning(client, admin, bil
         )
     )
     assert (await send(client, admin, record, "admision", "PDX", pdf("new"))).status_code == 201
-    folder = nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307"
+    folder = nas / "EPS Norte" / "Admisiones" / "79307"
     assert [p.name for p in folder.iterdir()] == ["PDX_79307.pdf"]
     assert (folder / "PDX_79307.pdf").read_bytes() == pdf("new")
     actions = (
@@ -200,7 +198,7 @@ async def test_download_and_delete_rules(client, admin, billing_db, nas):
     assert downloaded.headers["content-type"] == "application/pdf"
     # Delivered records are not eligible: deletion is refused and nothing changes.
     assert (await client.delete(url, headers=admin)).status_code == 409
-    assert (nas / "Facturacion" / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").exists()
+    assert (nas / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").exists()
 
 
 async def test_delete_removes_file_and_metadata_for_unbilled_returned_record(
@@ -221,3 +219,26 @@ async def test_delete_removes_file_and_metadata_for_unbilled_returned_record(
     assert not list(nas.rglob("*.pdf"))
     assert (await find(client, admin, "277924", "transaccion")).json()["soportes"] == []
     assert (await client.get(url, headers=admin)).status_code == 404
+
+
+async def test_configured_patterns_drive_both_flows(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    saved = await client.put(
+        "/api/v1/billing/storage",
+        headers=admin,
+        json={
+            "ruta_raiz": str(nas),
+            "carpeta_admisiones": "Ingresos",
+            "patron_admisiones": "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/",
+            "patron_transacciones": "Tx/{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}",
+        },
+    )
+    assert saved.status_code == 200
+    adm = (await find(client, admin)).json()
+    assert (await send(client, admin, adm, "admision", "HEV", pdf("a"))).status_code == 201
+    assert (nas / "EPS Norte" / "Ingresos" / "79307" / "HEV_79307.pdf").read_bytes() == pdf("a")
+    tra = (await find(client, admin, "277923", "transaccion")).json()
+    assert (await send(client, admin, tra, "transaccion", "PDX", pdf("t"))).status_code == 201
+    stored = nas / "Tx" / "EPS Norte" / "Transacciones" / "277923" / "PDX_277923.pdf"
+    assert stored.read_bytes() == pdf("t")
+    assert not (nas / "Facturacion").exists()

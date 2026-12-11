@@ -12,6 +12,7 @@ from uuid import UUID
 
 from nexora.billing.application.storage import (
     InvalidStoragePathError,
+    PathPatterns,
     check_directory,
     normalize_root,
     record_folder,
@@ -63,12 +64,14 @@ class SupportService:
         *,
         root: str | None,
         allowed_roots: tuple[str, ...],
+        patterns: PathPatterns | None = None,
         max_bytes: int,
         now: Callable[[], datetime],
     ) -> None:
         self._repo = repository
         self._root = root
         self._allowed = allowed_roots
+        self._patterns = patterns or PathPatterns()
         self.max_bytes = max_bytes
         self._now = now
 
@@ -116,7 +119,7 @@ class SupportService:
         )
         number = str(record["numero"])
         name = support_file_name(support_type, number, sequence)
-        folder = record_folder(str(record["empresa"]), kind.folder, number)
+        folder = record_folder(self._patterns, kind.slug, str(record["empresa"]), number)
         root = self._usable_root()
         try:
             target = resolve_inside(root, *folder, name)
