@@ -74,6 +74,35 @@
   }
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
   body { @apply relative z-1 bg-gray-50 font-outfit font-normal dark:bg-gray-900; }
+
+  /*
+   * Single scrollbar design for every scrollable surface (viewport, tables, sidebar, dialogs,
+   * drawers, menus). It replaces the former per-component `custom-scrollbar` class: do not style
+   * scrollbars elsewhere; change these tokens instead.
+   */
+  :root {
+    --scrollbar-size: 6px;
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: var(--color-gray-200);
+    --scrollbar-thumb-hover: var(--color-gray-300);
+  }
+  .dark {
+    --scrollbar-thumb: var(--color-gray-700);
+    --scrollbar-thumb-hover: var(--color-gray-600);
+  }
+  /* Chromium, Edge and Safari: rounded thumb with hover and a smooth color change. */
+  *::-webkit-scrollbar { width: var(--scrollbar-size); height: var(--scrollbar-size); }
+  *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: var(--scrollbar-track); border-radius: 9999px; }
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    transition: background-color 150ms ease;
+  }
+  *::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
+  /* Firefox (no ::-webkit-scrollbar): standard properties. Chromium ignores the pseudo-elements when these are set. */
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+  }
 }
 
 @utility menu-item {
@@ -91,18 +120,6 @@
 @utility menu-item-icon-inactive {
   @apply text-gray-500 group-hover:text-gray-700 dark:text-gray-400 dark:group-hover:text-gray-300;
 }
-@utility no-scrollbar {
-  &::-webkit-scrollbar { display: none; }
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-@utility custom-scrollbar {
-  &::-webkit-scrollbar { @apply size-1.5; }
-  &::-webkit-scrollbar-track { @apply rounded-full; }
-  &::-webkit-scrollbar-thumb { @apply rounded-full bg-gray-200 dark:bg-gray-700; }
-}
-.dark .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-gray-700; }
-
 /* Shared DateField: keep Flatpickr's native month select and year input. */
 .flatpickr-wrapper {
   @apply w-full;

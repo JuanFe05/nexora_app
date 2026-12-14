@@ -9,7 +9,7 @@ const BODY_CELL = "h-12 px-5 py-3 text-start align-middle text-sm text-gray-700 
 
 /** Scrollable bordered frame for tables that are not inside a DataTable card. */
 function TableContainer({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("custom-scrollbar max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800", className)} {...props} />;
+  return <div className={cn("max-w-full overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800", className)} {...props} />;
 }
 function Table({ className, ...props }: ComponentProps<"table">) {
   return <table className={cn("min-w-full text-sm", className)} {...props} />;

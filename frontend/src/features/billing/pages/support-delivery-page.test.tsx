@@ -145,7 +145,8 @@ it("uses the requested widths, labels, placeholders and no icons in the buttons 
   const user = userEvent.setup();
   mount();
   const form = screen.getByRole("search", { name: "Buscar registro" });
-  for (const width of ["md:w-[260px]", "md:w-[350px]", "md:w-[170px]", "md:w-[165px]"]) expect(form.innerHTML).toContain(width);
+  for (const width of ["md:w-[260px]", "md:w-[170px]", "md:w-[165px]"]) expect(form.innerHTML).toContain(width);
+  expect(form.innerHTML).toContain("md:flex-1"); // the number field takes all remaining width
   expect(within(form).getByText("Tipo de registro", { selector: "label" })).toBeVisible();
   expect(within(form).getByText("Número de admisión o transacción", { selector: "label" })).toBeVisible();
   expect(within(form).getByText("Seleccione...")).toBeVisible();

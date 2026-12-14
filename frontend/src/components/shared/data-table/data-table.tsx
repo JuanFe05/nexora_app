@@ -41,7 +41,7 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
   return (
     <section className={cn("overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex max-h-full min-h-0 flex-col")}>
       <CardHeader {...header} description={stableQueryLayout && loading ? "Consultando registros…" : header.description} pageSizeOptions={pageSizeOptions} />
-      <div className={cn("custom-scrollbar w-full", fillHeight ? "min-h-0 overflow-auto" : "overflow-x-auto")}>
+      <div className={cn("w-full", fillHeight ? "min-h-0 overflow-auto" : "overflow-x-auto")}>
         <Table aria-label={header.title} aria-busy={loading}>
           <TableHeader className={cn(fillHeight && "sticky top-0 z-10 bg-white dark:bg-gray-900")}>
             <TableRow>

@@ -75,8 +75,8 @@ export function SupportSearchCard({ searching, onSearch, onClear }: Props) {
   return (
     <Card>
       <form role="search" aria-label="Buscar registro" onSubmit={submit} noValidate
-        className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end md:justify-end">
-        <div className="flex w-full flex-col gap-1.5 md:w-[260px]">
+        className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end lg:flex-nowrap">
+        <div className="flex w-full flex-col gap-1.5 md:w-[260px] md:shrink-0">
           <FieldHeader htmlFor="support-kind" label="Tipo de registro" errorId="support-kind-error" message={errors.kind} />
           <Select value={kind} items={RECORD_KINDS} disabled={searching}
             onValueChange={(value) => { setKind((value as RecordKind) ?? ""); setErrors((current) => ({ ...current, kind: undefined })); }}>
@@ -88,19 +88,19 @@ export function SupportSearchCard({ searching, onSearch, onClear }: Props) {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex w-full flex-col gap-1.5 md:w-[350px]">
+        <div className="flex w-full min-w-0 flex-col gap-1.5 md:min-w-64 md:flex-1">
           <FieldHeader htmlFor="support-number" label="Número de admisión o transacción" errorId="support-number-error" message={errors.number} />
           <Input id="support-number" value={number} disabled={searching} inputMode="numeric" pattern="[0-9]*" maxLength={50}
             aria-invalid={Boolean(errors.number)} aria-describedby="support-number-error" placeholder="Ej: 79964"
             onChange={(event) => { setNumber(event.target.value.replace(/\D/g, "")); setErrors((current) => ({ ...current, number: undefined })); }} />
         </div>
-        <Button type="submit" size="lg" disabled={searching} aria-busy={searching} className="w-full justify-center md:w-[170px]">
+        <Button type="submit" size="lg" disabled={searching} aria-busy={searching} className="w-full justify-center md:w-[170px] md:shrink-0">
           {searching && <Spinner />}
           Buscar
         </Button>
         <TooltipProvider>
           <Tooltip>
-            <TooltipTrigger render={<span className="block w-full md:w-[165px]" />}>
+            <TooltipTrigger render={<span className="block w-full md:w-[165px] md:shrink-0" />}>
               <Button type="button" size="lg" disabled={searching} onClick={clear}
                 className="w-full justify-center bg-gray-800 text-white hover:bg-gray-700 dark:bg-white/10 dark:text-white dark:hover:bg-white/15">
                 Limpiar

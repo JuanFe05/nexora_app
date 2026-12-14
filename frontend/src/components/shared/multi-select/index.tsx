@@ -44,7 +44,7 @@ export type MultiSelectProps = {
 const triggerClassName = "cursor-pointer py-1 ps-3 pe-3.5";
 const itemClassName =
   "gap-3 pe-3 [&_[data-slot=select-item-indicator]]:hidden [&_[data-slot=combobox-item-indicator]]:hidden";
-const popupClassName = "custom-scrollbar min-w-56";
+const popupClassName = "min-w-56";
 // Popup is user-resizable (like a textarea); the list fills whatever height the user picks.
 const searchPopupClassName = `${popupClassName} h-[min(24rem,var(--available-height))]`;
 const searchListClassName = "max-h-none min-h-0 flex-1";

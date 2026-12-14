@@ -37,7 +37,7 @@ export function ColumnVisibilityMenu({
           collisionPadding={12}
           className="isolate z-99999 outline-none"
         >
-          <Popover.Popup className="custom-scrollbar max-h-[min(24rem,var(--available-height))] w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 dark:border-gray-800 dark:bg-[#1E2635]">
+          <Popover.Popup className="max-h-[min(24rem,var(--available-height))] w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 dark:border-gray-800 dark:bg-[#1E2635]">
             <Popover.Title className="px-3 py-1.5 text-xs font-medium text-gray-400 dark:text-gray-400">
               Columnas visibles
             </Popover.Title>

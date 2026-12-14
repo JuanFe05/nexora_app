@@ -69,7 +69,10 @@ describe("independent user permissions", () => {
     expect(status).toHaveProperty("disabled", !has(P.usersDeactivate));
     // Synthetic changes also prove that unauthorized values cannot leak into a PATCH.
     fireEvent.change(personal, { target: { value: "Luz" } });
-    fireEvent.change(status, { target: { value: "inactivo" } });
+    if (has(P.usersDeactivate)) {
+      await userEvent.click(status);
+      await userEvent.click(await screen.findByRole("option", { name: "Inactivo" }));
+    }
     expect(loadRoleOptions).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Roles" })).not.toBeInTheDocument();
     if (has(P.usersUpdate) || has(P.usersDeactivate)) {

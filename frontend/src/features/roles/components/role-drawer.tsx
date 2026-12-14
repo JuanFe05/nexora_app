@@ -7,6 +7,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PERMISSIONS } from "@/features/auth/permissions";
+import { StatusSelect } from "@/components/shared/status-select";
 import { useAuth } from "@/features/auth/use-auth";
 import { loadPermissionOptions } from "../api/permission-options";
 import { roleErrorMessage } from "../api/roles-api";
@@ -91,9 +92,7 @@ export function RoleDrawer({ role, onClose, onReload, onSuccess }: Props) {
         </Field>
         {mutation.savedRole && <Field controlId="role-estado">
           <FieldLabel>Estado</FieldLabel>
-          <select id="role-estado" name="estado" value={values.estado} disabled={!canUpdate || administrator || mutation.pending} onChange={event => update("estado", event.target.value)} aria-describedby={administrator ? "role-status-hint" : undefined} className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:ring-brand-500 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
-            <option value="activo">Activo</option><option value="inactivo">Inactivo</option>
-          </select>
+          <StatusSelect id="role-estado" value={values.estado} disabled={!canUpdate || administrator || mutation.pending} onValueChange={value => update("estado", value)} aria-describedby={administrator ? "role-status-hint" : undefined} />
           {administrator && <p id="role-status-hint" className="text-xs text-gray-500 dark:text-gray-400">ADMINISTRADOR no se puede desactivar.</p>}
         </Field>}
         </section>

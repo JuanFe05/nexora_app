@@ -94,7 +94,8 @@ describe("granular permissions and FormDialog", () => {
     if (fields) {
       change("Nombre", "Comercial");
       change("Descripción", "Nueva descripción");
-      fireEvent.change(screen.getByLabelText("Estado", { exact: true }), { target: { value: "inactivo" } });
+      await userEvent.click(screen.getByRole("combobox", { name: "Estado" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Inactivo" }));
     }
     if (fields || permissions) await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
     else {

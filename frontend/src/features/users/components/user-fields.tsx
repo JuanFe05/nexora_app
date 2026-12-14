@@ -6,6 +6,7 @@ import { evaluatePasswordPolicy, PASSWORD_RULES, type PasswordPolicyEvaluation }
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusSelect } from "@/components/shared/status-select";
 import { userTextFields } from "../hooks/user-validation";
 import type { UserFieldErrors, UserValues } from "../types";
 
@@ -80,9 +81,7 @@ export function UserFields({ values, errors, onChange, editing, personalEditable
         </>}
         {editing && <Field controlId="user-estado" data-invalid={!!errors.estado}>
           <Label htmlFor="user-estado">Estado<span aria-hidden="true" className="text-red-500">*</span></Label>
-          <select id="user-estado" name="estado" value={values.estado} disabled={!statusEditable} aria-readonly={!statusEditable} onChange={event => { if (statusEditable) onChange("estado", event.target.value); }} aria-invalid={!!errors.estado} aria-describedby={errors.estado ? "user-estado-error" : undefined} className="h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
-            <option value="activo">Activo</option><option value="inactivo">Inactivo</option>
-          </select>
+          <StatusSelect id="user-estado" value={values.estado} disabled={!statusEditable} onValueChange={value => { if (statusEditable) onChange("estado", value); }} aria-invalid={!!errors.estado} aria-describedby={errors.estado ? "user-estado-error" : undefined} />
           {errors.estado && <p id="user-estado-error" className="text-sm text-red-500 dark:text-red-400">{errors.estado}</p>}
         </Field>}
       </div>

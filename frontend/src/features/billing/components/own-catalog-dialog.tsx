@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Hash, ShieldCheck, Tag, TextAlignStart, Undo2 } from "lucide-react";
+import { Hash, Tag, TextAlignStart, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatusSelect, statusFromActive } from "@/components/shared/status-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { createOwnCatalogItem, updateOwnCatalogItem, type OwnCatalogInput } from "../api/billing-api";
@@ -19,7 +19,6 @@ const limits: Record<string, { code: number; name: number }> = {
   "estados-devoluciones": { code: 30, name: 100 },
 };
 const defaultLimits = { code: 30, name: 200 };
-const statusItems = [{ value: "activo", label: "Activo" }, { value: "inactivo", label: "Inactivo" }];
 const iconClass = "pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-gray-400 dark:text-gray-500";
 const errorClass = "text-sm text-red-500 dark:text-red-400";
 
@@ -31,7 +30,7 @@ export function OwnCatalogDialog({ slug, noun, record, onClose, onSaved }: {
   const [code, setCode] = useState(record?.codigo ?? "");
   const [name, setName] = useState(record?.nombre ?? "");
   const [description, setDescription] = useState(record?.descripcion ?? "");
-  const [status, setStatus] = useState(record?.activo === false ? "inactivo" : "activo");
+  const [status, setStatus] = useState<string>(statusFromActive(record?.activo));
   const [validate, setValidate] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -83,15 +82,7 @@ export function OwnCatalogDialog({ slug, noun, record, onClose, onSaved }: {
               </Field>
               <Field controlId="own-catalog-status">
                 <FieldLabel>Estado</FieldLabel>
-                <Select value={status} items={statusItems} disabled={pending} onValueChange={value => { if (value) setStatus(value); }}>
-                  <SelectTrigger id="own-catalog-status" aria-label="Estado" className="h-11">
-                    <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-gray-400 dark:text-gray-500" />
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statusItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <StatusSelect id="own-catalog-status" value={status} disabled={pending} onValueChange={setStatus} />
               </Field>
             </div>
             <Field controlId="own-catalog-name" data-invalid={validate && Boolean(nameError)}>
