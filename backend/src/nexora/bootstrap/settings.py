@@ -56,11 +56,17 @@ class Settings(BaseSettings):
     mssql_connect_timeout_seconds: int = Field(default=10, gt=0, le=120)
     mssql_query_timeout_seconds: int = Field(default=300, gt=0, le=900)
 
-    #: Almacenamiento de soportes de facturacion (NAS). Las raices permitidas son la unica
-    #: frontera de seguridad: la ruta administrada desde la pantalla debe quedar dentro de una
-    #: de ellas. Sin raices permitidas el almacenamiento queda deshabilitado.
-    billing_storage_allowed_roots: tuple[str, ...] = ()
-    billing_storage_default_root: str | None = None
+    #: Almacenamiento documental (modulo `document_storage`, compartido). El destino fisico lo
+    #: configura el administrador desde NEXORA (PostgreSQL); aqui solo vive lo que pertenece a la
+    #: infraestructura: credenciales SMB del servicio y limites opcionales. Sin credenciales SMB,
+    #: una ruta UNC solo es accesible si el backend corre en Windows con la cuenta del servicio.
+    storage_smb_username: str | None = None
+    storage_smb_password: SecretStr | None = None
+    storage_smb_domain: str | None = None
+    storage_smb_timeout_seconds: int = Field(default=10, gt=0, le=120)
+    #: Opcional: servidores permitidos (vacio = cualquiera) y raices locales (vacio = solo UNC).
+    storage_allowed_hosts: tuple[str, ...] = ()
+    storage_local_roots: tuple[str, ...] = ()
     billing_support_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
 
     #: Sincronizacion de facturacion (worker independiente). La hora programada se interpreta

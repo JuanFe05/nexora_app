@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.12",
     "pyjwt>=2.10",
     "pyodbc>=5.2",
+    "smbprotocol>=1.17.0",
     "sqlalchemy[asyncio]>=2.0.44",
     "uvicorn[standard]>=0.38",
     "xlrd>=2.0.1",
