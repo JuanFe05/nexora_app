@@ -262,3 +262,17 @@ def test_smb_unknown_share_status_is_reported_as_missing_share():
 
     report = report_for(SMBOSError(0xC00000CC, r"\\192.0.0.5\no_existe"))
     assert report.status is AccessStatus.SHARE_NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    ("ntstatus", "status"),
+    [
+        (0xC000006D, AccessStatus.AUTH_FAILED),  # STATUS_LOGON_FAILURE
+        (0xC0000234, AccessStatus.AUTH_FAILED),  # account locked out
+        (0xC0000022, AccessStatus.PERMISSION_DENIED),  # STATUS_ACCESS_DENIED
+    ],
+)
+def test_smb_ntstatus_codes_are_not_reported_as_a_generic_error(ntstatus, status):
+    from smbprotocol.exceptions import SMBOSError
+
+    assert report_for(SMBOSError(ntstatus, r"\\host\share")).status is status

@@ -22,6 +22,16 @@ from nexora.document_storage.domain.ports import (
 
 MAX_FOLDERS = 500
 _STATUS_BAD_NETWORK_NAME = 0xC00000CC
+_NT_AUTH = {
+    0xC000006D,  # LOGON_FAILURE
+    0xC000006A,  # WRONG_PASSWORD
+    0xC0000064,  # NO_SUCH_USER
+    0xC0000071,  # PASSWORD_EXPIRED
+    0xC0000072,  # ACCOUNT_DISABLED
+    0xC0000234,  # ACCOUNT_LOCKED_OUT
+    0xC000006E,  # ACCOUNT_RESTRICTION
+}
+_STATUS_ACCESS_DENIED = 0xC0000022
 _PROBE = b"nexora-storage-check"
 _WIN_UNREACHABLE = {53, 64, 67, 1231, 1225, 121}  # network path/name not found, unreachable
 _WIN_AUTH = {1326, 1219, 1203, 86}
@@ -60,7 +70,18 @@ def report_for(exc: BaseException) -> AccessReport:
         return AccessReport(
             AccessStatus.SHARE_NOT_FOUND, "El recurso compartido no existe en el servidor."
         )
-    if "Authentication" in name or "LogonFailure" in name or winerror in _WIN_AUTH:
+    ntstatus = getattr(exc, "ntstatus", None)
+    if ntstatus == _STATUS_ACCESS_DENIED:
+        return AccessReport(
+            AccessStatus.PERMISSION_DENIED,
+            "Permisos insuficientes: el servicio no puede leer o escribir en la carpeta.",
+        )
+    if (
+        "Authentication" in name
+        or "LogonFailure" in name
+        or winerror in _WIN_AUTH
+        or ntstatus in _NT_AUTH
+    ):
         return AccessReport(
             AccessStatus.AUTH_FAILED,
             "El servidor rechazó las credenciales del servicio. Revise el usuario y la contraseña "
