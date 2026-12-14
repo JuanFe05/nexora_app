@@ -12,14 +12,12 @@ from nexora.billing.application.storage import (
     STORAGE_NAME,
     InvalidStoragePathError,
     PathPatterns,
-    check_directory,
-    list_folders,
-    normalize_root,
-    relative_to_share,
-    share_of,
     validate_patterns,
 )
 from nexora.billing.infrastructure.repositories.storage import SqlAlchemyStorageRepository
+from nexora.document_storage.domain.location import InvalidLocationError
+from nexora.document_storage.domain.ports import AccessStatus, StorageUnavailableError
+from nexora.document_storage.infrastructure.factory import build_document_storage
 from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     ContainerDep,
@@ -46,7 +44,7 @@ class StorageResponse(BaseModel):
     ruta_raiz: str | None
     recurso_compartido: str | None = None
     carpeta_destino: str | None = None
-    recursos_autorizados: bool = True
+    estado: str
     disponible: bool
     mensaje: str
     fecha_actualizacion: datetime | None
@@ -87,28 +85,27 @@ def _merge_patterns(body: StorageWrite, current: PathPatterns) -> PathPatterns:
     )
 
 
-def _paths(root: str, allowed: tuple[str, ...]) -> dict[str, object]:
-    share = share_of(root, allowed)
-    return {
-        "ruta_raiz": root,
-        "recurso_compartido": share,
-        "carpeta_destino": relative_to_share(root, share) if share else None,
-        "recursos_autorizados": bool(allowed),
-    }
-
-
 class StorageValidation(BaseModel):
     valida: bool
     mensaje: str
+    estado: str
 
 
-def _validate(raw: str, allowed: tuple[str, ...]) -> tuple[str | None, StorageValidation]:
-    try:
-        root = normalize_root(raw, allowed)
-    except InvalidStoragePathError as exc:
-        return None, StorageValidation(valida=False, mensaje=str(exc))
-    check = check_directory(root, share_of(root, allowed))
-    return root, StorageValidation(valida=check.valid, mensaje=check.message)
+async def _validate(raw: str, container: ContainerDep):  # noqa: ANN202
+    """(canonical location or None, validation) of a path, probing the real destination."""
+    storage = build_document_storage(container.settings)
+    location, report = await asyncio.to_thread(storage.check_raw, raw)
+    return location, StorageValidation(
+        valida=report.ok, mensaje=report.message, estado=report.status.value
+    )
+
+
+def _paths(location) -> dict[str, object]:  # noqa: ANN001
+    return {
+        "ruta_raiz": location.text,
+        "recurso_compartido": location.share_path,
+        "carpeta_destino": location.folder or None,
+    }
 
 
 @storage_router.get(
@@ -118,37 +115,41 @@ def _validate(raw: str, allowed: tuple[str, ...]) -> tuple[str | None, StorageVa
     summary="Consultar la ruta de almacenamiento de soportes",
 )
 async def get_storage(container: ContainerDep, session: SessionDep) -> Mapping[str, object]:
-    settings = container.settings
     config = await SqlAlchemyStorageRepository(session).get()
-    allowed = settings.billing_storage_allowed_roots
-    root = config.root_path if config else settings.billing_storage_default_root
-    if not root:
-        return {
-            "nombre": STORAGE_NAME,
-            "ruta_raiz": None,
-            "recurso_compartido": None,
-            "carpeta_destino": None,
-            "recursos_autorizados": bool(allowed),
-            "disponible": False,
-            "mensaje": (
-                "Aún no se ha configurado la ruta de almacenamiento."
-                if allowed
-                else "No hay recursos compartidos autorizados. Configure primero el acceso "
-                "al recurso compartido desde el servidor."
-            ),
-            "fecha_actualizacion": None,
-            "usuario_actualiza": None,
-            **_pattern_fields(config.patterns if config else PathPatterns()),
-        }
-    _, result = _validate(root, allowed)
-    return {
-        **_paths(root, allowed),
+    fields = _pattern_fields(config.patterns if config else PathPatterns())
+    base = {
         "nombre": config.name if config else STORAGE_NAME,
-        "disponible": result.valida,
-        "mensaje": result.mensaje,
         "fecha_actualizacion": config.updated_at if config else None,
         "usuario_actualiza": config.updated_by if config else None,
-        **_pattern_fields(config.patterns if config else PathPatterns()),
+        **fields,
+    }
+    unset = {
+        "ruta_raiz": None,
+        "recurso_compartido": None,
+        "carpeta_destino": None,
+        "estado": AccessStatus.NOT_CONFIGURED.value,
+        "disponible": False,
+    }
+    if config is None:
+        return {
+            **base,
+            **unset,
+            "mensaje": "Aún no se ha configurado la ruta de almacenamiento.",
+        }
+    location, result = await _validate(config.root_path, container)
+    if location is None:  # a value saved by an older version that is no longer a valid UNC path
+        return {
+            **base,
+            **unset,
+            "mensaje": "La ruta guardada anteriormente ya no es válida. "
+            "Configure una ruta de red UNC (\\\\servidor\\recurso\\carpeta).",
+        }
+    return {
+        **base,
+        **_paths(location),
+        "estado": result.estado,
+        "disponible": result.valida,
+        "mensaje": result.mensaje,
     }
 
 
@@ -156,25 +157,30 @@ async def get_storage(container: ContainerDep, session: SessionDep) -> Mapping[s
     "/folders",
     dependencies=[Depends(require_permission(_MANAGE))],
     response_model=FolderListing,
-    responses={422: {"description": "Carpeta fuera del almacenamiento autorizado"}},
-    summary="Listar carpetas (solo directorios) dentro de los recursos autorizados",
+    responses={422: {"description": "Ruta no válida o carpeta no accesible"}},
+    summary="Listar carpetas (solo directorios) de una ruta de red",
 )
 async def browse_folders(
     container: ContainerDep, ruta: Annotated[str | None, Query(max_length=500)] = None
 ) -> dict[str, object]:
-    allowed = container.settings.billing_storage_allowed_roots
+    storage = build_document_storage(container.settings)
+    if not ruta or not ruta.strip():
+        return {"carpetas": [{"nombre": root, "ruta": root} for root in storage.local_roots]}
     try:
-        folders = await asyncio.to_thread(list_folders, ruta.strip() if ruta else None, allowed)
-    except InvalidStoragePathError as exc:
+        location = storage.parse(ruta)
+        names = await asyncio.to_thread(storage.list_folders, location)
+    except InvalidLocationError as exc:
         raise HTTPException(422, str(exc)) from None
-    return {"carpetas": [{"nombre": name, "ruta": path} for name, path in folders]}
+    except StorageUnavailableError as exc:
+        raise HTTPException(422, exc.report.message) from None
+    return {"carpetas": [{"nombre": n, "ruta": location.child(n).text} for n in names]}
 
 
 @storage_router.post(
     "/validate",
     dependencies=[Depends(require_permission(_MANAGE))],
     response_model=StorageValidation,
-    summary="Validar una ruta raíz sin guardarla",
+    summary="Probar la conexión con una ruta sin guardarla",
 )
 async def validate_storage(
     body: StorageWrite, container: ContainerDep, session: SessionDep
@@ -183,15 +189,15 @@ async def validate_storage(
     try:
         _merge_patterns(body, config.patterns if config else PathPatterns())
     except InvalidStoragePathError as exc:
-        return StorageValidation(valida=False, mensaje=str(exc))
-    return _validate(body.ruta_raiz, container.settings.billing_storage_allowed_roots)[1]
+        return StorageValidation(valida=False, mensaje=str(exc), estado=AccessStatus.ERROR.value)
+    return (await _validate(body.ruta_raiz, container))[1]
 
 
 @storage_router.put(
     "",
     response_model=StorageResponse,
     responses={422: {"description": "Ruta no válida o no disponible"}},
-    summary="Guardar la ruta raíz de almacenamiento (no mueve archivos existentes)",
+    summary="Guardar la ruta de almacenamiento (no mueve archivos existentes)",
 )
 async def save_storage(
     body: StorageWrite,
@@ -199,8 +205,8 @@ async def save_storage(
     session: SessionDep,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(_MANAGE))],
 ) -> Mapping[str, object]:
-    root, result = _validate(body.ruta_raiz, container.settings.billing_storage_allowed_roots)
-    if root is None or not result.valida:
+    location, result = await _validate(body.ruta_raiz, container)
+    if location is None or not result.valida:
         raise HTTPException(422, result.mensaje)
     repository = SqlAlchemyStorageRepository(session)
     current = await repository.get()
@@ -208,14 +214,15 @@ async def save_storage(
         patterns = _merge_patterns(body, current.patterns if current else PathPatterns())
     except InvalidStoragePathError as exc:
         raise HTTPException(422, str(exc)) from None
-    await repository.save(root, patterns, principal.user.id)
+    await repository.save(location.text, patterns, principal.user.id)
     await session.commit()
     config = await repository.get()
     if config is None:  # pragma: no cover - just written in this transaction
         raise HTTPException(500, "No se pudo guardar la configuración.")
     return {
-        **_paths(config.root_path, container.settings.billing_storage_allowed_roots),
+        **_paths(location),
         "nombre": config.name,
+        "estado": result.estado,
         "disponible": True,
         "mensaje": result.mensaje,
         "fecha_actualizacion": config.updated_at,

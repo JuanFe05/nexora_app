@@ -5,12 +5,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from nexora.billing.application.supports import SupportError, SupportService, eligibility
 from nexora.billing.infrastructure.repositories.storage import SqlAlchemyStorageRepository
 from nexora.billing.infrastructure.repositories.supports import KINDS, Kind, SupportRepository
+from nexora.document_storage.infrastructure.factory import build_document_storage
 from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     ContainerDep,
@@ -67,8 +68,8 @@ async def get_service(container: ContainerDep, session: SessionDep) -> SupportSe
     config = await SqlAlchemyStorageRepository(session).get()
     return SupportService(
         SupportRepository(session),
-        root=config.root_path if config else settings.billing_storage_default_root,
-        allowed_roots=settings.billing_storage_allowed_roots,
+        storage=build_document_storage(settings),
+        root=config.root_path if config else None,
         patterns=config.patterns if config else None,
         max_bytes=settings.billing_support_max_bytes,
         now=container.clock.now,
@@ -190,18 +191,20 @@ async def upload(
 @supports_router.get(
     "/{tipo}/{record_id}/files/{support_id}",
     dependencies=[Depends(require_permission(_VIEW))],
-    response_class=FileResponse,
+    response_class=Response,
     summary="Ver o descargar un soporte almacenado",
 )
 async def download(
     tipo: KindPath, record_id: UUID, support_id: UUID, service: ServiceDep
-) -> FileResponse:
+) -> Response:
     try:
-        path, name = await service.locate(_kind(tipo), record_id, support_id)
+        content, name = await service.read(_kind(tipo), record_id, support_id)
     except SupportError as error:
         raise _fail(error) from None
-    return FileResponse(
-        path, media_type="application/pdf", filename=name, content_disposition_type="inline"
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{name}"'},
     )
 
 

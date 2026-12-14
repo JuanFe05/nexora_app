@@ -21,10 +21,13 @@ def pdf(tag: str) -> bytes:
 
 
 @pytest.fixture
-def nas(app, tmp_path, monkeypatch):
-    settings = app.state.container.settings
-    monkeypatch.setattr(settings, "billing_storage_allowed_roots", (str(tmp_path),))
-    monkeypatch.setattr(settings, "billing_storage_default_root", str(tmp_path))
+async def nas(app, client, admin, tmp_path, monkeypatch):
+    """A local folder configured as the destination through the real configuration endpoint."""
+    monkeypatch.setattr(app.state.container.settings, "storage_local_roots", (str(tmp_path),))
+    saved = await client.put(
+        "/api/v1/billing/storage", headers=admin, json={"ruta_raiz": str(tmp_path)}
+    )
+    assert saved.status_code == 200, saved.text
     return tmp_path
 
 
@@ -175,7 +178,10 @@ async def test_ineligible_record_and_unavailable_storage_reject(
     rejected = await send(client, admin, record, "admision", "HEV", PDF)
     assert rejected.status_code == 409
     assert list(nas.iterdir()) == []
-    app.state.container.settings.billing_storage_default_root = str(nas / "missing")
+    await billing_db.execute(
+        text("UPDATE billing.configuracion_almacenamiento SET ruta_raiz = :p"),
+        {"p": str(nas / "missing")},
+    )
     await billing_db.execute(
         text(
             "UPDATE billing.admisiones SET id_estado_gestion = "
@@ -242,3 +248,15 @@ async def test_configured_patterns_drive_both_flows(client, admin, billing_db, n
     stored = nas / "Tx" / "EPS Norte" / "Transacciones" / "277923" / "PDX_277923.pdf"
     assert stored.read_bytes() == pdf("t")
     assert not (nas / "Facturacion").exists()
+
+
+async def test_unknown_file_with_the_same_name_is_never_overwritten(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    folder = nas / "EPS Norte" / "Admisiones" / "79307"
+    folder.mkdir(parents=True)
+    (folder / "HEV_79307.pdf").write_bytes(b"foreign document")
+    response = await send(client, admin, record, "admision", "HEV", pdf("a"))
+    assert response.status_code == 409
+    assert (folder / "HEV_79307.pdf").read_bytes() == b"foreign document"
+    assert (await find(client, admin)).json()["estado_gestion"] == "Pendiente"

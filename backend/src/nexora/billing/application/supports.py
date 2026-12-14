@@ -3,29 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from nexora.billing.application.storage import (
-    InvalidStoragePathError,
     PathPatterns,
-    check_directory,
-    normalize_root,
     record_folder,
-    resolve_inside,
     safe_segment,
     support_file_name,
     validate_pdf,
-    write_atomic,
 )
 from nexora.billing.domain.management_status import ManagementStatus
+from nexora.document_storage.domain.location import InvalidLocationError, StorageLocation
+from nexora.document_storage.domain.ports import DocumentExistsError, StorageUnavailableError
 
 if TYPE_CHECKING:
     from nexora.billing.infrastructure.repositories.supports import Kind, SupportRepository
+    from nexora.document_storage.application.service import DocumentStorageService
 
 SUPPORT_TYPES = ("HEV", "PDX", "CRC", "TAP", "OPF", "LDP", "HAM", "OTROS")
 ELIGIBLE = {ManagementStatus.PENDING.value, ManagementStatus.RETURNED.value}
@@ -62,27 +60,31 @@ class SupportService:
         self,
         repository: SupportRepository,
         *,
+        storage: DocumentStorageService,
         root: str | None,
-        allowed_roots: tuple[str, ...],
         patterns: PathPatterns | None = None,
         max_bytes: int,
         now: Callable[[], datetime],
     ) -> None:
         self._repo = repository
+        self._storage = storage
         self._root = root
-        self._allowed = allowed_roots
         self._patterns = patterns or PathPatterns()
         self.max_bytes = max_bytes
         self._now = now
 
-    def _usable_root(self) -> str:
+    def _location(self) -> StorageLocation:
+        """The configured destination; there is never a silent alternative location."""
         try:
-            root = normalize_root(self._root or "", self._allowed)
-        except InvalidStoragePathError:
-            raise SupportError(503, "El almacenamiento de soportes no está disponible.") from None
-        if not check_directory(root).valid:
-            raise SupportError(503, "El almacenamiento de soportes no está disponible.")
-        return root
+            return self._storage.parse(self._root or "")
+        except InvalidLocationError as exc:
+            raise SupportError(
+                503, f"El almacenamiento de soportes no está configurado correctamente. {exc}"
+            ) from None
+
+    @staticmethod
+    def _unavailable(error: StorageUnavailableError) -> SupportError:
+        return SupportError(503, f"No se pudo acceder al almacenamiento. {error.report.message}")
 
     async def _record(self, kind: Kind, record_id: UUID, *, lock: bool = False):
         record = await self._repo.find_record(kind, record_id=record_id, lock=lock)
@@ -120,17 +122,24 @@ class SupportService:
         number = str(record["numero"])
         name = support_file_name(support_type, number, sequence)
         folder = record_folder(self._patterns, kind.slug, str(record["empresa"]), number)
-        root = self._usable_root()
+        location = self._location()
         try:
-            target = resolve_inside(root, *folder, name)
-        except InvalidStoragePathError:
+            # A file already on disk that NEXORA does not know about is never overwritten.
+            await asyncio.to_thread(
+                self._storage.write, location, (*folder, name), content, overwrite=replacing
+            )
+        except DocumentExistsError:
+            raise SupportError(
+                409,
+                "Ya existe un archivo con el mismo nombre en la carpeta de destino que no fue "
+                "enviado desde NEXORA. No se sobrescribió.",
+            ) from None
+        except StorageUnavailableError as unavailable:
+            raise self._unavailable(unavailable) from None
+        except InvalidLocationError:
             raise SupportError(
                 422, "El registro no tiene datos válidos para el almacenamiento."
             ) from None
-        try:
-            await asyncio.to_thread(write_atomic, target, content)
-        except OSError:
-            raise SupportError(503, "No se pudo guardar el archivo en el almacenamiento.") from None
         relative = "/".join((*folder, name))
         now = self._now()
         values = {
@@ -181,21 +190,20 @@ class SupportService:
         relative = row.relative_path
         await self._repo.delete_support(row)
         # The file goes only after the metadata deletion is staged; a missing file is fine.
-        try:
-            path = resolve_inside(self._usable_root(), *relative.split("/"))
-            await asyncio.to_thread(path.unlink, True)
-        except InvalidStoragePathError, SupportError, OSError:
-            pass
+        with contextlib.suppress(InvalidLocationError, SupportError, StorageUnavailableError):
+            await asyncio.to_thread(self._storage.delete, self._location(), relative)
 
-    async def locate(self, kind: Kind, record_id: UUID, support_id: UUID) -> tuple[Path, str]:
+    async def read(self, kind: Kind, record_id: UUID, support_id: UUID) -> tuple[bytes, str]:
         await self._record(kind, record_id)
         row = await self._repo.get_support(kind, record_id, support_id)
         if row is None:
             raise SupportError(404, "Soporte no encontrado.")
         try:
-            path = resolve_inside(self._usable_root(), *row.relative_path.split("/"))
-        except InvalidStoragePathError:
-            raise SupportError(404, "El archivo no está disponible.") from None
-        if not await asyncio.to_thread(path.is_file):
-            raise SupportError(404, "El archivo no está disponible en el almacenamiento actual.")
-        return path, row.file_name
+            content = await asyncio.to_thread(
+                self._storage.read, self._location(), row.relative_path
+            )
+        except InvalidLocationError, StorageUnavailableError:
+            raise SupportError(
+                404, "El archivo no está disponible en el almacenamiento actual."
+            ) from None
+        return content, row.file_name

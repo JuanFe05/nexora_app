@@ -15,9 +15,7 @@ async def admin(client, seeder, db_session):
 
 @pytest.fixture
 def allowed(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        app.state.container.settings, "billing_storage_allowed_roots", (str(tmp_path),)
-    )
+    monkeypatch.setattr(app.state.container.settings, "storage_local_roots", (str(tmp_path),))
     return tmp_path
 
 
@@ -80,16 +78,29 @@ async def test_save_rejects_invalid_path_and_keeps_previous(client, admin, allow
     assert (await client.get(STORAGE, headers=admin)).json()["ruta_raiz"] == str(folder)
 
 
-async def test_without_authorized_shares_explains_it_and_keeps_the_restriction(
-    client, admin, app, monkeypatch
-):
-    monkeypatch.setattr(app.state.container.settings, "billing_storage_allowed_roots", ())
+async def test_without_local_roots_only_unc_paths_are_accepted(client, admin, app, monkeypatch):
+    monkeypatch.setattr(app.state.container.settings, "storage_local_roots", ())
     status = (await client.get(STORAGE, headers=admin)).json()
-    assert status["recursos_autorizados"] is False
-    assert "servidor" in status["mensaje"]
-    result = await client.post(f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": "/tmp"})
+    assert status["estado"] == "sin_configurar" and status["ruta_raiz"] is None
+    result = await client.post(f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": "/tmp"})  # noqa: S108
     assert result.json()["valida"] is False
+    assert "UNC" in result.json()["mensaje"]
     assert (await client.get(f"{STORAGE}/folders", headers=admin)).json() == {"carpetas": []}
+
+
+async def test_legacy_saved_path_is_not_shown_as_the_destination(
+    client, admin, allowed, db_session
+):
+    folder = allowed / "nexora"
+    folder.mkdir()
+    await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(folder)})
+    await db_session.execute(
+        text("UPDATE billing.configuracion_almacenamiento SET ruta_raiz = '/mnt/nexora-storage'")
+    )
+    await db_session.commit()
+    body = (await client.get(STORAGE, headers=admin)).json()
+    assert body["ruta_raiz"] is None and body["disponible"] is False
+    assert "/mnt/nexora-storage" not in str(body["mensaje"])
 
 
 async def test_folder_browser_lists_shares_then_only_directories(client, admin, allowed):
@@ -121,31 +132,26 @@ async def test_folder_browser_requires_the_manage_permission(client, seeder, db_
     assert (await client.get(f"{STORAGE}/folders", headers=headers)).status_code == 403
 
 
-async def test_status_splits_share_and_destination_folder(client, admin, allowed):
+async def test_status_reports_destination_and_availability_state(client, admin, allowed):
     folder = allowed / "Soportes 2026"
     folder.mkdir()
     saved = await client.put(STORAGE, headers=admin, json={"ruta_raiz": str(folder)})
     body = saved.json()
-    assert (body["recurso_compartido"], body["carpeta_destino"]) == (str(allowed), "Soportes 2026")
-    assert (await client.get(STORAGE, headers=admin)).json()["carpeta_destino"] == "Soportes 2026"
+    assert (body["estado"], body["disponible"], body["ruta_raiz"]) == (
+        "disponible",
+        True,
+        str(folder),
+    )
+    folder.rmdir()
+    assert (await client.get(STORAGE, headers=admin)).json()["estado"] == "carpeta_no_existe"
 
 
-async def test_validation_distinguishes_missing_share_and_missing_folder(
-    client, admin, allowed, app, monkeypatch
-):
-    missing_folder = await client.post(
+async def test_validation_reports_missing_folder_with_its_state(client, admin, allowed):
+    result = await client.post(
         f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": str(allowed / "nope")}
     )
-    assert "no existe" in missing_folder.json()["mensaje"]
-    gone = allowed / "gone-share"
-    monkeypatch.setattr(app.state.container.settings, "billing_storage_allowed_roots", (str(gone),))
-    missing_share = await client.post(
-        f"{STORAGE}/validate", headers=admin, json={"ruta_raiz": str(gone / "x")}
-    )
-    assert missing_share.json() == {
-        "valida": False,
-        "mensaje": "El recurso compartido no está disponible.",
-    }
+    assert result.json()["estado"] == "carpeta_no_existe"
+    assert "no existe" in result.json()["mensaje"]
 
 
 async def test_patterns_default_persist_and_are_validated(client, admin, allowed):
