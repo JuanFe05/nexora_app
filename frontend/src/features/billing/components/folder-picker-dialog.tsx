@@ -64,7 +64,7 @@ function FolderNode({ entry, depth, selected, onSelect }: NodeProps) {
   );
 }
 
-/** Folder explorer backed by the API: only directories inside the authorized shares are offered. */
+/** Folder explorer backed by the API: only directories are offered, starting from the typed network path. */
 export function FolderPickerDialog({ open, onOpenChange, initialPath, onConfirm }: Props) {
   const [roots, setRoots] = useState<FolderEntry[] | null>(null);
   const [error, setError] = useState<string>();
@@ -73,11 +73,13 @@ export function FolderPickerDialog({ open, onOpenChange, initialPath, onConfirm 
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      setRoots(await browseFolders());
+      // The typed UNC path is the starting point; without it, only server-configured local roots exist.
+      const typed = initialPath?.trim();
+      setRoots(typed ? [{ nombre: typed, ruta: typed }] : await browseFolders());
     } catch (cause) {
       setError(errorMessage(cause, "No se pudieron consultar las carpetas disponibles."));
     }
-  }, []);
+  }, [initialPath]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,7 +97,7 @@ export function FolderPickerDialog({ open, onOpenChange, initialPath, onConfirm 
         <div className="max-h-72 overflow-y-auto rounded-lg border border-gray-200 p-2 dark:border-gray-800">
           {!roots && !error && <p role="status" className="flex items-center gap-2 p-2 text-sm text-gray-500"><Spinner /> Cargando carpetas…</p>}
           {error && <p role="alert" className="p-2 text-sm text-red-500 dark:text-red-400">{error}</p>}
-          {roots?.length === 0 && <p className="p-2 text-sm text-gray-500 dark:text-gray-400">No hay recursos compartidos autorizados. Configure primero el acceso desde el servidor.</p>}
+          {roots?.length === 0 && <p className="p-2 text-sm text-gray-500 dark:text-gray-400">Escriba primero la ruta de red del recurso (por ejemplo \\\\servidor\\recurso) y vuelva a abrir el explorador.</p>}
           {roots && roots.length > 0 && (
             <ul role="tree" aria-label="Carpetas disponibles" className="flex flex-col">
               {roots.map((root) => <FolderNode key={root.ruta} entry={root} depth={0} selected={selected} onSelect={setSelected} />)}

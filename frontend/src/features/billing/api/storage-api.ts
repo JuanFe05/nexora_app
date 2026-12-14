@@ -5,7 +5,8 @@ export type StorageConfig = {
   ruta_raiz: string | null;
   recurso_compartido: string | null;
   carpeta_destino: string | null;
-  recursos_autorizados: boolean;
+  /** disponible | desconectada | sin_permisos | credenciales | recurso_no_existe | carpeta_no_existe | sin_configurar | error */
+  estado: string;
   disponible: boolean;
   mensaje: string;
   fecha_actualizacion: string | null;
@@ -17,7 +18,7 @@ export type StorageConfig = {
 };
 /** Editable part of the configuration; saved in one operation. */
 export type StorageInput = Pick<StorageConfig, "carpeta_admisiones" | "patron_admisiones" | "carpeta_transacciones" | "patron_transacciones"> & { ruta_raiz: string };
-export type StorageValidation = { valida: boolean; mensaje: string };
+export type StorageValidation = { valida: boolean; mensaje: string; estado: string };
 export type FolderEntry = { nombre: string; ruta: string };
 
 export const getStorage = (signal?: AbortSignal) => httpClient.get<StorageConfig>("/billing/storage", { signal });

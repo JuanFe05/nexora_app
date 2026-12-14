@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { FileText, Folder, FolderSearch, Info, RotateCcw, Save, Eraser } from "lucide-react";
+import { FileText, Folder, FolderSearch, Info, RotateCcw, Save, Eraser, PlugZap } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
-import { getStorage, saveStorage, type StorageConfig, type StorageInput } from "../api/storage-api";
+import { getStorage, saveStorage, validateStorage, type StorageConfig, type StorageInput, type StorageValidation } from "../api/storage-api";
 import { FolderPickerDialog } from "../components/folder-picker-dialog";
 import { formatDateTime } from "../format-datetime";
 import { errorMessage } from "../sync-format";
@@ -19,11 +19,23 @@ import { COMPANY_VAR, RECORD_VAR, patternError, previewTree, renamePatternFolder
 
 const description = "Configura la carpeta principal y las rutas donde se organizarán los soportes documentales.";
 const notes = [
-  "La carpeta debe estar compartida en la red y el servidor de NEXORA debe tener acceso de lectura y escritura.",
+  "Indique la ruta de red (UNC) de la carpeta, por ejemplo \\\\192.0.0.5\\publica\\FELIPE\\Pruebas. El servidor de NEXORA debe tener acceso de lectura y escritura con las credenciales de su servicio.",
+  "Use «Probar conexión» antes de guardar: verifica que la ruta exista y que se pueda escribir.",
   "Los cambios se aplican solo a los nuevos envíos; los archivos existentes no se moverán automáticamente.",
   "Las variables son datos del sistema y deben conservarse en el patrón.",
   "Las carpetas se crean automáticamente cuando son necesarias.",
 ];
+
+const STATUS_BADGES: Record<string, { text: string; variant: "success" | "error" | "warning" | "neutral" }> = {
+  disponible: { text: "Disponible", variant: "success" },
+  desconectada: { text: "Desconectada", variant: "error" },
+  sin_permisos: { text: "Sin permisos", variant: "error" },
+  credenciales: { text: "Credenciales rechazadas", variant: "error" },
+  recurso_no_existe: { text: "Recurso no encontrado", variant: "error" },
+  carpeta_no_existe: { text: "Carpeta no encontrada", variant: "error" },
+  sin_configurar: { text: "Sin configurar", variant: "neutral" },
+};
+const statusBadge = (estado: string) => STATUS_BADGES[estado] ?? { text: "Error de acceso", variant: "error" as const };
 
 const toDraft = (config: StorageConfig): StorageInput => ({
   ruta_raiz: config.ruta_raiz ?? "",
@@ -57,6 +69,8 @@ export default function StorageSettingsPage() {
   const [draft, setDraft] = useState<StorageInput | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<StorageValidation | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -83,10 +97,22 @@ export default function StorageSettingsPage() {
   const dirty = (Object.keys(saved) as (keyof StorageInput)[]).some((key) => saved[key] !== draft[key]);
   const errors = Object.fromEntries(kinds.map((k) => [k.kind, patternError(k.kind, draft[k.folder], draft[k.pattern])])) as Record<RecordKind, string | null>;
   const rootMissing = !draft.ruta_raiz.trim();
-  const noShares = !config.recursos_autorizados;
-  const savedStatus = !config.ruta_raiz ? { text: "Sin configurar", variant: "neutral" as const } : config.disponible ? { text: "Configurado", variant: "success" as const } : { text: "No disponible", variant: "error" as const };
+  const savedStatus = statusBadge(config.ruta_raiz ? config.estado : "sin_configurar");
   const problem = config.ruta_raiz && !config.disponible ? config.mensaje : null;
-  const change = (patch: Partial<StorageInput>) => setDraft({ ...draft, ...patch });
+  const change = (patch: Partial<StorageInput>) => { setTest(null); setDraft({ ...draft, ...patch }); };
+
+  async function testConnection() {
+    if (!draft) return;
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await validateStorage({ ...draft, ruta_raiz: draft.ruta_raiz.trim() }));
+    } catch (cause) {
+      setTest({ valida: false, estado: "error", mensaje: errorMessage(cause, "No se pudo probar la conexión.") });
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function save() {
     if (!draft) return;
@@ -115,15 +141,16 @@ export default function StorageSettingsPage() {
         </div>
         <Field controlId="storage-root">
           <FieldLabel>Ruta de la carpeta principal</FieldLabel>
-          <Input value={draft.ruta_raiz} disabled={!canManage || saving} className="font-mono" placeholder="Ej. \\SERVIDOR\Recurso\Soportes"
+          <Input value={draft.ruta_raiz} disabled={!canManage || saving} className="font-mono" placeholder="Ej. \\192.0.0.5\publica\FELIPE\Pruebas"
             onChange={(event) => change({ ruta_raiz: event.target.value })} />
         </Field>
         {problem && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{problem}</p>}
-        {noShares && <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">No hay recursos compartidos autorizados. Primero debe configurarse el acceso al recurso compartido desde el servidor.</p>}
+        {test && <p role={test.valida ? "status" : "alert"} className={test.valida ? "text-sm text-green-700 dark:text-green-400" : "text-sm text-red-600 dark:text-red-400"}>{test.mensaje}</p>}
         {canManage && (
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="outline" disabled={noShares || saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
             <Button type="button" variant="outline" disabled={rootMissing || saving} onClick={() => change({ ruta_raiz: "" })}><Eraser aria-hidden="true" /> Limpiar</Button>
+            <Button type="button" variant="outline" disabled={rootMissing || saving || testing} onClick={() => void testConnection()}>{testing ? <Spinner /> : <PlugZap aria-hidden="true" />} Probar conexión</Button>
           </div>
         )}
       </Section>
@@ -174,7 +201,7 @@ export default function StorageSettingsPage() {
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setDraft(toDraft(config))}><RotateCcw aria-hidden="true" /> Descartar cambios</Button>
             <Button type="button" disabled={!dirty || saving || rootMissing || Boolean(errors.admision || errors.transaccion)} onClick={() => void save()}>
-              {saving ? <Spinner /> : <Save aria-hidden="true" />} Guardar cambios
+              {saving ? <Spinner /> : <Save aria-hidden="true" />} Guardar configuración
             </Button>
           </div>
         )}
