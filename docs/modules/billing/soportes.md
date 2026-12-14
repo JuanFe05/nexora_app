@@ -14,11 +14,11 @@ Módulo FACTURACIÓN › Operaciones › **Envío de Soportes** y CONFIGURACIONE
 - Reemplazar un soporte sobrescribe el archivo de forma segura (archivo temporal + renombrado); no hay versionado.
 - Si el almacenamiento falla, la API responde error y el registro **no** cambia de estado.
 
-## Estructura en el NAS
+## Estructura en la carpeta de destino (patrones por defecto)
 
 ```
-<raíz>/Facturacion/<Empresa>/Admisiones/<NumeroAdmision>/HEV_<Numero>.pdf
-<raíz>/Facturacion/<Empresa>/Transacciones/<NumeroTransaccion>/OTROS_<Numero>_1.pdf
+<ruta>/<Empresa>/Admisiones/<NumeroAdmision>/HEV_<Numero>.pdf
+<ruta>/<Empresa>/Transacciones/<NumeroTransaccion>/OTROS_<Numero>_1.pdf
 ```
 
 La carpeta se crea en el primer envío. No hay subcarpetas por tipo. La base de datos guarda la ruta **relativa**
@@ -41,34 +41,51 @@ a la raíz, de modo que cambiar la raíz no modifica metadatos ni mueve archivos
 Validación de archivos en backend: `Content-Type: application/pdf`, no vacío, firma `%PDF-` y marca `%%EOF`,
 límite `NEXORA_BILLING_SUPPORT_MAX_BYTES` (20 MB por defecto), rechazo de duplicados por SHA-256.
 
-## Configuración del servidor
+## Almacenamiento físico (módulo `document_storage`)
+
+La ruta de destino **se configura desde NEXORA** (*Ruta de almacenamiento*) y se guarda tal cual en PostgreSQL
+(`billing.configuracion_almacenamiento`). Cambiarla no requiere tocar Docker, archivos de entorno ni código; los
+siguientes envíos usan la nueva ruta y los archivos existentes no se mueven.
+
+Ejemplo: `\\192.0.0.5\publica\FELIPE\Prueba Estanteria`. Se distinguen cuatro conceptos:
+
+| Concepto | Ejemplo | Dónde vive |
+| --- | --- | --- |
+| Ruta física configurada | `\\192.0.0.5\publica\FELIPE\Prueba Estanteria` | PostgreSQL (administrador) |
+| Recurso compartido SMB | `\\192.0.0.5\publica` | derivado de la ruta |
+| Acceso del contenedor | cliente SMB en Python (sin montajes, sin root) | infraestructura |
+| Carpeta final | `<ruta>/<Empresa>/Admisiones/<N>/HEV_<N>.pdf` | según los patrones configurados |
+
+El módulo `nexora.document_storage` (puerto `DocumentStore`, adaptadores SMB y sistema de archivos) es reutilizable
+por cualquier módulo; Billing solo decide cómo se nombran y organizan sus archivos. El acceso se elige así:
+
+1. Ruta UNC y credenciales SMB configuradas en el servidor → cliente SMB (funciona desde un contenedor Linux).
+2. Ruta UNC sin credenciales y backend en Windows → acceso nativo con la cuenta del servicio del backend.
+3. Ruta UNC sin credenciales en Linux → se informa «sin configurar»; **nunca** se escribe en el disco local.
+
+`Path()` no se usa para validar UNC (en Linux no las reconoce): la validación es textual.
+
+### Variables de infraestructura
 
 | Variable | Descripción |
 | --- | --- |
-| `NEXORA_BILLING_STORAGE_ALLOWED_ROOTS` | JSON con las raíces autorizadas, p. ej. `["/mnt/nexora-facturacion"]`. Sin valores el almacenamiento queda deshabilitado. |
-| `NEXORA_BILLING_STORAGE_DEFAULT_ROOT` | Raíz inicial mientras no exista configuración guardada. |
+| `NEXORA_STORAGE_SMB_USERNAME` / `NEXORA_STORAGE_SMB_PASSWORD` / `NEXORA_STORAGE_SMB_DOMAIN` | Credenciales SMB del servicio (solo en el entorno del servidor; el frontend nunca las ve). Usuario con lectura y escritura en el recurso. |
+| `NEXORA_STORAGE_SMB_TIMEOUT_SECONDS` | Tiempo máximo de conexión (10 por defecto). |
+| `NEXORA_STORAGE_ALLOWED_HOSTS` | Opcional, JSON: servidores permitidos, p. ej. `["192.0.0.5"]`. Vacío = cualquiera. |
+| `NEXORA_STORAGE_LOCAL_ROOTS` | Opcional, JSON: carpetas locales permitidas (desarrollo). Vacío = solo UNC. |
 | `NEXORA_BILLING_SUPPORT_MAX_BYTES` | Tamaño máximo por archivo. |
 
-La ruta guardada desde la pantalla debe ser absoluta, sin `..` y estar dentro de una raíz autorizada; el directorio
-debe existir y permitir lectura y escritura. Cada cambio queda en `billing.configuracion_almacenamiento_auditoria`.
-El contenedor de la API debe tener montado el NAS en esa ruta.
+### Comportamiento
 
-## Recurso compartido en otro PC de la red (SMB)
-
-Hay tres responsabilidades separadas:
-
-1. **Conexión al recurso compartido (servidor):** el recurso (`\\PC-ARCHIVOS\Almacenamiento`) se monta en el
-   servidor y ese punto de montaje se registra en `NEXORA_BILLING_STORAGE_ALLOWED_ROOTS`. Con Docker, el
-   `docker-compose.yml` monta `NEXORA_STORAGE_SOURCE` (por defecto `./data/storage`) en `/mnt/nexora-storage`,
-   que ya es la raíz autorizada por defecto. Para montar el recurso por SMB directamente use
-   `docker compose -f docker-compose.yml -f docker-compose.smb.yml up -d` con `NEXORA_SMB_HOST`,
-   `NEXORA_SMB_SHARE`, `NEXORA_SMB_USER` y `NEXORA_SMB_PASSWORD` en el archivo de entorno del servidor.
-   Las credenciales SMB nunca pasan por NEXORA ni por React.
-2. **Carpeta de destino (NEXORA):** el administrador la elige en *Ruta de almacenamiento* con el explorador de
-   carpetas (consulta `/storage/folders`); no requiere variables de entorno ni reconstruir React.
-3. **Almacenamiento físico (backend):** escribe los PDF en la carpeta guardada.
-
-El mensaje «El servidor no tiene raíces de almacenamiento autorizadas» aparece cuando
-`NEXORA_BILLING_STORAGE_ALLOWED_ROOTS` está vacío (sin montaje autorizado en el servidor): no se elimina la
-restricción; hay que autorizar el recurso compartido en el servidor. Las rutas fuera de las raíces, con `..` o
-que escapen por enlaces simbólicos se rechazan.
+- **Probar conexión** (`POST /storage/validate`) comprueba el recurso, la carpeta y escribe, lee y borra un archivo
+  temporal. Estados: `disponible`, `desconectada`, `sin_permisos`, `credenciales`, `recurso_no_existe`,
+  `carpeta_no_existe`, `sin_configurar`, `error`. Guardar exige una ruta disponible.
+- La carpeta configurada debe existir (no se crea); las subcarpetas del patrón sí se crean en el primer envío.
+- El envío escribe primero un archivo temporal y lo renombra. Un archivo con el mismo nombre que NEXORA no
+  registró **no se sobrescribe** (409); solo se reemplaza el soporte del mismo tipo ya enviado desde NEXORA.
+- Los metadatos y el estado ENTREGADO se registran solo después de confirmar la escritura física. Si el destino
+  está desconectado o sin permisos la API responde 503 con el motivo y el registro no cambia.
+- Rutas con `..`, separadores dentro de un nombre o caracteres inválidos se rechazan.
+- `billing-worker` es la sincronización con el sistema de origen y no interviene en el envío de soportes.
+- Un valor guardado por versiones anteriores que no sea una ruta UNC válida (p. ej. `/mnt/...`) no se muestra como
+  destino: la pantalla pide configurar una ruta de red.
