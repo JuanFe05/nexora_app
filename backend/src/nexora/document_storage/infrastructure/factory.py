@@ -21,6 +21,10 @@ def build_document_storage(settings: Settings) -> DocumentStorageService:
         smb_username=settings.storage_smb_username,
         smb_password=password.get_secret_value() if password else None,
         smb_domain=settings.storage_smb_domain,
+        smb_credentials={
+            host: (e["username"], e["password"], e.get("domain") or None)
+            for host, e in settings.storage_smb_credentials.items()
+        },
         smb_timeout_seconds=settings.storage_smb_timeout_seconds,
         allowed_hosts=settings.storage_allowed_hosts,
         local_roots=settings.storage_local_roots,
@@ -30,11 +34,6 @@ def build_document_storage(settings: Settings) -> DocumentStorageService:
         from nexora.document_storage.infrastructure.smb_ops import SmbOps
 
         smb = FilesystemDocumentStore(
-            SmbOps(
-                config.smb_username or "",
-                config.smb_password or "",
-                config.smb_domain,
-                config.smb_timeout_seconds,
-            )
+            SmbOps(config.smb_credentials_for, config.smb_timeout_seconds)
         )
     return DocumentStorageService(config, smb=smb, native=FilesystemDocumentStore(LocalOps()))

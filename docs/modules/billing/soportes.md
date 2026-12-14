@@ -70,6 +70,7 @@ por cualquier módulo; Billing solo decide cómo se nombran y organizan sus arch
 | Variable | Descripción |
 | --- | --- |
 | `NEXORA_STORAGE_SMB_USERNAME` / `NEXORA_STORAGE_SMB_PASSWORD` / `NEXORA_STORAGE_SMB_DOMAIN` | Credenciales SMB del servicio (solo en el entorno del servidor; el frontend nunca las ve). Usuario con lectura y escritura en el recurso. |
+| `NEXORA_STORAGE_SMB_CREDENTIALS` | Opcional, JSON con credenciales **por servidor** para destinos en equipos distintos: `{"192.0.0.90":{"username":"u","password":"p","domain":"PC"}}`. Tiene prioridad sobre las credenciales por defecto. |
 | `NEXORA_STORAGE_SMB_TIMEOUT_SECONDS` | Tiempo máximo de conexión (10 por defecto). |
 | `NEXORA_STORAGE_ALLOWED_HOSTS` | Opcional, JSON: servidores permitidos, p. ej. `["192.0.0.5"]`. Vacío = cualquiera. |
 | `NEXORA_STORAGE_LOCAL_ROOTS` | Opcional, JSON: carpetas locales permitidas (desarrollo). Vacío = solo UNC. |

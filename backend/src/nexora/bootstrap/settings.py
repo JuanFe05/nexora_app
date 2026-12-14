@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     storage_smb_username: str | None = None
     storage_smb_password: SecretStr | None = None
     storage_smb_domain: str | None = None
+    #: Credenciales por servidor para destinos en equipos distintos:
+    #: {"192.0.0.5": {"username": "u", "password": "p", "domain": "WORKGROUP"}}. Tienen prioridad
+    #: sobre las credenciales por defecto de arriba.
+    storage_smb_credentials: dict[str, dict[str, str]] = Field(default_factory=dict)
     storage_smb_timeout_seconds: int = Field(default=10, gt=0, le=120)
     #: Opcional: servidores permitidos (vacio = cualquiera) y raices locales (vacio = solo UNC).
     storage_allowed_hosts: tuple[str, ...] = ()
@@ -158,6 +162,18 @@ class Settings(BaseSettings):
         if len(secret) < 32:
             raise ValueError("NEXORA_JWT_SECRET debe tener al menos 32 caracteres en produccion")
         return self
+
+    @field_validator("storage_smb_credentials")
+    @classmethod
+    def _validate_smb_credentials(
+        cls, value: dict[str, dict[str, str]]
+    ) -> dict[str, dict[str, str]]:
+        for host, entry in value.items():
+            if not host.strip() or not entry.get("username") or not entry.get("password"):
+                raise ValueError(
+                    "storage_smb_credentials: cada servidor requiere 'username' y 'password'."
+                )
+        return value
 
     @property
     def mssql_configured(self) -> bool:

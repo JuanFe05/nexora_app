@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from nexora.document_storage.domain.location import (
@@ -35,6 +36,7 @@ class DocumentStorageConfig:
     smb_username: str | None = None
     smb_password: str | None = None
     smb_domain: str | None = None
+    smb_credentials: Mapping[str, tuple[str, str, str | None]] = field(default_factory=dict)
     smb_timeout_seconds: int = 10
     allowed_hosts: tuple[str, ...] = ()
     local_roots: tuple[str, ...] = ()
@@ -42,12 +44,22 @@ class DocumentStorageConfig:
 
     @property
     def smb_configured(self) -> bool:
-        return bool(self.smb_username and self.smb_password)
+        return bool(self.smb_username and self.smb_password) or bool(self.smb_credentials)
+
+    def smb_credentials_for(self, host: str) -> tuple[str, str, str | None] | None:
+        """(username, password, domain) for a server: its own entry, else the default."""
+        for known, creds in self.smb_credentials.items():
+            if known.casefold() == host.casefold():
+                return creds
+        if self.smb_username and self.smb_password:
+            return self.smb_username, self.smb_password, self.smb_domain
+        return None
 
 
 NOT_REACHABLE = (
     "El servidor de NEXORA no tiene forma de acceder a esta ruta de red: configure las "
-    "credenciales SMB del servicio (NEXORA_STORAGE_SMB_USERNAME y NEXORA_STORAGE_SMB_PASSWORD)."
+    "credenciales SMB del servicio (NEXORA_STORAGE_SMB_USERNAME y NEXORA_STORAGE_SMB_PASSWORD, "
+    "o NEXORA_STORAGE_SMB_CREDENTIALS por servidor)."
 )
 
 
@@ -84,7 +96,11 @@ class DocumentStorageService:
 
     def _store(self, location: StorageLocation) -> DocumentStore:
         cfg = self._config
-        if location.kind == "unc" and cfg.smb_configured and self._smb is not None:
+        if (
+            location.kind == "unc"
+            and self._smb is not None
+            and cfg.smb_credentials_for(location.host or "") is not None
+        ):
             return self._smb
         if (location.kind == "local" or cfg.windows) and self._native is not None:
             return self._native

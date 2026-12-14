@@ -237,7 +237,7 @@ def smb(monkeypatch):
     config = DocumentStorageConfig(
         smb_username="svc", smb_password="secret", smb_domain="HOSP", windows=False
     )
-    store = FilesystemDocumentStore(smb_ops.SmbOps("svc", "secret", "HOSP", 5))
+    store = FilesystemDocumentStore(smb_ops.SmbOps(config.smb_credentials_for, 5))
     return DocumentStorageService(config, smb=store), fake
 
 
@@ -276,3 +276,16 @@ def test_smb_ntstatus_codes_are_not_reported_as_a_generic_error(ntstatus, status
     from smbprotocol.exceptions import SMBOSError
 
     assert report_for(SMBOSError(ntstatus, r"\\host\share")).status is status
+
+
+def test_each_server_uses_its_own_credentials_and_falls_back_to_the_default():
+    config = DocumentStorageConfig(
+        smb_username="default",
+        smb_password="p0",
+        smb_credentials={"192.0.0.90": ("pc90", "p90", "ESTADISTICA-3")},
+    )
+    assert config.smb_credentials_for("192.0.0.90") == ("pc90", "p90", "ESTADISTICA-3")
+    assert config.smb_credentials_for("192.0.0.5") == ("default", "p0", None)
+    assert DocumentStorageConfig().smb_credentials_for("192.0.0.5") is None
+    only_specific = DocumentStorageConfig(smb_credentials={"a": ("u", "p", None)})
+    assert only_specific.smb_configured and only_specific.smb_credentials_for("b") is None

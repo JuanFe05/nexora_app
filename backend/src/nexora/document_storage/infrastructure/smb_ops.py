@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import stat
+from collections.abc import Callable
 from typing import Any
 
 import smbclient  # type: ignore[import-untyped]
@@ -18,18 +19,22 @@ from nexora.document_storage.domain.location import StorageLocation
 
 class SmbOps:
     def __init__(
-        self, username: str, password: str, domain: str | None = None, timeout: int = 10
+        self,
+        credentials_for: Callable[[str], tuple[str, str, str | None] | None],
+        timeout: int = 10,
     ) -> None:
-        self._user = f"{domain}\\{username}" if domain and "\\" not in username else username
-        self._password = password
+        self._credentials_for = credentials_for
         self._timeout = timeout
 
-    def _kw(self) -> dict[str, Any]:
-        return {
-            "username": self._user,
-            "password": self._password,
-            "connection_timeout": self._timeout,
-        }
+    def _kw(self, path: str) -> dict[str, Any]:
+        """Credentials of the server named in `\\\\host\\share\\...` (never from user input)."""
+        host = path.lstrip("\\").split("\\", 1)[0]
+        creds = self._credentials_for(host)
+        if creds is None:
+            raise PermissionError(errno.EACCES, "Sin credenciales SMB para el servidor.")
+        username, password, domain = creds
+        user = f"{domain}\\{username}" if domain and "\\" not in username else username
+        return {"username": user, "password": password, "connection_timeout": self._timeout}
 
     def sep(self) -> str:
         return "\\"
@@ -43,7 +48,7 @@ class SmbOps:
 
     def _stat(self, path: str) -> Any | None:
         try:
-            return smbclient.stat(path, **self._kw())
+            return smbclient.stat(path, **self._kw(path))
         except SMBOSError as exc:
             if exc.errno == errno.ENOENT:
                 return None
@@ -57,24 +62,24 @@ class SmbOps:
         return self._stat(path) is not None
 
     def dirs(self, path: str) -> list[str]:
-        return [e.name for e in smbclient.scandir(path, **self._kw()) if e.is_dir()]
+        return [e.name for e in smbclient.scandir(path, **self._kw(path)) if e.is_dir()]
 
     def makedirs(self, path: str) -> None:
-        smbclient.makedirs(path, exist_ok=True, **self._kw())
+        smbclient.makedirs(path, exist_ok=True, **self._kw(path))
 
     def write_new(self, path: str, content: bytes) -> None:
-        with smbclient.open_file(path, mode="xb", **self._kw()) as stream:
+        with smbclient.open_file(path, mode="xb", **self._kw(path)) as stream:
             stream.write(content)
 
     def rename(self, src: str, dst: str, *, overwrite: bool) -> None:
         if overwrite:
-            smbclient.replace(src, dst, **self._kw())
+            smbclient.replace(src, dst, **self._kw(src))
         else:
-            smbclient.rename(src, dst, **self._kw())  # fails if the target exists
+            smbclient.rename(src, dst, **self._kw(src))  # fails if the target exists
 
     def read(self, path: str) -> bytes:
-        with smbclient.open_file(path, mode="rb", **self._kw()) as stream:
+        with smbclient.open_file(path, mode="rb", **self._kw(path)) as stream:
             return bytes(stream.read())
 
     def remove(self, path: str) -> None:
-        smbclient.remove(path, **self._kw())
+        smbclient.remove(path, **self._kw(path))
