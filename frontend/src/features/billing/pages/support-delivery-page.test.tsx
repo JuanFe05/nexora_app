@@ -174,3 +174,34 @@ it("clears type, number, validation and results", async () => {
   expect(screen.queryByRole("heading", { name: "Admisión 79307" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Número de admisión o transacción")).toHaveValue("");
 });
+
+it("keeps sending after a failure, never delivers a partial batch and retries only the failed file", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.uploadSupport).mockImplementation(async (_kind, _id, type) => {
+    if (type === "CRC") throw new ApiError(422, "El PDF está incompleto o dañado.", null);
+    return { id: type, nombre_archivo: `${type}.pdf` };
+  });
+  vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para HAM"), pdf("h", "ham.pdf"));
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  expect(await screen.findAllByText("El PDF está incompleto o dañado.")).not.toHaveLength(0);
+  expect(api.uploadSupport).toHaveBeenCalledTimes(3);
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  // Retry: only the failed CRC goes again; then the batch is closed once.
+  vi.mocked(api.uploadSupport).mockClear();
+  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "CRC", nombre_archivo: "CRC.pdf" });
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/CRC: crc\.pdf/)).toBeVisible();
+  expect(within(dialog).queryByText(/LDP/)).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
+  expect(api.uploadSupport).toHaveBeenCalledTimes(1);
+  expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
+});

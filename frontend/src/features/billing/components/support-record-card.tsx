@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { formatDateTime } from "../format-datetime";
+import { managementVariant } from "../status-badges";
 import type { SupportRecord } from "../support-types";
 
-const managementVariant = { Pendiente: "warning", Entregado: "success", Devuelto: "error", Anulado: "neutral" } as const;
 
 function Item({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (

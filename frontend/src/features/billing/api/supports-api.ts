@@ -32,8 +32,14 @@ export async function uploadSupport(kind: RecordKind, recordId: string, type: Su
       return globalThis.fetch(url, { ...init, headers, body: file });
     },
   });
-  const params = new URLSearchParams({ soporte: type, nombre: file.name });
+  // `entregar=false`: the record is closed once, after the whole batch (see deliverSupports).
+  const params = new URLSearchParams({ soporte: type, nombre: file.name, entregar: "false" });
   return client.post<{ id: string; nombre_archivo: string }>(`${base}/${kind}/${recordId}/files?${params}`, { signal });
+}
+
+/** Closes a batch: the backend marks the record delivered once supports are stored. */
+export function deliverSupports(kind: RecordKind, recordId: string) {
+  return httpClient.post<void>(`${base}/${kind}/${recordId}/deliver`);
 }
 
 export function downloadSupport(kind: RecordKind, recordId: string, supportId: string) {

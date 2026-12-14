@@ -4,6 +4,7 @@ import { PageMeta } from "@/components/shared/page-meta";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { ActionIconButton } from "@/components/shared/action-icon-button";
+import { ManagementStatusBadge, SourceStatusBadge } from "../status-badges";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -59,6 +60,8 @@ const moneyFields = new Set<BillingField>(["valor_total", "valor_liquidado_pacie
 function formatCell(field: BillingField, value: string | number | boolean | null | undefined) {
   if (field === "activo") return <StatusBadge estado={value === false ? "Inactivo" : "Activo"} />;
   if (value === null || value === undefined || value === "") return "—";
+  if (field === "estado_origen") return <SourceStatusBadge value={String(value)} />;
+  if (field === "estado_gestion") return <ManagementStatusBadge value={String(value)} />;
   if (dateTimeFields.has(field)) return formatDateTime(String(value));
   if (field === "fecha_nacimiento") return formatDate(String(value));
   if (moneyFields.has(field) && typeof value === "number") return value.toLocaleString("es-CO");

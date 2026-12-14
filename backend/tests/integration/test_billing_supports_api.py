@@ -260,3 +260,41 @@ async def test_unknown_file_with_the_same_name_is_never_overwritten(client, admi
     assert response.status_code == 409
     assert (folder / "HEV_79307.pdf").read_bytes() == b"foreign document"
     assert (await find(client, admin)).json()["estado_gestion"] == "Pendiente"
+
+
+async def test_batch_stores_every_file_then_delivers_once_and_retry_is_idempotent(
+    client, admin, billing_db, nas
+):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    url = f"{BASE}/admision/{record['id']}"
+
+    async def batch(support, content):
+        return await client.post(
+            f"{url}/files",
+            headers={**admin, "Content-Type": "application/pdf"},
+            params={"soporte": support, "nombre": "x.pdf", "entregar": "false"},
+            content=content,
+        )
+
+    assert (await batch("LDP", pdf("a"))).status_code == 201
+    # A failing CRC (invalid content) does not block the next files, and the record stays open.
+    assert (await batch("CRC", b"not a pdf")).status_code == 422
+    assert (await batch("HAM", pdf("b"))).status_code == 201
+    state = (await find(client, admin)).json()
+    assert state["estado_gestion"] == "Pendiente" and len(state["soportes"]) == 2
+    # Retrying the already stored file creates no duplicate; the failed one now succeeds.
+    assert (await batch("LDP", pdf("a"))).status_code == 201
+    assert (await batch("CRC", pdf("c"))).status_code == 201
+    assert (await client.post(f"{url}/deliver", headers=admin)).status_code == 204
+    done = (await find(client, admin)).json()
+    assert done["estado_gestion"] == "Entregado"
+    assert sorted(s["tipo_soporte"] for s in done["soportes"]) == ["CRC", "HAM", "LDP"]
+    assert (await client.post(f"{url}/deliver", headers=admin)).status_code == 409
+
+
+async def test_deliver_requires_stored_supports(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    response = await client.post(f"{BASE}/admision/{record['id']}/deliver", headers=admin)
+    assert response.status_code == 409

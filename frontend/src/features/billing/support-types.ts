@@ -51,7 +51,8 @@ export type SelectedFile = {
   id: string;
   type: SupportTypeCode;
   file: File;
-  status: "selected" | "uploading" | "sent" | "error";
+  /** `error` = local validation (blocks sending); `failed` = rejected on send (retryable). */
+  status: "selected" | "uploading" | "sent" | "error" | "failed";
   error?: string;
 };
 

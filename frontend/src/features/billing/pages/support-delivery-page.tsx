@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
 import { DocumentTextIcon } from "@/icons";
-import { deleteSupport, downloadSupport, getSupportRecord, searchSupportRecord, uploadSupport } from "../api/supports-api";
+import { deleteSupport, deliverSupports, downloadSupport, getSupportRecord, searchSupportRecord, uploadSupport } from "../api/supports-api";
 import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
@@ -38,7 +38,7 @@ export default function SupportDeliveryPage() {
   const canDelete = hasPermission(PERMISSIONS.facturacionSoportesEliminar) && !record?.numero_factura;
   const enabled = Boolean(record?.elegible) && canSend && !sending;
   const hasErrors = items.some((item) => item.status === "error");
-  const sendable = items.filter((item) => item.status === "selected");
+  const sendable = items.filter((item) => item.status === "selected" || item.status === "failed");
 
   async function search(kind: RecordKind, number: string) {
     if (busy.current) return;
@@ -97,20 +97,35 @@ export default function SupportDeliveryPage() {
         toast.error(fresh.motivo_no_elegible ?? "El registro ya no admite el envío de soportes.");
         return;
       }
+      // Each file is processed independently; a failure never stops the rest, and files
+      // already sent are never sent again (only "selected" and "failed" items are queued).
+      let stored = 0;
       for (const item of sendable) {
         patch(item.id, { status: "uploading", error: undefined });
         try {
           await uploadSupport(record.tipo, record.id, item.type, item.file);
+          stored += 1;
           patch(item.id, { status: "sent" });
         } catch (cause) {
           failures += 1;
-          patch(item.id, { status: "error", error: errorMessage(cause, "No se pudo enviar el archivo.") });
+          patch(item.id, { status: "failed", error: errorMessage(cause, "No se pudo enviar el archivo.") });
+        }
+      }
+      // The record is delivered only when the whole batch is stored (or already stored earlier).
+      if (failures === 0) {
+        try {
+          if (stored > 0 || fresh.soportes.length > 0) await deliverSupports(record.tipo, record.id);
+        } catch (cause) {
+          failures += 1;
+          toast.error(errorMessage(cause, "Los archivos se almacenaron, pero no se pudo registrar la entrega."));
         }
       }
       await refresh(record).catch(() => undefined);
       if (failures === 0) {
         setItems([]);
         toast.success("Los soportes fueron enviados y almacenados correctamente.");
+      } else if (stored > 0 || items.some((item) => item.status === "sent")) {
+        toast.error(`${failures} archivo(s) no se pudieron enviar; los demás quedaron almacenados. Puede reintentar solo los fallidos.`);
       } else toast.error(`${failures} archivo(s) no se pudieron enviar. Revise los errores.`);
     } catch (cause) {
       toast.error(errorMessage(cause, "No se pudo validar el registro."));

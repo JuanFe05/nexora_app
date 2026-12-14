@@ -100,7 +100,10 @@ class SupportService:
         original_name: str,
         content: bytes,
         user_id: UUID,
+        *,
+        deliver: bool = True,
     ) -> Mapping[str, object]:
+        """Store one support. With `deliver=False` the record stays open so a batch can finish."""
         if support_type not in SUPPORT_TYPES:
             raise SupportError(422, "Tipo de soporte no válido.")
         record = await self._record(kind, record_id, lock=True)
@@ -113,6 +116,9 @@ class SupportService:
         all_supports = [
             row for t in SUPPORT_TYPES for row in await self._repo.existing(kind, record_id, t)
         ]
+        for row in existing if not deliver else ():
+            if row.sha256 == digest:  # batch retry of a file already stored: idempotent
+                return {"id": row.id, "nombre_archivo": row.file_name}
         if any(row.sha256 == digest for row in all_supports):
             raise SupportError(409, "Este archivo ya fue enviado para el registro.")
         replacing = bool(existing) and support_type != "OTROS"
@@ -172,8 +178,18 @@ class SupportService:
             len(content),
             user_id,
         )
-        await self._repo.mark_delivered(kind, record_id, user_id, now)
+        if deliver:
+            await self._repo.mark_delivered(kind, record_id, user_id, now)
         return {"id": row.id, "nombre_archivo": name}
+
+    async def deliver(self, kind: Kind, record_id: UUID, user_id: UUID) -> None:
+        """Close a batch: mark the record delivered once at least one support is stored."""
+        record = await self._record(kind, record_id, lock=True)
+        if (reason := eligibility(record)) is not None:
+            raise SupportError(409, reason)
+        if not await self._repo.list_supports(kind, record_id):
+            raise SupportError(409, "El registro no tiene soportes almacenados para entregar.")
+        await self._repo.mark_delivered(kind, record_id, user_id, self._now())
 
     async def delete(self, kind: Kind, record_id: UUID, support_id: UUID, user_id: UUID) -> None:
         record = await self._record(kind, record_id, lock=True)

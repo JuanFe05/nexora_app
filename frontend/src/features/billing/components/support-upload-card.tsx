@@ -19,13 +19,15 @@ type Props = {
 const states = {
   empty: { text: "Sin archivo", variant: "neutral" },
   selected: { text: "Archivo seleccionado", variant: "info" },
-  uploading: { text: "Cargando", variant: "brand" },
+  uploading: { text: "Procesando", variant: "brand" },
   sent: { text: "Enviado correctamente", variant: "success" },
   error: { text: "Error de validación", variant: "error" },
+  failed: { text: "Error de envío", variant: "error" },
 } as const;
 
 function cardState(items: SelectedFile[]): keyof typeof states {
   if (items.some((item) => item.status === "error")) return "error";
+  if (items.some((item) => item.status === "failed")) return "failed";
   if (items.some((item) => item.status === "uploading")) return "uploading";
   if (items.length && items.every((item) => item.status === "sent")) return "sent";
   return items.length ? "selected" : "empty";

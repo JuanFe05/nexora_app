@@ -14,7 +14,7 @@ type Props = {
   onRemove: (id: string) => void;
 };
 
-const selectedState = { selected: "Pendiente de envío", uploading: "Cargando", sent: "Enviado", error: "Con error" } as const;
+const selectedState = { selected: "Pendiente de envío", uploading: "Procesando", sent: "Enviado", error: "Con error", failed: "Error de envío" } as const;
 
 /** Section 4: browser selection (not sent yet) kept apart from files confirmed in the NAS. */
 export function SupportSummary({ selected, stored, canDelete, onView, onDelete, onRemove }: Props) {
@@ -33,7 +33,7 @@ export function SupportSummary({ selected, stored, canDelete, onView, onDelete, 
                     <p className="truncate text-sm text-gray-800 dark:text-white/90">{item.file.name}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">{formatSize(item.file.size)}</p>
                   </div>
-                  <Badge variant={item.status === "error" ? "error" : item.status === "sent" ? "success" : "info"}>{selectedState[item.status]}</Badge>
+                  <Badge variant={item.status === "error" || item.status === "failed" ? "error" : item.status === "sent" ? "success" : "info"}>{selectedState[item.status]}</Badge>
                   {item.status !== "uploading" && item.status !== "sent" && (
                     <Button type="button" variant="ghost" size="icon-xs" aria-label={`Quitar ${item.file.name} de la selección`} onClick={() => onRemove(item.id)}>
                       <Trash2 aria-hidden="true" className="size-4" />
