@@ -85,6 +85,10 @@ con una latencia objetivo de **1 día**, incluidos cambios posteriores a la lect
 lecturas diarias de todo el histórico de SQL Server. Aumentar `NEXORA_SYNC_RECONCILIATION_INTERVAL_HOURS` reduce
 ese costo, pero aumenta la latencia; el modo incremental no detecta por sí solo cambios fuera de su rango.
 
+El día es un **objetivo en operación sana**, no una cota garantizada: una ejecución automática fallida ocupa su
+fecha programada (no se reintenta el mismo día) y una reconciliación muy larga o interrumpida repetidamente puede
+tardar más de un día en completar el ciclo; el cursor permite retomarla donde quedó.
+
 ### Limitación de la fuente (S5)
 
 Las consultas no exponen una columna de modificación: `fcha_admsn` y `fcha_dcto` son fechas del documento,
@@ -101,6 +105,11 @@ Un tramo vacío **no marca eliminaciones** y registra una advertencia; las filas
 contando como presentes. Si una fila reaparece o cambia de fecha, su upsert limpia la marca.
 Esto aplica a ejecuciones automáticas y manuales, solo dentro del rango solicitado. Las consultas de otros
 módulos no cambian ni filtran automáticamente estas marcas.
+
+**Estado transitorio conocido:** si la fecha de una fila cambia en el origen a un mes que la misma ejecución ya
+leyó, esa fila no aparece en su mes anterior y puede quedar marcada como eliminada hasta la siguiente
+reconciliación completa, que la encuentra en su mes nuevo, actualiza su fecha y limpia la marca. Converge en un
+ciclo (cubierto por `test_date_moved_after_its_month_was_read_converges_next_run`).
 
 ## Reglas de ejecución
 

@@ -337,3 +337,57 @@ def test_migration_additive_roundtrip(settings):
             assert inspect(connection).has_table("sincronizacion_checkpoint", schema="billing")
     finally:
         engine.dispose()
+
+
+async def test_failure_after_checkpoint_write_rolls_back_the_whole_chunk(
+    history_factory, monkeypatch
+):
+    """The cursor is written in the chunk's transaction: a later failure persists nothing."""
+    from nexora.billing.application.sync import executor as module
+
+    original = module.advance
+
+    async def fail_after_advance(session, entity, *args, **kwargs):
+        await original(session, entity, *args, **kwargs)
+        if getattr(entity, "value", entity) == "admisiones":
+            raise RuntimeError("failure after the checkpoint SQL already ran")
+
+    monkeypatch.setattr(module, "advance", fail_after_advance)
+    reader = HistoricalReader()
+    run = await automatic(history_factory, reader)
+
+    assert run.status != SyncStatus.SUCCESS
+    assert await checkpoint(history_factory, "admisiones") is None
+    assert await fact(history_factory, AdmissionModel, reader.adm["unco"]) is None
+
+
+async def test_date_moved_after_its_month_was_read_converges_next_run(
+    history_factory,
+):
+    """Documented transient: a row moved to an already-read month looks missing from its old month.
+
+    It is soft-marked until the next full reconciliation, which restores it.
+    """
+    reader = HistoricalReader()
+    moved = reader.adm
+    moved["fcha_admsn"] = "2026-02-10 03:04:05"
+    survivor = dict(moved, unco=moved["unco"] + 1, fcha_admsn="2026-02-12 01:00:00")
+    survivor["cnsctvo_admsn"] += 1
+    reader.data["admisiones"].append(survivor)
+    await automatic(history_factory, reader)
+
+    def move_to_january(entity, start):
+        if entity == "admisiones" and start.month == 1:
+            moved["fcha_admsn"] = "2026-01-10 03:04:05"
+
+    reader.on_read = move_to_january
+    transient = await automatic(history_factory, reader, NOW + timedelta(days=1))
+    assert transient.deleted_count == 1
+    assert (await fact(history_factory, AdmissionModel, moved["unco"])).deleted_at is not None
+
+    reader.on_read = None
+    converged = await automatic(history_factory, reader, NOW + timedelta(days=2))
+    row = await fact(history_factory, AdmissionModel, moved["unco"])
+    assert converged.deleted_count == 0 and converged.updated_count == 1
+    assert row.deleted_at is None
+    assert row.admission_date.date() == date(2026, 1, 10)
