@@ -14,7 +14,8 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     ContainerDep,
     require_permission,
 )
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application.management_secretariat import (
     InvoiceFilter,
     ManagementSecretariatReport,
@@ -23,7 +24,6 @@ from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import InvalidReportFilter
 from nexora.statistics.domain.management_secretariat import COLUMNS, InvoiceRow
-from nexora.statistics.infrastructure.export_writers import WRITERS
 from nexora.statistics.infrastructure.management_secretariat_invoices import (
     management_secretariat_invoices,
 )

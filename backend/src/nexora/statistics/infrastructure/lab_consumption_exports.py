@@ -8,8 +8,8 @@ import zipfile
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import IO, Any
 
-from nexora.statistics.application.export import ExportColumn
-from nexora.statistics.infrastructure.export_writers import (
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import (
     XLSX_MAX_ROWS,
     XlsxWriter,
     csv_stream,

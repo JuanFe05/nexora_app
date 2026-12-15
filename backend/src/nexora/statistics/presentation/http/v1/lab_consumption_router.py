@@ -12,9 +12,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application.annar_lab import COLUMNS as ANNAR_COLUMNS
 from nexora.statistics.application.annar_lab import MAX_UPLOAD_BYTES, UploadTooLarge
-from nexora.statistics.application.export import ExportColumn
 from nexora.statistics.application.general_consumption import _thread
 from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.ports import CatalogOption
@@ -22,7 +23,6 @@ from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
 from nexora.statistics.domain.lab_consumption import COLUMNS
 from nexora.statistics.infrastructure import lab_consumption_exports as exports
-from nexora.statistics.infrastructure.export_writers import WRITERS
 from nexora.statistics.presentation.http.v1.report_router import _numeric_json, _parse_column
 
 PERMISSION = "statistics.administrative.lab_consumption.view"

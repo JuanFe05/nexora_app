@@ -12,7 +12,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application.general_consumption import (
     COLUMNS,
     GeneralConsumptionReport,
@@ -21,7 +22,6 @@ from nexora.statistics.application.general_consumption import (
 from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.ser_laboral import SerLaboralExpired
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
-from nexora.statistics.infrastructure.export_writers import WRITERS
 from nexora.statistics.infrastructure.general_consumption_exports import (
     build_analysis_pdf,
     build_analysis_xlsx,

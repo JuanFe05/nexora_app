@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
 from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.quality_surveys import QualitySurveysReport
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter

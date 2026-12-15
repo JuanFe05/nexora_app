@@ -1,11 +1,11 @@
 """Column catalog and shared table/export transformations for Gestión de Incapacidades."""
 
-from dataclasses import dataclass
 import unicodedata
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from nexora.statistics.application.export import ColumnType
+from nexora.shared_kernel.export import ColumnType
 from nexora.statistics.domain.filters import ReportFilter
 
 COLUMNS: tuple[tuple[str, str, ColumnType], ...] = (

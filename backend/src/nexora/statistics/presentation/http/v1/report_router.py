@@ -12,11 +12,11 @@ from fastapi.responses import StreamingResponse
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     require_permission,
 )
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.report import Report
 from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
-from nexora.statistics.infrastructure.export_writers import WRITERS
 
 
 def create_report_router(

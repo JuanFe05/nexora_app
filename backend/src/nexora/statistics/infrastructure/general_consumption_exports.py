@@ -5,8 +5,8 @@ import zipfile
 from decimal import Decimal
 from typing import Any
 
-from nexora.statistics.application.export import ExportColumn
-from nexora.statistics.infrastructure.export_writers import XlsxWriter
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import XlsxWriter
 from nexora.statistics.infrastructure.sivigila_pdf import (
     BLUE,
     INK,

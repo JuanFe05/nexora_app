@@ -5,13 +5,13 @@ import tempfile
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 
-from nexora.statistics.application.export import ExportColumn
-from nexora.statistics.application.general_consumption import _thread
-from nexora.statistics.infrastructure.export_writers import (
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import (
     Chunks,
     XlsxWriter,
     csv_stream,
 )
+from nexora.statistics.application.general_consumption import _thread
 
 
 def _csv(columns: Sequence[ExportColumn], rows: list[dict] | None) -> bytes:

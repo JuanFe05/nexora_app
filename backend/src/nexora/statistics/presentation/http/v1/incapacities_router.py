@@ -12,12 +12,12 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     ContainerDep,
     require_permission,
 )
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application.incapacities import COLUMNS, IncapacitiesFilter
 from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.report import Report
 from nexora.statistics.domain.filters import InvalidReportFilter
-from nexora.statistics.infrastructure.export_writers import WRITERS
 from nexora.statistics.infrastructure.incapacities_source import SqlServerIncapacitiesSource
 
 _PERMISSION = "statistics.administrative.disability_management.view"

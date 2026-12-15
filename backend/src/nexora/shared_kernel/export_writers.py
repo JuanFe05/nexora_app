@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from typing import IO, Any
 from xml.sax.saxutils import escape
 
-from nexora.statistics.application.export import ExportColumn
+from nexora.shared_kernel.export import ExportColumn
 
 Row = dict[str, Any]
 Chunks = AsyncIterator[list[Row]]
