@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
-import { ArrowLeftRight, CircleAlert, CircleCheck, File as FileIcon, FileImage, FileSpreadsheet, FileText, RotateCw, Trash2, Upload, type LucideIcon } from "lucide-react";
+import { FileText, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/utils";
 import type { FileImportItem, FileImportSlot } from "./types";
-import { fileExtension, fileFormat, formatFileSize, slotHint } from "./validation";
+import { SelectedFileCard } from "./selected-file-card";
+import { fileExtension, slotHint } from "./validation";
 
 export type FileImportCardProps = {
   slot: FileImportSlot;
@@ -15,6 +15,8 @@ export type FileImportCardProps = {
   onAdd: (slotId: string, files: File[]) => void;
   onRemove: (id: string) => void;
   onRetry?: (item: FileImportItem) => void;
+  /** Replaces one file of a multi-file slot (single-file slots replace through `onAdd`). */
+  onReplace?: (id: string, file: File) => void;
 };
 
 const states = {
@@ -34,86 +36,8 @@ function cardState(items: readonly FileImportItem[]): keyof typeof states {
   return items.length ? "selected" : "empty";
 }
 
-type FileKind = "spreadsheet" | "document" | "image" | "file";
-const kinds: Record<string, FileKind> = { csv: "spreadsheet", xls: "spreadsheet", xlsx: "spreadsheet", xlsm: "spreadsheet", pdf: "document", doc: "document", docx: "document", txt: "document", png: "image", jpg: "image", jpeg: "image" };
-const kindVisual: Record<FileKind, { Icon: LucideIcon; tone: string }> = {
-  spreadsheet: { Icon: FileSpreadsheet, tone: "bg-success-50 text-success-600 dark:bg-success-500/10 dark:text-success-400" },
-  document: { Icon: FileText, tone: "bg-error-50 text-error-600 dark:bg-error-500/10 dark:text-error-400" },
-  image: { Icon: FileImage, tone: "bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400" },
-  file: { Icon: FileIcon, tone: "bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400" },
-};
-const indicators = {
-  selected: { text: "Archivo seleccionado", variant: "success" },
-  uploading: { text: "Cargando", variant: "brand" },
-  success: { text: "Cargado correctamente", variant: "success" },
-  invalid: { text: "Error de validación", variant: "error" },
-  failed: { text: "Error de procesamiento", variant: "error" },
-} as const;
-
-/** Info card of one picked file: format icon, highlighted name / extension / size, state indicator and the replace / remove actions. */
-function FileTile({ item, single, title, locked, input, onRemove, onRetry }: {
-  item: FileImportItem; single: boolean; title: string; locked: boolean; input: React.RefObject<HTMLInputElement | null>;
-  onRemove: FileImportCardProps["onRemove"]; onRetry?: FileImportCardProps["onRetry"];
-}) {
-  const { file, status } = item;
-  const busy = status === "uploading";
-  const name = file.name;
-  const extension = fileExtension(name);
-  const kind = kinds[extension] ?? "file";
-  const { Icon, tone } = kindVisual[kind];
-  const indicator = indicators[status];
-  const failed = status === "invalid" || status === "failed";
-  return (
-    <li className={cn("flex flex-col gap-3 rounded-xl border bg-white p-3.5 dark:bg-white/3", failed ? "border-error-300 dark:border-error-500/40" : "border-gray-200 dark:border-gray-800")}>
-      <div className="flex min-w-0 items-center gap-3">
-        <span aria-hidden="true" data-file-kind={kind} className={cn("flex size-11 shrink-0 items-center justify-center rounded-lg", tone)}><Icon className="size-6" /></span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-gray-800 dark:text-white/90" title={name}>{name}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-            <Badge variant="neutral" className="uppercase">{extension || "—"}</Badge>
-            <span className="font-medium text-gray-700 dark:text-gray-300">{formatFileSize(file.size)}</span>
-            <span aria-hidden="true">·</span>
-            <span>{fileFormat(name)}</span>
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge variant={indicator.variant} className="gap-1.5">
-          {busy ? <Spinner aria-label="Procesando" className="size-3.5 motion-reduce:animate-none" /> : failed ? <CircleAlert aria-hidden="true" className="size-3.5" /> : <CircleCheck aria-hidden="true" className="size-3.5" />}
-          {indicator.text}
-        </Badge>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          {status === "failed" && onRetry && <Button type="button" size="xs" className="max-sm:flex-1" disabled={locked || busy} aria-label={`Reintentar ${name}`} onClick={() => onRetry(item)}><RotateCw aria-hidden="true" />Reintentar</Button>}
-          {single && status !== "success" && <Button type="button" variant="outline" size="xs" className="max-sm:flex-1" disabled={locked || busy} aria-label={`Reemplazar archivo de ${title}`} onClick={() => input.current?.click()}><ArrowLeftRight aria-hidden="true" />Reemplazar</Button>}
-          {status !== "success" && <Button type="button" variant="outline" size="xs" className="border-error-200 text-error-600 hover:border-error-300 hover:bg-error-50 hover:text-error-700 max-sm:flex-1 dark:border-error-500/30 dark:bg-transparent dark:text-error-400 dark:hover:bg-error-500/10 dark:hover:text-error-300" disabled={busy || locked} aria-label={`Quitar ${name}`} onClick={() => onRemove(item.id)}><Trash2 aria-hidden="true" />Quitar</Button>}
-        </div>
-      </div>
-      {busy && (
-        <div className="flex flex-col gap-1.5">
-          <p role="status" className="text-xs text-brand-600 dark:text-brand-400">Subiendo y procesando archivo…{item.progress !== undefined && ` ${Math.round(item.progress)} %`}</p>
-          <div role="progressbar" aria-label={`Progreso de ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress === undefined ? undefined : Math.round(item.progress)} className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
-            <div className={cn("h-full rounded-full bg-brand-500 transition-all", item.progress === undefined && "w-full animate-pulse motion-reduce:animate-none")} style={item.progress === undefined ? undefined : { width: `${Math.min(100, Math.max(0, item.progress))}%` }} />
-          </div>
-        </div>
-      )}
-      {status === "success" && (
-        <div role="status" className="text-xs text-success-700 dark:text-success-400">
-          <p className="font-medium">{item.message ?? "Cargado correctamente."}</p>
-          {item.detail && item.detail.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4">{item.detail.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
-        </div>
-      )}
-      {failed && (
-        <p role="alert" className="flex items-start gap-2 text-xs text-error-600 dark:text-error-400">
-          <CircleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
-          <span><span className="font-medium">{status === "invalid" ? "Error de validación: " : "Error de procesamiento: "}</span>{item.message}</span>
-        </p>
-      )}
-    </li>
-  );
-}
-
 /** One upload area: dashed drop zone while empty, informative file tiles once files are selected. */
-export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry }: FileImportCardProps) {
+export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, onReplace }: FileImportCardProps) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const maxFiles = slot.maxFiles ?? 1;
@@ -141,6 +65,7 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry }
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{slot.title}</h3>
           {slot.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{slot.subtitle}</p>}
+          <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>
         </div>
         {items.length === 0 && <Badge variant={state.variant} className="shrink-0">{state.text}</Badge>}
       </header>
@@ -160,13 +85,16 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry }
           <Upload aria-hidden="true" className="size-6 text-gray-400 dark:text-gray-500" />
           <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{dragging && !disabled ? "Suelta el archivo aquí" : single ? "Arrastra y suelta tu archivo aquí" : "Arrastra y suelta tus archivos aquí"}</p>
           <Button type="button" variant="outline" size="sm" className="min-w-44" disabled={disabled} aria-label={selectLabel} aria-describedby={hintId} onClick={() => input.current?.click()}>{single || items.length === 0 ? "Seleccionar archivo" : "Agregar archivo"}</Button>
-          <p id={hintId} className="text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>
         </div>
       )}
-      {!showZone && <p id={hintId} className="sr-only">{slotHint(slot)}</p>}
       {items.length > 0 && (
         <ul className="flex flex-col gap-2.5">
-          {items.map((item) => <FileTile key={item.id} item={item} single={single} title={slot.title} locked={locked} input={input} onRemove={onRemove} onRetry={onRetry} />)}
+          {items.map((item) => (
+            <SelectedFileCard key={item.id} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
+              accept={slot.accept} locked={locked} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
+              onReplace={single ? (file) => onAdd(slot.id, [file]) : onReplace ? (file) => onReplace(item.id, file) : undefined}
+              replaceLabel={single ? `Reemplazar archivo de ${slot.title}` : undefined} />
+          ))}
         </ul>
       )}
     </section>

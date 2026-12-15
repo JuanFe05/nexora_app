@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileImport, type FileImportProps } from "./file-import";
+import { SelectedFileCard } from "./selected-file-card";
 import type { FileImportItem, FileImportSlot } from "./types";
 import { useFileImport } from "./use-file-import";
 
@@ -18,7 +19,7 @@ const file = (name: string, size = 1536) => new File([new Uint8Array(size)], nam
 function Harness({ onSubmit = vi.fn(), onRetry, onCancel, initial = [], ...rest }: Partial<FileImportProps> & { initial?: FileImportItem[] }) {
   const state = useFileImport({ slots });
   const items = [...state.items, ...initial];
-  return <FileImport slots={slots} items={items} onAdd={(slotId, files) => void state.add(slotId, files)} onRemove={state.remove} onSubmit={onSubmit} onRetry={onRetry} onCancel={onCancel} {...rest} />;
+  return <FileImport slots={slots} items={items} onAdd={(slotId, files) => void state.add(slotId, files)} onRemove={state.remove} onReplace={(id, replacement) => void state.replace(id, replacement)} onSubmit={onSubmit} onRetry={onRetry} onCancel={onCancel} {...rest} />;
 }
 const item = (patch: Partial<FileImportItem>): FileImportItem => ({ id: "x", slotId: "ser", file: file("a.csv"), status: "selected", ...patch });
 
@@ -183,7 +184,8 @@ it("highlights name, extension and size and picks an icon by format", async () =
   expect(within(csv).getByText("3 MB")).toBeVisible();
   expect(within(pdf).getByText("Archivo seleccionado")).toBeVisible();
   expect(within(csv).getByText("Archivo seleccionado")).toBeVisible();
-  expect(within(card).queryByRole("button", { name: /Reemplazar/ })).not.toBeInTheDocument();
+  expect(within(pdf).getByRole("button", { name: "Reemplazar reporte.pdf" })).toBeEnabled();
+  expect(within(csv).getByRole("button", { name: "Reemplazar datos.csv" })).toBeEnabled();
 });
 
 it("uses a neutral surface in every state and a soft green indicator for the selected file", async () => {
@@ -193,7 +195,8 @@ it("uses a neutral surface in every state and a soft green indicator for the sel
   const tiles = ["informe.csv", "ok.pdf", "bad.pdf"].map((name) => screen.getByText(name).closest("li") as HTMLLIElement);
   for (const tile of tiles) {
     expect(tile.className).toContain("bg-white");
-    expect(tile.className).not.toMatch(/success|green|bg-gray-50|gradient|shadow/);
+    expect(tile.className).not.toMatch(/success|green|bg-gray-50|gradient/);
+    expect(tile.className).toContain("shadow-theme-xs"); // the only, discreet TailAdmin shadow
   }
   expect(tiles[2].className).toContain("border-error-300");
   const selected = within(tiles[0]).getByText("Archivo seleccionado");
@@ -218,4 +221,94 @@ it("shows Reemplazar as a secondary swap button and Quitar as a discreet red tra
 it("falls back to a generic icon for unknown formats", async () => {
   render(<Harness initial={[item({ slotId: "other", file: file("raro.bin") })]} />);
   expect(screen.getByText("raro.bin").closest("li")?.querySelector("[data-file-kind=file]")).not.toBeNull();
+});
+
+it("centers the card content in order: icon, name and metadata, indicator, then the actions", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe-con-un-nombre-muy-largo-sin-espacios-que-podria-desbordar.csv"));
+  const tile = screen.getByText(/informe-con-un-nombre/).closest("li") as HTMLElement;
+  expect(tile.className).toMatch(/items-center/);
+  expect(tile.className).toContain("text-center");
+  expect(screen.getByText(/informe-con-un-nombre/).className).toContain("break-all");
+  const order = [tile.querySelector("[data-file-kind]"), screen.getByText(/informe-con-un-nombre/), within(tile).getByText("Archivo seleccionado"), within(tile).getByRole("button", { name: /Reemplazar/ })];
+  for (let index = 1; index < order.length; index += 1) expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("gives Reemplazar and Quitar identical dimensions and transitions, differing only in colour", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
+  const replace = screen.getByRole("button", { name: /Reemplazar/ });
+  const remove = screen.getByRole("button", { name: "Quitar informe.csv" });
+  for (const token of ["h-9", "w-full", "sm:w-36", "rounded-lg", "text-sm", "font-medium", "transition-all"]) {
+    expect(replace.className).toContain(token);
+    expect(remove.className).toContain(token);
+  }
+  for (const button of [replace, remove]) expect(button.className).not.toMatch(/duration-|animate-|ease-/);
+  const icons = [replace, remove].map((button) => button.querySelector("svg") as SVGElement);
+  expect(icons[0].getAttribute("width")).toBe(icons[1].getAttribute("width"));
+  expect(icons[0].getAttribute("height")).toBe(icons[1].getAttribute("height"));
+  for (const icon of icons) expect(icon.getAttribute("class")).not.toMatch(/size-/); // both inherit the Button icon size
+  expect(remove.className).toMatch(/text-error-600.*bg-error-50|bg-error-50.*text-error-600/);
+  expect(replace.className).not.toMatch(/error/);
+  expect(remove.className.split(/\s+/)).not.toContain("bg-error-500"); // no solid destructive fill
+});
+
+it("keeps the allowed-formats description in the header once a file is selected", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
+  expect(within(screen.getByRole("region", { name: "CSV de Ser Laboral" })).getByText("Formato aceptado: CSV · Máximo 1 MB")).toBeVisible();
+});
+
+it("replaces the file of a single slot updating name, extension and size, and keeps validating", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("uno.csv", 1536));
+  await user.upload(screen.getByLabelText("Archivo de reemplazo para uno.csv"), file("dos.csv", 3072));
+  const card = screen.getByRole("region", { name: "CSV de Ser Laboral" });
+  expect(within(card).getByText("dos.csv")).toBeVisible();
+  expect(within(card).getByText("3 KB")).toBeVisible();
+  expect(within(card).queryByText("uno.csv")).not.toBeInTheDocument();
+  expect(within(card).getByText("Archivo seleccionado")).toBeVisible();
+  // An invalid replacement never stays marked as correctly selected.
+  await user.upload(screen.getByLabelText("Archivo de reemplazo para dos.csv"), file("malo.exe"));
+  expect(await within(card).findByText("Error de validación")).toBeVisible();
+  expect(within(card).queryByText("Archivo seleccionado")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
+  // Removing restores the drop zone.
+  await user.click(within(card).getByRole("button", { name: "Quitar malo.exe" }));
+  expect(within(card).getByRole("group", { name: "Zona de carga de CSV de Ser Laboral" })).toBeVisible();
+});
+
+it("replaces one file of a multi-file slot in place and rejects duplicates", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de Adicionales"), [file("a.pdf", 1024), file("b.pdf", 2048)]);
+  await user.upload(screen.getByLabelText("Archivo de reemplazo para a.pdf"), file("c.pdf", 4096));
+  const card = screen.getByRole("region", { name: "Adicionales" });
+  expect(within(card).queryByText("a.pdf")).not.toBeInTheDocument();
+  expect(within(card).getByText("c.pdf")).toBeVisible();
+  expect(within(card).getByText("b.pdf")).toBeVisible();
+  expect(within(card).getAllByText("Archivo seleccionado")).toHaveLength(2);
+  await user.upload(screen.getByLabelText("Archivo de reemplazo para c.pdf"), file("b.pdf", 2048));
+  expect(await within(card).findByText(/Este archivo ya está seleccionado/)).toBeVisible();
+});
+
+it("SelectedFileCard is module-agnostic: it renders from plain props and reports its actions", async () => {
+  const user = userEvent.setup();
+  const onRemove = vi.fn();
+  const onReplace = vi.fn();
+  render(<ul><SelectedFileCard name="Balance.xlsx" extension="xlsx" size={5 * 1024 * 1024} description="Hoja de cálculo Excel" status="selected" accept={[".xlsx"]} onRemove={onRemove} onReplace={onReplace} /></ul>);
+  expect(screen.getByText("Balance.xlsx")).toBeVisible();
+  expect(screen.getByText("xlsx")).toBeVisible();
+  expect(screen.getByText("5 MB")).toBeVisible();
+  expect(screen.getByText("Hoja de cálculo Excel")).toBeVisible();
+  expect(screen.getByText("Archivo seleccionado")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Quitar Balance.xlsx" }));
+  expect(onRemove).toHaveBeenCalledTimes(1);
+  const replacement = file("Nuevo.xlsx");
+  await user.upload(screen.getByLabelText("Archivo de reemplazo para Balance.xlsx"), replacement);
+  expect(onReplace).toHaveBeenCalledWith(replacement);
 });

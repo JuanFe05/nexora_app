@@ -14,7 +14,8 @@ export function useFileImport({ slots, validateContent }: { slots: readonly File
   const counter = useRef(0);
   const slotsRef = useRef(slots);
   const validatorRef = useRef(validateContent);
-  useEffect(() => { slotsRef.current = slots; validatorRef.current = validateContent; });
+  const itemsRef = useRef<FileImportItem[]>([]);
+  useEffect(() => { slotsRef.current = slots; validatorRef.current = validateContent; itemsRef.current = items; });
 
   const add = useCallback((slotId: string, files: File[]): Promise<void> => {
     const slot = slotsRef.current.find((entry) => entry.id === slotId);
@@ -48,6 +49,25 @@ export function useFileImport({ slots, validateContent }: { slots: readonly File
     return Promise.all(prepared.map(async (entry) => ({ ...entry, error: entry.error ?? (await validator(entry.file, slot)) ?? null }))).then(commit);
   }, []);
 
+  /** Replaces one item in place with a newly picked file, applying the same validation as a new selection. */
+  const replace = useCallback((id: string, file: File): Promise<void> => {
+    const target = itemsRef.current.find((item) => item.id === id);
+    const slot = target && slotsRef.current.find((entry) => entry.id === target.slotId);
+    if (!target || !slot || target.status === "uploading") return Promise.resolve();
+    const basic = validateFileBasics(file, slot);
+    const commit = (error: string | null) => setItems((current) => current.map((item) => {
+      if (item.id !== id) return item;
+      const message = error ?? (current.some((other) => other.id !== id && fileKey(other.file) === fileKey(file)) ? "Este archivo ya está seleccionado." : null);
+      return { id, slotId: item.slotId, file, status: message ? "invalid" : "selected", message: message ?? undefined };
+    }));
+    const validator = validatorRef.current;
+    if (basic || !validator) {
+      commit(basic);
+      return Promise.resolve();
+    }
+    return Promise.resolve(validator(file, slot)).then((error) => commit(error ?? null));
+  }, []);
+
   const remove = useCallback((id: string) => setItems((current) => current.filter((item) => item.id !== id)), []);
   const patch = useCallback((id: string, change: Partial<FileImportItem>) => setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item))), []);
   const clear = useCallback(() => setItems([]), []);
@@ -55,11 +75,12 @@ export function useFileImport({ slots, validateContent }: { slots: readonly File
   return useMemo(() => ({
     items,
     add,
+    replace,
     remove,
     patch,
     clear,
     /** Valid items waiting to be processed (selected or failed). */
     pending: items.filter(isPending),
     hasInvalid: items.some((item) => item.status === "invalid"),
-  }), [items, add, remove, patch, clear]);
+  }), [items, add, replace, remove, patch, clear]);
 }

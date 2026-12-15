@@ -165,7 +165,7 @@ export default function SupportDeliveryPage() {
               title="Carga de soportes" description={`Solo PDF, máximo ${formatSize(record.limite_bytes)} por archivo.`}
               context={[{ label: record.tipo === "admision" ? "Admisión" : "Transacción", value: record.numero }, { label: "Paciente", value: record.paciente }]}
               slots={slots} items={items} columns={4} disabled={!uploadAllowed} pending={sending}
-              onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove}
+              onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove} onReplace={(id, file) => void files.replace(id, file)}
               onRetry={(item) => void send([item])} onSubmit={() => setConfirmOpen(true)} onCancel={files.clear}
               submitLabel="Enviar soportes" pendingLabel="Enviando…" cancelLabel="Limpiar selección"
             />
