@@ -25,3 +25,22 @@ MANAGEMENT_STATUSES: tuple[tuple[UUID, ManagementStatus, str], ...] = (
 )
 
 PENDING_STATUS_ID: UUID = MANAGEMENT_STATUSES[0][0]
+
+
+_NAMES = {code: name for _, code, name in MANAGEMENT_STATUSES}
+#: Only the default state is derived from the invoice. DEVUELTO reopens a delivery, and
+#: ANULADO / NO_FACTURABLE are explicit NEXORA decisions: an invoice never overwrites them.
+_DERIVABLE = {ManagementStatus.PENDING, ManagementStatus.DELIVERED}
+
+
+def has_invoice(invoice_number: str | None) -> bool:
+    """True when the invoice number holds something other than whitespace."""
+    return bool(invoice_number and invoice_number.strip())
+
+
+def displayed_management_status(stored_code: str, invoice_number: str | None) -> tuple[str, str]:
+    """(code, name) shown to users. The stored status is never modified (display rule only)."""
+    code = ManagementStatus(stored_code)
+    if code in _DERIVABLE and has_invoice(invoice_number):
+        code = ManagementStatus.DELIVERED
+    return code.value, _NAMES[code]

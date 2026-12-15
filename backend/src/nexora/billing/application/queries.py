@@ -1,10 +1,28 @@
 """Use cases for the public read model of billing."""
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from datetime import date
 from uuid import UUID
 
 from nexora.billing.application.ports import BillingReadRepository, Catalog, ReadPage
+from nexora.billing.domain.management_status import displayed_management_status
+
+OPERATIONAL = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}
+EXPORT_BLOCK = 1000
+
+
+def _presented(row: Mapping[str, object]) -> dict[str, object]:
+    """Applies the invoice → Entregado display rule; the stored status stays untouched."""
+    data = dict(row)
+    code = str(data.pop("estado_gestion_codigo"))
+    invoice = data.get("numero_factura")
+    _, data["estado_gestion"] = displayed_management_status(
+        code, invoice if isinstance(invoice, str) else None
+    )
+    source = data.get("estado_origen")
+    if isinstance(source, str) and source.strip().upper() == "CERRADO":
+        data["estado_gestion"] = "No facturable"
+    return data
 
 
 class BillingQueries:
@@ -24,7 +42,7 @@ class BillingQueries:
         searchable = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS, Catalog.COMPANIES, Catalog.PATIENTS}
         search = q if catalog in searchable else None
         ranged = catalog in {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}
-        return await self._repository.list_catalog(
+        page = await self._repository.list_catalog(
             catalog,
             limit=limit,
             offset=offset,
@@ -32,6 +50,37 @@ class BillingQueries:
             date_from=date_from if ranged else None,
             date_to=date_to if ranged else None,
         )
+        if catalog in OPERATIONAL:
+            return ReadPage([_presented(row) for row in page.items], page.total, limit, offset)
+        return page
+
+    async def export_catalog(
+        self,
+        catalog: Catalog,
+        *,
+        q: str | None,
+        date_from: date,
+        date_to: date,
+    ) -> AsyncIterator[list[dict[str, object]]]:
+        """Every row of the same query the table uses (same filters, order and display rules)."""
+        if catalog not in OPERATIONAL:
+            raise ValueError(f"Not an exportable catalog: {catalog}")
+        offset = 0
+        while True:
+            page = await self.list_catalog(
+                catalog,
+                limit=EXPORT_BLOCK,
+                offset=offset,
+                q=q,
+                date_from=date_from,
+                date_to=date_to,
+            )
+            if not page.items:
+                return
+            yield [dict(row) for row in page.items]
+            offset += len(page.items)
+            if offset >= page.total:
+                return
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage:
         return await self._repository.list_sync_runs(limit=limit, offset=offset)

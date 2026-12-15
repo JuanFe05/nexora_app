@@ -29,6 +29,7 @@ from nexora.billing.infrastructure.persistence.models import (
     TransactionModel,
 )
 from nexora.billing.infrastructure.repositories.own_catalog import own_catalog_model
+from nexora.billing.infrastructure.repositories.supports import user_display_name
 from nexora.billing.infrastructure.sync.checkpoint_repository import checkpoints
 
 BOGOTA = ZoneInfo("America/Bogota")
@@ -149,7 +150,10 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
             patient_name.label("paciente"),
             SourceStatusModel.name.label("estado_origen"),
             ManagementStatusModel.name.label("estado_gestion"),
+            ManagementStatusModel.code.label("estado_gestion_codigo"),
             model.total_value.label("valor_total"),
+            model.supports_delivered_at.label("fecha_entrega_soportes"),
+            user_display_name(model.sent_by_user_id).label("usuario_envio_soportes"),
             model.synced_at.label("fecha_sincronizacion"),
         )
         .select_from(model)
