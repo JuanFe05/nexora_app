@@ -158,7 +158,7 @@ describe("Facturación", () => {
     auth.permissions = [billingPermissions[path === "sincronizacion" ? 1 : 0]];
     const isSync = path === "sincronizacion";
     vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
-      ? { estado: "INACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T06:00:00-05:00", ultimo_latido: null, dias_solapamiento: 30 }
+      ? { estado: "INACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T06:00:00-05:00", ultimo_latido: null, tipo_sincronizacion: "RECONCILIACION", estrategia_deteccion: "RECONCILIACION_HASH", cambio_tracking_disponible: null, intervalo_reconciliacion_horas: 24, ultima_ejecucion_exitosa: null, ultima_reconciliacion_completa: null, ultimo_resultado: null }
       : { items: [{ id: 1, [field]: isSync ? "COMPLETA" : value, ...(isSync ? { estado: "SUCCESS", tipo_ejecucion: "AUTOMATICA", fecha_inicio_ventana: "2026-06-01", fecha_fin_ventana: "2026-06-02" } : {}) }], total: 1, limit: 25, offset: 0 });
     const router = mount(`/facturacion/${path}`);
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
@@ -206,7 +206,7 @@ describe("Facturación", () => {
     auth.roles = ["ADMINISTRADOR"];
     auth.permissions = [billingPermissions[1]];
     vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
-      ? { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, dias_solapamiento: 30 }
+      ? { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, tipo_sincronizacion: "RECONCILIACION", estrategia_deteccion: "RECONCILIACION_HASH", cambio_tracking_disponible: null, intervalo_reconciliacion_horas: 24, ultima_ejecucion_exitosa: null, ultima_reconciliacion_completa: null, ultimo_resultado: null }
       : { items: [], total: 0, limit: 25, offset: 0 });
     mount("/facturacion/sincronizacion");
     const table = await screen.findByRole("table", { name: "Sincronización de Datos" });

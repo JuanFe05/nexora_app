@@ -65,7 +65,11 @@ número de documento, y los demás catálogos por descripción o nombre. Todos d
 - **Programación:** `GET /billing/sync/schedule` informa `estado`, `frecuencia`
   (`DIARIA`), `hora_programada` (por defecto `06:00`), `zona_horaria` (por defecto
   `America/Bogota`), `proxima_ejecucion` (ISO 8601 con desplazamiento), `ultimo_latido`
-  (fecha/hora o nulo) y `dias_solapamiento`. El estado es `ACTIVA` solo si la
+  (fecha/hora o nulo), `tipo_sincronizacion` (`INICIAL`, `INCREMENTAL` o `RECONCILIACION`),
+  `estrategia_deteccion`, `cambio_tracking_disponible`, `intervalo_reconciliacion_horas`,
+  `ultima_ejecucion_exitosa`, `ultima_reconciliacion_completa` y `ultimo_resultado`
+  (nuevos, modificados, sin cambios, eliminados y errores). Ver `sincronizacion.md`.
+  El estado es `ACTIVA` solo si la
   sincronización automática está habilitada en la configuración y en el worker y
   el último latido no supera el mayor de 30 s y tres intervalos de sondeo;
   en los demás casos es `INACTIVA`.

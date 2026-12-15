@@ -34,5 +34,5 @@ export function errorMessage(error: unknown, fallback: string) {
 
 export const counterColumns = [
   ["leidos", "Leídos"], ["insertados", "Insertados"], ["actualizados", "Actualizados"],
-  ["sin_cambios", "Sin cambios"], ["con_error", "Con error"],
+  ["sin_cambios", "Sin cambios"], ["con_error", "Con error"], ["eliminados", "Eliminados"],
 ] as const;

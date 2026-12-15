@@ -23,10 +23,8 @@ El worker funciona aunque FastAPI no reciba solicitudes. SQL Server solo se cons
 
 ## Consultas fuente
 
-Se usan los archivos de `data_ips/` sin copiarlos: `Admisiones_Nexora.sql` y `Transacciones_Nexora.sql`.
-El cargador reemplaza únicamente los dos inicializadores `DECLARE @fcha_inicio/@fcha_fin` por parámetros
-enlazados (`CAST(:fecha_inicial AS DATE)`, `CAST(:fecha_final AS DATE)`); si el archivo cambia de forma y el
-patrón no existe, la ejecución falla con un mensaje claro (guardia contra deriva).
+Las consultas están empaquetadas en `backend/src/nexora/billing/infrastructure/sync/queries.py`.
+Las fechas se pasan como parámetros enlazados; no se cargan los SQL de `data_ips/`.
 
 | Consulta | Campo de fecha que realmente filtra |
 |---|---|
@@ -64,19 +62,45 @@ Alcances: **COMPLETA** (1-8), **ADMISIONES** (1-7), **TRANSACCIONES** (1-6 y 8).
 Los pacientes de transacciones solo se insertan si no existen; no sobrescriben datos provenientes de admisiones.
 Limitación conocida: solo se sincronizan los valores presentes en el periodo.
 
-## Ventana automática y reconciliación
+## Modos automáticos y reconciliación
 
-**Hallazgo:** ninguna de las dos consultas expone una fecha de modificación. Filtran por la fecha de creación del
-documento (`fcha_admsn`, `fcha_dcto`). Un registro antiguo que cambia después (estado, factura, valores) no vuelve a
-entrar en una ventana de “solo ayer”. La fecha del documento no equivale a la fecha de modificación.
+La programación resuelve el modo por entidad, sin un solapamiento fijo:
 
-**Decisión:** la ejecución automática lee `[ayer − N días, ayer]` con `N = NEXORA_SYNC_AUTO_LOOKBACK_DAYS` (30 por
-defecto). Releer no duplica ni sobrescribe sin motivo porque cada fila se compara por `hash_origen`: las filas sin
-cambios cuentan como `sin_cambios` y no se tocan; las modificadas se actualizan.
+| Modo | Cuándo | Rango |
+|---|---|---|
+| `INICIAL` | No existe checkpoint | Desde `NEXORA_SYNC_HISTORY_START_DATE` hasta hoy |
+| `RECONCILIACION` | Venció el intervalo o hay un ciclo interrumpido | Histórico completo, reanudando desde el cursor pendiente |
+| `INCREMENTAL` | Hay checkpoint y no vence la reconciliación | Desde `cubierta_hasta` hasta hoy |
 
-**Límite:** un cambio en un registro con más de N días de antigüedad no se recoge automáticamente. Para ese caso se
-usa una sincronización manual con el periodo deseado. Si en el futuro se expone una fecha de modificación en origen,
-la ventana puede basarse en ella.
+El histórico se divide en meses calendario, en orden ascendente. Cada tramo lee SQL Server, deriva entidades,
+compara `hash_origen` y hace upsert en lotes de 500 filas: nuevas se insertan, modificadas se actualizan y sin
+cambios se omiten. Los datos y el cursor se confirman en **la misma transacción**. Una interrupción se reanuda
+sin avanzar sobre un tramo no confirmado; los reintentos son idempotentes por `id_origen` y hash.
+`ultima_exitosa_en` solo avanza al completar toda la ejecución; `cubierta_hasta`, al confirmar el último tramo.
+El ciclo completo registra su fecha de inicio y limpia el cursor. Las ejecuciones manuales conservan el rango
+exacto solicitado y nunca modifican el cursor del checkpoint.
+
+**Latencia y costo:** con el intervalo de 24 horas, la reconciliación diaria detecta cambios en registros antiguos
+con una latencia objetivo de **1 día**, incluidos cambios posteriores a la lectura de su tramo. Esto requiere
+lecturas diarias de todo el histórico de SQL Server. Aumentar `NEXORA_SYNC_RECONCILIATION_INTERVAL_HOURS` reduce
+ese costo, pero aumenta la latencia; el modo incremental no detecta por sí solo cambios fuera de su rango.
+
+### Limitación de la fuente (S5)
+
+Las consultas no exponen una columna de modificación: `fcha_admsn` y `fcha_dcto` son fechas del documento,
+no fechas de cambio. La conexión de solo lectura no puede habilitar ni usar Change Tracking/CDC para extraer
+cambios. El sondeo de capacidad es **solo informativo** (`cambio_tracking_disponible`); errores o permisos
+insuficientes se consideran no disponible. Aunque el sondeo indique disponibilidad, no cambia la extracción:
+la estrategia efectiva es siempre **`RECONCILIACION_HASH`**, no Change Tracking.
+
+### Eliminaciones en origen
+
+Solo admisiones y transacciones se marcan con `eliminado_origen_en` (borrado lógico), nunca se borran físicamente.
+Tras leer un tramo **completo**, se marcan las filas del rango ausentes del conjunto de `id_origen` obtenido.
+Un tramo vacío **no marca eliminaciones** y registra una advertencia; las filas con errores individuales siguen
+contando como presentes. Si una fila reaparece o cambia de fecha, su upsert limpia la marca.
+Esto aplica a ejecuciones automáticas y manuales, solo dentro del rango solicitado. Las consultas de otros
+módulos no cambian ni filtran automáticamente estas marcas.
 
 ## Reglas de ejecución
 
@@ -86,12 +110,12 @@ la ventana puede basarse en ella.
 - **Reinicio del worker:** el cron es *stateless* y se reconstruye desde la configuración; si el worker arranca después de
   las 06:00 y no existe la ejecución automática de hoy, la ejecuta (recuperación). Las ejecuciones `RUNNING` encontradas al
   arrancar se marcan `FAILED` («Interrumpida por reinicio del worker»). **Operar una sola réplica.**
-- **Transacciones:** una transacción de base de datos por entidad; el progreso se confirma entidad por entidad.
+- **Transacciones:** datos, marcas de eliminación y checkpoint se confirman por tramo mensual.
 - **Errores:** una entidad fallida queda `FAILED`, sus dependientes `SKIPPED`; la ejecución nunca queda `SUCCESS` si
   alguna entidad no terminó bien. Estado final: `SUCCESS` (todas OK), `PARTIAL` (alguna OK y alguna con error),
   `FAILED` (ninguna OK).
 - **Datos de NEXORA:** el upsert solo escribe columnas de origen; `id_estado_gestion` (default `PENDIENTE` en inserciones),
-  `fecha_entrega_soportes`, `id_usuario_envia` y las devoluciones no se tocan. No se elimina nada por ausencia en origen.
+  `fecha_entrega_soportes`, `id_usuario_envia` y las devoluciones no se tocan; las ausencias solo generan las marcas lógicas descritas arriba.
 
 ## Configuración (variables de entorno)
 
@@ -100,15 +124,22 @@ la ventana puede basarse en ella.
 | `NEXORA_SYNC_AUTO_ENABLED` | `true` | Habilita la ejecución automática |
 | `NEXORA_SYNC_SCHEDULE_HOUR` / `_MINUTE` | `6` / `0` | Hora programada (zona `NEXORA_SYNC_TIMEZONE`) |
 | `NEXORA_SYNC_TIMEZONE` | `America/Bogota` | Zona horaria del cron |
-| `NEXORA_SYNC_AUTO_LOOKBACK_DAYS` | `30` | Solapamiento de la ventana automática |
+| `NEXORA_SYNC_HISTORY_START_DATE` | `2000-01-01` | Inicio del histórico reconciliado |
+| `NEXORA_SYNC_RECONCILIATION_INTERVAL_HOURS` | `24` | Intervalo de reconciliación completa (1–720 horas) |
 | `NEXORA_SYNC_POLL_INTERVAL_SECONDS` | `5` | Sondeo de ejecuciones pendientes y latido |
-| `NEXORA_SYNC_SQL_DIR` | `/app/data_ips` (compose) | Carpeta con las consultas SQL (montada solo lectura) |
+
+Las plantillas de entorno de desarrollo y producción deben reflejar las dos nuevas variables y sus valores
+predeterminados; su actualización corresponde al responsable de despliegue. La variable anterior de solapamiento,
+si queda en un entorno existente, se ignora.
 
 Las credenciales de SQL Server (`NEXORA_MSSQL_*`) se leen del entorno y no se escriben en el código.
 
 ## Operación
 
-- El servicio `billing-worker` ya no forma parte de `docker-compose.yml`; el contenedor no se crea.
+- `billing-worker` está definido en `docker-compose.yml`; operar una sola réplica.
+- La tarjeta «Programación automática» muestra el próximo modo, estrategia, última ejecución exitosa y próxima
+  ejecución, junto con Nuevos / Modificados / Sin cambios / Eliminados / Errores del último resultado exitoso.
+  El historial y el detalle conservan las métricas existentes y añaden Eliminados.
 - Salud: `python -m nexora.billing.worker --healthcheck` (éxito si el latido es reciente).
 - Permisos: `facturacion.sincronizacion.ver` (consultar) y `facturacion.sincronizacion.ejecutar` (solicitar manual);
   ambos solo para `ADMINISTRADOR` por defecto.

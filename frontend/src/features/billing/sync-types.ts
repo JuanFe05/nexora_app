@@ -14,6 +14,7 @@ type SyncResults = {
   actualizados: number;
   sin_cambios: number;
   con_error: number;
+  eliminados: number;
   mensaje_error: string | null;
   iniciada_en: string | null;
   finalizada_en: string | null;
@@ -23,6 +24,8 @@ export type SyncRun = SyncResults & {
   id: string;
   consulta: SyncScope;
   tipo_ejecucion: "MANUAL" | "AUTOMATICA";
+  modo: string | null;
+  estrategia_deteccion: string | null;
   estado: SyncStatus;
   fecha_inicio_ventana: string;
   fecha_fin_ventana: string;
@@ -42,7 +45,13 @@ export type SyncSchedule = {
   frecuencia: "DIARIA";
   hora_programada: string;
   zona_horaria: string;
-  proxima_ejecucion: string;
+  proxima_ejecucion: string | null;
   ultimo_latido: string | null;
-  dias_solapamiento: number;
+  tipo_sincronizacion: "INICIAL" | "INCREMENTAL" | "RECONCILIACION";
+  estrategia_deteccion: "RECONCILIACION_HASH" | "CHANGE_TRACKING";
+  cambio_tracking_disponible: boolean | null;
+  intervalo_reconciliacion_horas: number;
+  ultima_ejecucion_exitosa: string | null;
+  ultima_reconciliacion_completa: string | null;
+  ultimo_resultado: { nuevos: number; modificados: number; sin_cambios: number; eliminados: number; errores: number } | null;
 };

@@ -22,13 +22,13 @@ const post = vi.mocked(httpClient.post);
 const schedulePath = "/billing/sync/schedule";
 const runsPath = "/billing/sync/runs";
 const historyPath = `${runsPath}?limit=25&offset=0`;
-const schedule = { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, dias_solapamiento: 30 };
-const counts = { leidos: 2, insertados: 0, actualizados: 1, sin_cambios: 0, con_error: 1 };
+const schedule = { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, tipo_sincronizacion: "RECONCILIACION", estrategia_deteccion: "RECONCILIACION_HASH", cambio_tracking_disponible: null, intervalo_reconciliacion_horas: 24, ultima_ejecucion_exitosa: "2026-06-02T11:00:00Z", ultima_reconciliacion_completa: null, ultimo_resultado: { nuevos: 3, modificados: 4, sin_cambios: 5, eliminados: 6, errores: 7 } };
+const counts = { leidos: 2, insertados: 0, actualizados: 1, sin_cambios: 0, con_error: 1, eliminados: 8 };
 const run: SyncRun = {
   id: "11111111-1111-4111-8111-111111111111", consulta: "COMPLETA", tipo_ejecucion: "MANUAL", estado: "PENDING",
   fecha_inicio_ventana: "2026-06-01", fecha_fin_ventana: "2026-06-02",
   solicitada_en: "2026-06-03T11:00:00Z", iniciada_en: null, finalizada_en: null,
-  ...counts, mensaje_error: "Error de la ejecución",
+  ...counts, modo: "MANUAL", estrategia_deteccion: "RECONCILIACION_HASH", mensaje_error: "Error de la ejecución",
 };
 const detail = { entidad: "pacientes", orden: 6, estado: "FAILED", ...counts, mensaje_error: "Error por entidad", iniciada_en: null, finalizada_en: null };
 let items: typeof run[];
@@ -203,7 +203,14 @@ it("muestra los valores de la programación y cambia a inactiva al actualizar", 
   for (const value of ["Activa", "Diaria", "America/Bogota", "03/06/2026 06:00:00 a. m.", "06:00 a. m."]) {
     expect(screen.getByText(value)).toBeVisible();
   }
-  expect(screen.getByText(/30 días de solapamiento/)).toBeVisible();
+  const card = within(screen.getByRole("region", { name: "Programación automática" }));
+  expect(card.getByText("Reconciliación")).toBeVisible();
+  expect(card.getByText("Reconciliación por hash")).toBeVisible();
+  expect(card.getByText("02/06/2026 06:00:00 a. m.")).toBeVisible();
+  for (const [label, value] of [["Nuevos", "3"], ["Modificados", "4"], ["Sin cambios", "5"], ["Eliminados", "6"], ["Errores", "7"]]) {
+    expect(card.getByText(label).nextElementSibling).toHaveTextContent(value);
+  }
+  expect(screen.queryByText(/de solapamiento/)).not.toBeInTheDocument();
   scheduleStatus = "INACTIVA";
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Actualizar" })); });
   expect(screen.getByText("Inactiva")).toBeVisible();
@@ -214,7 +221,7 @@ it("muestra las columnas del historial, fechas en Bogotá y errores completos en
   await mount();
   const table = within(screen.getByRole("table", { name: "Sincronización de Datos" }));
   expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
-  for (const name of ["Consulta", "Tipo de ejecución", "Estado", "Inicio de ventana", "Fin de ventana", "Inicio de ejecución", "Fin de ejecución", "Leídos", "Insertados", "Actualizados", "Sin cambios", "Con error", "Mensaje de error"]) {
+  for (const name of ["Consulta", "Tipo de ejecución", "Estado", "Inicio de ventana", "Fin de ventana", "Inicio de ejecución", "Fin de ejecución", "Leídos", "Insertados", "Actualizados", "Sin cambios", "Con error", "Eliminados", "Mensaje de error"]) {
     expect(table.getByRole("columnheader", { name })).toBeVisible();
   }
   for (const value of ["Manual", "Automática", "Completa", "Transacciones", "01/06/2026", "02/06/2026 11:00:00 p. m."]) {
@@ -222,6 +229,7 @@ it("muestra las columnas del historial, fechas en Bogotá y errores completos en
   }
   expect(within(table.getAllByRole("row")[1]).getAllByRole("cell")[5]).toHaveTextContent("—");
   expect(table.getAllByTitle(run.mensaje_error ?? "")).toHaveLength(2);
+  expect(table.getAllByRole("cell", { name: "8" })).toHaveLength(2);
 });
 
 it("consulta historial y programación solo con actividad visible, conserva la página y no muestra carga", async () => {
@@ -267,7 +275,7 @@ it("abre el detalle con una acción accesible y lo consulta hasta que termina", 
   const dialog = within(screen.getByRole("dialog", { name: "Detalle de ejecución 11111111-1111-4111-8111-111111111111" }));
   expect(dialog.getByText("Completa")).toBeVisible();
   const table = within(dialog.getByRole("table", { name: "Resultados por entidad" }));
-  expect(table.getByRole("row", { name: /Pacientes 6 Fallida 2 0 1 0 1 — — Error por entidad/ })).toBeVisible();
+  expect(table.getByRole("row", { name: /Pacientes 6 Fallida 2 0 1 0 1 8 — — Error por entidad/ })).toBeVisible();
   runDetail = { ...runDetail, estado: "FAILED" };
   await tick();
   expect(callCount(`${runsPath}/11111111-1111-4111-8111-111111111111`)).toBe(2);
