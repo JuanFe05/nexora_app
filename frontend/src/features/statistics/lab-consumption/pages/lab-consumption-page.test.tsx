@@ -64,7 +64,7 @@ it("matches import styling to Consultar and preserves both imports made before t
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   expect(screen.getByRole("button", { name: "Importar archivos" }).className).toBe(screen.getByRole("button", { name: "Consultar" }).className);
   const dialog = await open();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
   const table = within(await screen.findByRole("table", { name: "Datos Aplicativo" }));
@@ -81,7 +81,7 @@ it.each(["Ser Laboral", "ANNAR LAB"] as const)("reveals all tabs and %s results 
   render(<LabConsumptionPage />, { wrapper: ToastProvider });
   const tabLabel = source === "ANNAR LAB" ? "Annar Lab" : source;
   const dialog = await open(source === "Ser Laboral", source === "ANNAR LAB");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.getAllByRole("tab")).toHaveLength(5);
   expect(screen.getByRole("tab", { name: new RegExp(`^${tabLabel}`) })).toHaveAttribute("aria-selected", "true");
@@ -110,9 +110,9 @@ it.each(["Ser Laboral", "ANNAR LAB"] as const)("keeps successful %s data when th
   if (source === "Ser Laboral") vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(422, "Archivo inválido", null));
   else vi.mocked(labConsumptionApi.uploadSerLaboral).mockRejectedValueOnce(new ApiError(422, "Archivo inválido", null));
   const dialog = await open();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Archivo inválido")).toBeVisible();
-  expect(within(dialog).queryByText("Archivo inválido")).not.toBeInTheDocument();
+  expect(within(dialog).getByText("Archivo inválido")).toBeVisible();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeEnabled());
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
   expect(screen.getByRole("tab", { name: new RegExp(`^${tabLabel}`) })).toHaveAttribute("aria-selected", "true");
@@ -120,9 +120,9 @@ it.each(["Ser Laboral", "ANNAR LAB"] as const)("keeps successful %s data when th
   const failed = await open(source !== "Ser Laboral", source !== "ANNAR LAB");
   if (source === "Ser Laboral") vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(422, "Otro error", null));
   else vi.mocked(labConsumptionApi.uploadSerLaboral).mockRejectedValueOnce(new ApiError(422, "Otro error", null));
-  fireEvent.click(within(failed).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(failed).getByRole("button", { name: "Importar archivos" }));
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Otro error")).toBeVisible();
-  expect(within(failed).queryByText("Otro error")).not.toBeInTheDocument();
+  expect(within(failed).getByText("Otro error")).toBeVisible();
   fireEvent.click(within(failed).getByRole("button", { name: "Cancelar" }));
   expect(screen.getByText(source === "Ser Laboral" ? "OTRA DESCRIPCIÓN" : "GLUCOSA")).toBeVisible();
 });
@@ -131,7 +131,7 @@ it("protects the active upload from reopening the modal", async () => {
   let resolve!: (value: ReturnType<typeof annar>) => void;
   vi.mocked(labConsumptionApi.uploadAnnarLab).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const dialog = await open(false, true);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   expect(screen.getByRole("button", { name: "Importar archivos", hidden: true })).toBeEnabled();
   expect(within(dialog).getByRole("button", { name: "Importando…" })).toBeDisabled();
   await act(async () => resolve(annar()));
@@ -175,7 +175,7 @@ it("uses only four filters, five line tabs and locally sums all application sour
   expect(first).toHaveTextContent("901HEMOGRAMA5");
   expect(screen.getByText("Importa un archivo ANNAR LAB para ver el análisis.")).toBeVisible();
   const dialog = await open(true, false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.getByRole("tab", { name: /^Ser Laboral/ })).toHaveAttribute("aria-selected", "true");
   fireEvent.click(screen.getByRole("tab", { name: "Análisis" }));
@@ -191,21 +191,21 @@ it("requires at least one file and starts both uploads in parallel, keeping per-
   const dialog = await open(false, false);
   expect(within(dialog).getByLabelText("CSV Ser Laboral")).toHaveAttribute("accept", ".csv");
   expect(within(dialog).getByLabelText("Excel ANNAR LAB")).toHaveAttribute("accept", ".xls,.xlsx");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   expect(labConsumptionApi.uploadSerLaboral).not.toHaveBeenCalled();
   expect(labConsumptionApi.uploadAnnarLab).not.toHaveBeenCalled();
   for (const [label, name] of [["CSV Ser Laboral", "test.csv"], ["Excel ANNAR LAB", "test.xls"]]) fireEvent.change(within(dialog).getByLabelText(label), { target: { files: [new File(["data"], name)] } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(labConsumptionApi.uploadAnnarLab).toHaveBeenCalledTimes(1));
   expect(labConsumptionApi.uploadSerLaboral).toHaveBeenCalledTimes(1);
   expect(within(dialog).getByRole("button", { name: "Importando…" })).toBeDisabled();
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Falta Seccion")).toBeVisible();
-  expect(within(dialog).queryByText("Falta Seccion")).not.toBeInTheDocument();
+  expect(within(dialog).getByText("Falta Seccion")).toBeVisible();
   await act(async () => resolve(ser()));
   expect(await within(dialog).findByText(/Ser Laboral: 1 registros importados/)).toBeVisible();
   expect(within(dialog).getByText("Advertencia CSV")).toBeVisible();
   expect(dialog).toBeVisible();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(labConsumptionApi.uploadSerLaboral).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("tab", { name: /^Annar Lab/ })).toHaveAttribute("aria-selected", "true");
@@ -215,11 +215,11 @@ it.each([413, 422])("keeps upload %s details in notifications and permits Excel 
   await query();
   vi.mocked(labConsumptionApi.uploadAnnarLab).mockRejectedValueOnce(new ApiError(status, "Detalle del Excel", null));
   const dialog = await open(false, true);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   expect(await within(screen.getByRole("region", { name: "Notificaciones" })).findByText("Detalle del Excel")).toBeVisible();
-  expect(within(dialog).queryByText("Detalle del Excel")).not.toBeInTheDocument();
+  expect(within(dialog).getByText("Detalle del Excel")).toBeVisible();
   expect(labConsumptionApi.uploadSerLaboral).not.toHaveBeenCalled();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByText("GLUCOSA")).toBeVisible();
 });
@@ -227,7 +227,7 @@ it("renders 12/7 columns, local pagination and visibility, with grouped exports 
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   report.facturas = Array.from({ length: 11 }, (_, i) => row({ cnsctvo_dcto: `FACT-${i}` }));
   await query();
-  const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   for (const [tab, table, count] of [[/^Facturas Detalladas/, "facturas", 12], [/^Admisiones/, "admisiones", 12], [/^Ser Laboral/, "ser_laboral", 12], [/^Annar Lab/, "annar_lab", 7]] as const) {
     await user.click(screen.getByRole("tab", { name: tab }));
@@ -271,7 +271,7 @@ it("renders 12/7 columns, local pagination and visibility, with grouped exports 
 });
 it.each(["ser_laboral", "annar_lab", "united"] as const)("discards imported data and tokens on grouped %s 410", async (table) => {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  await query(); const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  await query(); const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   await user.click(screen.getByRole("tab", { name: table === "ser_laboral" ? /^Ser Laboral/ : /^Annar Lab/ }));
   vi.mocked(httpClient.getWithMeta).mockRejectedValueOnce(new ApiError(410, "private detail", null));
@@ -319,7 +319,7 @@ it.each([
 it("exports Datos Aplicativo visible columns even from the ANNAR tab", async () => {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   await query();
-  const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   await user.click(screen.getByRole("tab", { name: /^Facturas Detalladas/ }));
   await user.click(screen.getByRole("button", { name: "Columnas visibles" }));
@@ -382,7 +382,7 @@ it("aborts a pending import on clear and ignores its late result", async () => {
   let resolve!: (value: ReturnType<typeof ser>) => void;
   vi.mocked(labConsumptionApi.uploadSerLaboral).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const dialog = await open(true, false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   const signal = vi.mocked(labConsumptionApi.uploadSerLaboral).mock.lastCall![1]!;
   // Programmatic submit of the page's clear action models a lifecycle reset while the modal is busy.
   fireEvent.click(screen.getByText("Limpiar"));
@@ -394,7 +394,7 @@ it("aborts a pending import on clear and ignores its late result", async () => {
 });
 it("preserves successful sources during a failed requery and retry, then clears imported rows/tokens explicitly", async () => {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  await query(); const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  await query(); const dialog = await open(); fireEvent.click(within(dialog).getByRole("button", { name: "Importar archivos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   let reject!: (error: Error) => void;
   vi.mocked(httpClient.get).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));

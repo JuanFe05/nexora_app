@@ -1,64 +1,63 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DocumentTextIcon, LayoutGridIcon, LoaderCircleIcon } from "@/icons";
+import { FileImportDialog, useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
+import { useNotifyError } from "@/components/shared/toast/use-error-toast";
+import { DocumentTextIcon, LayoutGridIcon } from "@/icons";
 import { ApiError } from "@/lib/http/api-error";
 import { labConsumptionApi } from "../api/lab-consumption-api";
 import type { AnnarLabReport, SerLaboralReport } from "../types";
-import { FileDropCard, type FileImportResult } from "./file-drop-card";
+
+const slots: FileImportSlot[] = [
+  { id: "ser", title: "CSV de Ser Laboral", accept: [".csv"], hint: "Formato aceptado: CSV (.csv)", icon: <DocumentTextIcon />, inputLabel: "CSV Ser Laboral" },
+  { id: "annar", title: "Excel de ANNAR LAB", accept: [".xls", ".xlsx"], hint: "Formatos aceptados: Excel (.xls) y (.xlsx)", icon: <LayoutGridIcon />, inputLabel: "Excel ANNAR LAB" },
+];
+const tabs = { ser: "ser-laboral", annar: "annar-lab" } as const;
+
 /** Each selected file owns its outcome. Successful files aren't resubmitted on partial retries. */
 export function ImportDialog({ onClose, controller, onPending, onSerLaboral, onAnnarLab, onSuccess }: {
   onClose: () => void; controller: AbortController; onPending: (pending: boolean) => void;
   onSerLaboral: (result: SerLaboralReport) => void; onAnnarLab: (result: AnnarLabReport) => void; onSuccess: (tab: string) => void;
 }) {
-  const [ser, setSer] = useState<File | null>(null);
-  const [annar, setAnnar] = useState<File | null>(null);
-  const [serResult, setSerResult] = useState<FileImportResult>();
-  const [annarResult, setAnnarResult] = useState<FileImportResult>();
+  const files = useFileImport({ slots });
+  const notifyError = useNotifyError();
   const [pending, setPending] = useState(false);
-  const canImport = Boolean((ser && serResult?.status !== "success") || (annar && annarResult?.status !== "success"));
-  async function submit() {
-    if (pending || !canImport || controller.signal.aborted) return;
-    setPending(true); onPending(true);
-    if (ser && serResult?.status !== "success") setSerResult({ status: "processing" });
-    if (annar && annarResult?.status !== "success") setAnnarResult({ status: "processing" });
+
+  async function process(item: FileImportItem): Promise<boolean> {
     const { signal } = controller;
-    const jobs: Promise<{ success: boolean; tab: string }>[] = [];
-    function failure(error: unknown): FileImportResult {
-      return { status: "error", message: error instanceof ApiError ? error.message : "No se pudo importar el archivo. Intenta de nuevo." };
+    try {
+      if (item.slotId === "ser") {
+        const result = await labConsumptionApi.uploadSerLaboral(item.file, signal);
+        if (!signal.aborted) { onSerLaboral(result); files.patch(item.id, { status: "success", message: `Ser Laboral: ${result.total} registros importados.${result.omitidas !== undefined ? ` Omitidas: ${result.omitidas}.` : ""}`, detail: result.advertencias }); }
+      } else {
+        const result = await labConsumptionApi.uploadAnnarLab(item.file, signal);
+        if (!signal.aborted) { onAnnarLab(result); files.patch(item.id, { status: "success", message: `ANNAR LAB: ${result.total} registros importados.`, detail: result.advertencias }); }
+      }
+      return true;
+    } catch (error) {
+      if (!signal.aborted) {
+        const message = error instanceof ApiError ? error.message : "No se pudo importar el archivo. Intenta de nuevo.";
+        files.patch(item.id, { status: "failed", message });
+        notifyError(message);
+      }
+      return false;
     }
-    if (ser && serResult?.status !== "success") jobs.push(labConsumptionApi.uploadSerLaboral(ser, signal).then((result) => {
-      if (!signal.aborted) { onSerLaboral(result); setSerResult({ status: "success", total: result.total, omitidas: result.omitidas, warnings: result.advertencias }); }
-      return { success: true, tab: "ser-laboral" };
-    }).catch((error: unknown) => { if (!signal.aborted) setSerResult(failure(error)); return { success: false, tab: "ser-laboral" }; }));
-    if (annar && annarResult?.status !== "success") jobs.push(labConsumptionApi.uploadAnnarLab(annar, signal).then((result) => {
-      if (!signal.aborted) { onAnnarLab(result); setAnnarResult({ status: "success", total: result.total, warnings: result.advertencias }); }
-      return { success: true, tab: "annar-lab" };
-    }).catch((error: unknown) => { if (!signal.aborted) setAnnarResult(failure(error)); return { success: false, tab: "annar-lab" }; }));
-    const results = await Promise.all(jobs);
-    if (signal.aborted) return;
-    setPending(false); onPending(false);
-    if (results.length && results.every((result) => result.success)) onSuccess(results[0].tab);
   }
+
+  async function run(targets: FileImportItem[]) {
+    if (pending || targets.length === 0 || controller.signal.aborted) return;
+    setPending(true); onPending(true);
+    for (const target of targets) files.patch(target.id, { status: "uploading", message: undefined });
+    const results = await Promise.all(targets.map(async (target) => ({ ok: await process(target), tab: tabs[target.slotId as keyof typeof tabs] })));
+    if (controller.signal.aborted) return;
+    setPending(false); onPending(false);
+    if (results.every((result) => result.ok)) onSuccess(results[0].tab);
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-      <DialogContent aria-busy={pending} showCloseButton={!pending} className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-6 overflow-hidden sm:max-w-4xl">
-        <DialogHeader className="gap-2 pr-7">
-          <DialogTitle className="text-xl">Importar archivos</DialogTitle>
-          <DialogDescription>Selecciona uno o ambos archivos. Cada archivo se procesa por separado.</DialogDescription>
-        </DialogHeader>
-        <div className="-mx-2 overflow-y-auto px-2 py-1">
-          <form id="lab-consumption-import" onSubmit={(event) => { event.preventDefault(); void submit(); }} className="grid items-start gap-5 md:grid-cols-2">
-            <FileDropCard id="lab-ser-file" title="CSV de Ser Laboral" inputLabel="CSV Ser Laboral" accept=".csv" hint="Formato aceptado: CSV (.csv)" icon={<DocumentTextIcon className="size-6" />} file={ser} onFileChange={(file) => { setSer(file); setSerResult(undefined); }} disabled={pending} result={serResult} resultLabel="Ser Laboral" />
-            <FileDropCard id="lab-annar-file" title="Excel de ANNAR LAB" inputLabel="Excel ANNAR LAB" accept=".xls,.xlsx" hint="Formatos aceptados: Excel (.xls) y (.xlsx)" icon={<LayoutGridIcon className="size-6" />} file={annar} onFileChange={(file) => { setAnnar(file); setAnnarResult(undefined); }} disabled={pending} result={annarResult} resultLabel="ANNAR LAB" />
-          </form>
-          <p className="mt-4 text-xs leading-5 text-gray-500 dark:text-gray-400">Si un archivo falla, podrás reintentar sin volver a enviar el que ya se importó.</p>
-        </div>
-        <DialogFooter className="border-t border-gray-200 px-6 py-4 dark:border-gray-800">
-          <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>
-          <Button type="submit" form="lab-consumption-import" disabled={pending || !canImport}>{pending && <LoaderCircleIcon aria-hidden="true" className="size-5 animate-spin motion-reduce:animate-none" />}{pending ? "Importando…" : "Importar"}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <FileImportDialog
+      slots={slots} items={files.items} pending={pending} onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove}
+      description="Selecciona uno o ambos archivos. Cada archivo se procesa por separado."
+      footerNote="Si un archivo falla, podrás reintentar sin volver a enviar el que ya se importó."
+      onSubmit={() => void run(files.pending)} onRetry={(item) => void run([item])} onCancel={onClose} onClose={onClose}
+    />
   );
 }
