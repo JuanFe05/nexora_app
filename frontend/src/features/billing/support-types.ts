@@ -1,16 +1,36 @@
 export const SUPPORT_TYPES = [
-  { code: "HEV", label: "Historia de evolución", multiple: false },
-  { code: "PDX", label: "Diagnóstico principal", multiple: false },
-  { code: "CRC", label: "Carta de conciliación", multiple: false },
-  { code: "TAP", label: "Tratamiento y procedimientos", multiple: false },
-  { code: "OPF", label: "Orden de procedimientos", multiple: false },
-  { code: "LDP", label: "Listado de procedimientos", multiple: false },
-  { code: "HAM", label: "Hoja de administración de medicamentos", multiple: false },
-  { code: "OTROS", label: "Documentos adicionales", multiple: true },
+  { code: "LDP", label: "Lista de precios" },
+  { code: "CRC", label: "Comprobante de recibido del usuario" },
+  { code: "OPF", label: "Orden o prescripción facultativa" },
+  { code: "HEV", label: "Resumen de atención u hoja de evolución" },
+  { code: "HUA", label: "Hoja de atención de urgencias" },
+  { code: "HAM", label: "Hoja de administración de medicamentos" },
+  { code: "PDX", label: "Resultado de los procedimientos de apoyo diagnóstico" },
+  { code: "TAP", label: "Traslado asistencial de pacientes" },
+  { code: "FAT", label: "Factura de venta por el cobro a la aseguradora" },
+  { code: "OTROS", label: "Otros documentos" },
 ] as const;
 
 export type SupportTypeCode = (typeof SUPPORT_TYPES)[number]["code"];
 export type RecordKind = "admision" | "transaccion";
+
+/** Maximum files in the multi-file category («OTROS»). */
+export const MAX_OTHER_SUPPORTS = 3;
+
+const MANDATORY: Record<RecordKind, readonly SupportTypeCode[]> = { admision: ["LDP", "CRC"], transaccion: ["LDP"] };
+const ALLOWED: Record<RecordKind, readonly SupportTypeCode[]> = {
+  admision: SUPPORT_TYPES.map((type) => type.code),
+  transaccion: ["LDP", "OPF", "PDX"],
+};
+
+export type SupportTypeConfig = { code: SupportTypeCode; label: string; required: boolean; maxFiles: number };
+
+/** Support categories of a record kind, in display order, with their requirement and file limit. */
+export function supportTypesFor(kind: RecordKind): SupportTypeConfig[] {
+  return SUPPORT_TYPES.filter((type) => ALLOWED[kind].includes(type.code)).map((type) => ({
+    code: type.code, label: type.label, required: MANDATORY[kind].includes(type.code), maxFiles: type.code === "OTROS" ? MAX_OTHER_SUPPORTS : 1,
+  }));
+}
 
 export const RECORD_KINDS: { value: RecordKind; label: string }[] = [
   { value: "admision", label: "Admisión" },

@@ -30,7 +30,12 @@ async function search(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("combobox", { name: "Tipo de registro" }));
   await user.click(await screen.findByRole("option", { name: "Admisión" }));
   await user.type(screen.getByLabelText("Número de admisión o transacción"), "79307");
-  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+}
+
+async function attachMandatory(user: ReturnType<typeof userEvent.setup>) {
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
 }
 
 beforeEach(() => {
@@ -43,19 +48,19 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 it("validates type and number before searching", async () => {
   const user = userEvent.setup();
   mount();
-  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
   expect(screen.getByText("Seleccione el tipo de registro.")).toBeVisible();
   expect(screen.getByText("Ingrese el número de admisión o transacción.")).toBeVisible();
   expect(api.searchSupportRecord).not.toHaveBeenCalled();
 });
 
-it("shows the record and the eight support cards", async () => {
+it("shows the record and the ten admission support cards in order", async () => {
   const user = userEvent.setup();
   mount();
   await search(user);
   expect(await screen.findByRole("heading", { name: "Admisión 79307" })).toBeVisible();
   expect(api.searchSupportRecord).toHaveBeenCalledWith("admision", "79307");
-  for (const code of ["HEV", "PDX", "CRC", "TAP", "OPF", "LDP", "HAM", "OTROS"]) {
+  for (const code of ["LDP", "CRC", "OPF", "HEV", "HUA", "HAM", "PDX", "TAP", "FAT", "OTROS"]) {
     expect(screen.getByRole("region", { name: new RegExp(`^${code} –`) })).toBeVisible();
   }
   expect(screen.getByText("Sin factura")).toBeVisible();
@@ -66,7 +71,7 @@ it("reports a missing record and backend errors", async () => {
   vi.mocked(api.searchSupportRecord).mockRejectedValue(new ApiError(404, "No se encontró el registro indicado.", null));
   mount();
   await search(user);
-  expect(await screen.findByText("No se encontró el registro indicado.")).toBeVisible();
+  expect(await screen.findByText("No existe un registro que coincida con los datos ingresados.")).toBeVisible();
   expect(screen.queryByRole("heading", { name: /Admisión 79307/ })).not.toBeInTheDocument();
 });
 
@@ -102,11 +107,12 @@ it("confirms, sends once, refreshes the record and reports success", async () =>
   await screen.findByRole("heading", { name: "Admisión 79307" });
   vi.mocked(api.getSupportRecord).mockResolvedValueOnce(record).mockResolvedValue(sent);
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText(/HEV: hev\.pdf/)).toBeVisible();
   await user.click(within(dialog).getByRole("button", { name: "Enviar" }));
-  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(3));
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File));
   expect(await screen.findByText("Los soportes fueron enviados y almacenados correctamente.")).toBeVisible();
   expect(await screen.findByText(/Ana Perez/)).toBeVisible();
@@ -119,6 +125,7 @@ it("never reports success when the backend rejects the upload", async () => {
   await search(user);
   await screen.findByRole("heading", { name: "Admisión 79307" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
   expect(await screen.findAllByText("El almacenamiento de soportes no está disponible.")).not.toHaveLength(0);
@@ -128,10 +135,10 @@ it("never reports success when the backend rejects the upload", async () => {
 it("keeps every control in place while validation indicators appear and disappear", async () => {
   const user = userEvent.setup();
   mount();
-  const form = screen.getByRole("search", { name: "Buscar registro" });
+  const form = screen.getByRole("search", { name: "Consultar registro" });
   const layout = () => Array.from(form.querySelectorAll("input, [role=combobox], [id$='-error']"), (node) => `${node.tagName}:${node.parentElement?.className}`);
   const before = layout();
-  await user.click(within(form).getByRole("button", { name: "Buscar" }));
+  await user.click(within(form).getByRole("button", { name: "Consultar" }));
   expect(screen.getAllByRole("alert").map((node) => node.textContent)).toEqual(["Seleccione el tipo de registro.", "Ingrese el número de admisión o transacción."]);
   expect(layout()).toEqual(before);
   expect(form.querySelectorAll("p")).toHaveLength(0);
@@ -144,17 +151,17 @@ it("keeps every control in place while validation indicators appear and disappea
 it("uses the requested widths, labels, placeholders and no icons in the buttons or fields", async () => {
   const user = userEvent.setup();
   mount();
-  const form = screen.getByRole("search", { name: "Buscar registro" });
+  const form = screen.getByRole("search", { name: "Consultar registro" });
   for (const width of ["md:w-[260px]", "md:w-[170px]", "md:w-[165px]"]) expect(form.innerHTML).toContain(width);
   expect(form.innerHTML).toContain("md:flex-1"); // the number field takes all remaining width
   expect(within(form).getByText("Tipo de registro", { selector: "label" })).toBeVisible();
   expect(within(form).getByText("Número de admisión o transacción", { selector: "label" })).toBeVisible();
   expect(within(form).getByText("Seleccione...")).toBeVisible();
   expect(within(form).getByPlaceholderText("Ej: 79964")).toBeVisible();
-  for (const name of ["Buscar", "Limpiar"]) expect(within(form).getByRole("button", { name }).querySelector("svg")).toBeNull();
+  for (const name of ["Consultar", "Limpiar"]) expect(within(form).getByRole("button", { name }).querySelector("svg")).toBeNull();
   expect(form.querySelector("#support-number")?.parentElement?.querySelector("svg")).toBeNull();
   await user.hover(within(form).getByRole("button", { name: "Limpiar" }));
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Limpiar búsqueda");
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Limpiar consulta");
 });
 
 it("accepts only digits in the number field and keeps the value", async () => {
@@ -218,6 +225,7 @@ it("shows the selected record as context of the upload and binds files to it", a
   expect(context.getByText("79307")).toBeVisible();
   expect(context.getByText("Sari Alegria")).toBeVisible();
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File)));
@@ -254,4 +262,71 @@ it("retries one failed file from its card without resending stored files, delive
   await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
   expect(api.uploadSupport).toHaveBeenCalledTimes(2);
   expect(api.uploadSupport).toHaveBeenLastCalledWith("admision", "r1", "TAP", expect.any(File));
+});
+
+it("shows the initial empty state until a record is found, then hides it", async () => {
+  const user = userEvent.setup();
+  mount();
+  expect(screen.getByText("Busque un registro para cargar soportes")).toBeVisible();
+  expect(screen.getByText(/Seleccione el tipo de registro e ingrese el número de admisión o transacción para consultar la información y cargar los soportes/)).toBeVisible();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  expect(screen.queryByText("Busque un registro para cargar soportes")).not.toBeInTheDocument();
+});
+
+it("queries with Enter when the required fields are complete", async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(screen.getByRole("combobox", { name: "Tipo de registro" }));
+  await user.click(await screen.findByRole("option", { name: "Admisión" }));
+  await user.type(screen.getByLabelText("Número de admisión o transacción"), "79307{Enter}");
+  expect(api.searchSupportRecord).toHaveBeenCalledWith("admision", "79307");
+});
+
+it("informs when no record matches and restores the initial state on clear", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.searchSupportRecord).mockRejectedValue(new ApiError(404, "No se encontró el registro indicado.", null));
+  mount();
+  await search(user);
+  expect(await screen.findByText("No existe un registro que coincida con los datos ingresados.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Limpiar" }));
+  expect(screen.queryByText("No existe un registro que coincida con los datos ingresados.")).not.toBeInTheDocument();
+  expect(screen.getByText("Busque un registro para cargar soportes")).toBeVisible();
+});
+
+it("reports a query error and allows consulting again", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.searchSupportRecord).mockRejectedValueOnce(new ApiError(500, "boom", null));
+  mount();
+  await search(user);
+  expect(await screen.findByText(/Ocurrió un problema al consultar el registro/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Volver a consultar" }));
+  expect(await screen.findByRole("heading", { name: "Admisión 79307" })).toBeVisible();
+  expect(api.searchSupportRecord).toHaveBeenCalledTimes(2);
+});
+
+it("shows only LDP, OPF and PDX for a transaction", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.searchSupportRecord).mockResolvedValue({ ...record, tipo: "transaccion", numero: "277923" });
+  mount();
+  await user.click(screen.getByRole("combobox", { name: "Tipo de registro" }));
+  await user.click(await screen.findByRole("option", { name: "Transacción" }));
+  await user.type(screen.getByLabelText("Número de admisión o transacción"), "277923");
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+  await screen.findByRole("heading", { name: "Transacción 277923" });
+  const titles = screen.getAllByRole("region", { name: / – / }).map((node) => node.getAttribute("aria-label")?.split(" – ")[0]);
+  expect(titles).toEqual(["LDP", "OPF", "PDX"]);
+  expect(screen.queryByLabelText("Seleccionar PDF para CRC")).not.toBeInTheDocument();
+});
+
+it("does not allow sending until every mandatory support is attached", async () => {
+  const user = userEvent.setup();
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
+  expect(screen.getByText(/Falta adjuntar los documentos obligatorios: CRC/)).toBeVisible();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
+  expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeEnabled();
 });

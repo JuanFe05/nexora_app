@@ -4,8 +4,11 @@ import { FileImport, useFileImport, type FileImportItem, type FileImportSlot } f
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
+import { InlineAlert } from "@/components/shared/inline-alert";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/http/api-error";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
 import { DocumentTextIcon } from "@/icons";
@@ -14,9 +17,11 @@ import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
 import { errorMessage } from "../sync-format";
-import { SUPPORT_TYPES, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
+import { supportTypesFor, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
-const description = "Busque una admisión o transacción y gestione sus soportes documentales.";
+type Outcome = "idle" | "found" | "not-found" | "error";
+
+const description = "Consulte una admisión o transacción y gestione sus soportes documentales.";
 
 /** Envío de Soportes: search → record → upload tiles → summary and send. Reads only NEXORA's PostgreSQL. */
 export default function SupportDeliveryPage() {
@@ -24,6 +29,8 @@ export default function SupportDeliveryPage() {
   const { hasPermission } = useAuth();
   const [searching, setSearching] = useState(false);
   const [record, setRecord] = useState<SupportRecord | null>(null);
+  const [outcome, setOutcome] = useState<Outcome>("idle");
+  const lastQuery = useRef<{ kind: RecordKind; number: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [toDelete, setToDelete] = useState<StoredSupport | null>(null);
@@ -34,11 +41,15 @@ export default function SupportDeliveryPage() {
   const canDelete = hasPermission(PERMISSIONS.facturacionSoportesEliminar) && !record?.numero_factura;
   const uploadAllowed = Boolean(record?.elegible) && canSend;
   // One slot per support type. Files are bound to the selected record (kind + id) when sent, never at selection time.
-  const slots = useMemo<FileImportSlot[]>(() => SUPPORT_TYPES.map((type) => ({
-    id: type.code, title: type.code, subtitle: type.label, ariaLabel: `${type.code} – ${type.label}`,
-    inputLabel: `Seleccionar PDF para ${type.code}`, selectLabel: `Seleccionar archivo PDF de ${type.code}`,
-    accept: [".pdf"], maxFiles: type.multiple ? Number.POSITIVE_INFINITY : 1, maxBytes: record?.limite_bytes, disabled: !uploadAllowed,
-  })), [record?.limite_bytes, uploadAllowed]);
+  const slots = useMemo<FileImportSlot[]>(() => (record ? supportTypesFor(record.tipo) : []).map((type) => {
+    const stored = record?.soportes.filter((support) => support.tipo_soporte === type.code).length ?? 0;
+    return {
+      id: type.code, title: type.code, subtitle: type.label, ariaLabel: `${type.code} – ${type.label}`,
+      inputLabel: `Seleccionar PDF para ${type.code}`, selectLabel: `Seleccionar archivo PDF de ${type.code}`,
+      accept: [".pdf"], maxFiles: type.maxFiles > 1 ? Math.max(type.maxFiles - stored, 1) : 1, maxBytes: record?.limite_bytes,
+      required: type.required, satisfied: stored > 0, disabled: !uploadAllowed || (type.maxFiles > 1 && stored >= type.maxFiles),
+    };
+  }), [record, uploadAllowed]);
   const files = useFileImport({ slots, validateContent: (file, slot) => validatePdf(file, slot.maxBytes ?? Number.MAX_SAFE_INTEGER) });
   const items = files.items;
 
@@ -47,11 +58,14 @@ export default function SupportDeliveryPage() {
     busy.current = true;
     setSearching(true);
     setRecord(null);
+    setOutcome("idle");
+    lastQuery.current = { kind, number };
     files.clear();
     try {
       setRecord(await searchSupportRecord(kind, number));
+      setOutcome("found");
     } catch (cause) {
-      toast.error(errorMessage(cause, "No se pudo consultar el registro."));
+      setOutcome(cause instanceof ApiError && cause.status === 404 ? "not-found" : "error");
     } finally {
       busy.current = false;
       setSearching(false);
@@ -60,6 +74,8 @@ export default function SupportDeliveryPage() {
 
   function clearAll() {
     setRecord(null);
+    setOutcome("idle");
+    lastQuery.current = null;
     files.clear();
   }
 
@@ -157,6 +173,19 @@ export default function SupportDeliveryPage() {
       <PageHeader icon={DocumentTextIcon} title="Envío de Soportes" description={description} />
       <SupportSearchCard searching={searching} onSearch={search} onClear={clearAll} />
       {searching && <p role="status" className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400"><Spinner /> Consultando el registro…</p>}
+      {!searching && !record && outcome === "idle" && (
+        <Card aria-label="Sin consulta" className="text-center">
+          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Busque un registro para cargar soportes</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Seleccione el tipo de registro e ingrese el número de admisión o transacción para consultar la información y cargar los soportes</p>
+        </Card>
+      )}
+      {!searching && outcome === "not-found" && <InlineAlert variant="warning">No existe un registro que coincida con los datos ingresados.</InlineAlert>}
+      {!searching && outcome === "error" && (
+        <InlineAlert variant="error">
+          <span>Ocurrió un problema al consultar el registro. </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => lastQuery.current && void search(lastQuery.current.kind, lastQuery.current.number)}>Volver a consultar</Button>
+        </InlineAlert>
+      )}
       {record && (
         <>
           <SupportRecordCard record={record} />
