@@ -15,6 +15,7 @@ import * as options from "../api/permission-options";
 import type { Role } from "../types";
 import RolesPage from "./roles-page";
 import { expectAdminPage } from "../../users/pages/admin-page-test-helpers";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 
 vi.mock("../api/roles-api", async importOriginal => {
   const original = await importOriginal<typeof api>();
@@ -472,7 +473,7 @@ describe("Roles page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
     await waitFor(() => expect(api.listRoles).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 10, offset: 10 })));
     for (const size of [25, 50, 100, 10]) {
-      fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: String(size) } });
+      await choosePageSize(size);
       await waitFor(() => expect(api.listRoles).toHaveBeenLastCalledWith(expect.objectContaining({ limit: size, offset: 0 })));
     }
   });

@@ -21,7 +21,7 @@ type ResultsProps = {
 
 function IncapacityResults({ filters, visibleColumns, onVisibleColumnsChange, onLoadingChange }: ResultsProps) {
   const fetcher = useCallback((params: PagedQueryParams) => api.fetchPage(filters, params), [filters]);
-  const query = usePagedQuery({ fetcher, initialPageSize: 10 });
+  const query = usePagedQuery({ fetcher });
   const { loading } = query;
   useEffect(() => {
     onLoadingChange(loading);

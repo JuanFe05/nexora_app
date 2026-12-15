@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
-import { ColumnVisibilityMenu, DataTable, ExportMenu, type DataTableColumn } from "@/components/shared/data-table";
+import { DEFAULT_PAGE_SIZE, ColumnVisibilityMenu, DataTable, ExportMenu, type DataTableColumn } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -45,7 +45,7 @@ function SerLaboralResults({ rows, visible, onVisibleChange, loading }: {
   onVisibleChange: (columns: string[]) => void;
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const start = (page - 1) * pageSize;
   const pageRows = rows.slice(start, start + pageSize).map((row) => ({
     ...row,
@@ -64,7 +64,7 @@ function SerLaboralResults({ rows, visible, onVisibleChange, loading }: {
       total={rows.length}
       page={page}
       pageSize={pageSize}
-      pageSizeOptions={[10, 25, 50, 100]}
+     
       onPageChange={setPage}
       onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
       search=""

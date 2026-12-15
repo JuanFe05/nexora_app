@@ -27,6 +27,6 @@ export function expectAdminPage(title: string, tableTitle: string, description: 
   expect(within(card).getByRole("button", { name: "Página anterior" })).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Página siguiente" })).toBeInTheDocument();
   expect(within(screen.getByRole("table", { name: tableTitle })).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(columns);
-  expect(within(screen.getByRole("combobox", { name: "Registros por página" })).getAllByRole("option").map(option => option.textContent)).toEqual(["10", "25", "50", "100"]);
+  expect(screen.getByRole("combobox", { name: "Registros por página" })).toHaveTextContent("10 registros");
   expect(screen.getByRole("button", { name: createLabel }).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 }

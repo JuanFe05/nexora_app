@@ -26,7 +26,7 @@ export default function PermissionsPage() {
   const canCreate = hasPermission(PERMISSIONS.permissionsCreate);
   const canUpdate = hasPermission(PERMISSIONS.permissionsUpdate);
   const canDelete = hasPermission(PERMISSIONS.permissionsDelete);
-  const list = usePagedQuery({ fetcher: listPermissions, initialPageSize: 10 });
+  const list = usePagedQuery({ fetcher: listPermissions });
   const [form, setForm] = useState<{ permission?: Permission } | null>(null);
   const [deleting, setDeleting] = useState<Permission | null>(null);
   const toast = useToast();
@@ -37,7 +37,7 @@ export default function PermissionsPage() {
       <DataTable title="Permisos" columns={columns} rows={list.items}
         getRowId={row => row.id} loading={list.loading}
         error={list.error ? { message: permissionErrorMessage(list.error), onRetry: list.reload } : null}
-        total={list.total} page={list.page} pageSize={list.pageSize} pageSizeOptions={[10, 25, 50, 100]}
+        total={list.total} page={list.page} pageSize={list.pageSize}
         onPageChange={list.setPage} onPageSizeChange={list.setPageSize} search={list.search}
         onSearchChange={value => list.setSearch(value.slice(0, 100))} searchPlaceholder="Buscar por código, nombre o módulo"
         headerAction={canCreate ? <Button onClick={() => { setForm({}); }}><PlusIcon aria-hidden="true" />Nuevo permiso</Button> : undefined}

@@ -1,6 +1,7 @@
 import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -441,10 +442,9 @@ it("keeps the selected page size when the default results return zero", async ()
   render(<GeneralConsumptionPage />, { wrapper: ToastProvider });
   await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled());
   dates(); fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-  const pageSize = screen.getByRole("combobox", { name: "Registros por página" });
-  fireEvent.change(pageSize, { target: { value: "25" } });
+  await choosePageSize(25);
   await screen.findByText("No hay facturas detalladas para este período.");
-  expect(screen.getByRole("combobox", { name: "Registros por página" })).toHaveValue("25");
+  expect(screen.getByRole("combobox", { name: "Registros por página" })).toHaveTextContent("25 registros");
 });
 
 it("keeps Admisiones active while retrying a failed query", async () => {

@@ -2,7 +2,7 @@
 // Adaptado de TailAdmin Free (MIT), table-three/card-header.tsx.
 import { useId, type ReactNode } from "react";
 import { SearchIcon } from "@/icons/search";
-import { ChevronDownIcon } from "@/icons";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export type DataTableHeaderProps = {
   title: string;
@@ -33,6 +33,9 @@ export function CardHeader({
   headerAction,
 }: DataTableHeaderProps) {
   const id = useId();
+  // The current size is always selectable, even when a table passes custom options.
+  const sizeItems = (pageSizeOptions.includes(pageSize) ? pageSizeOptions : [...pageSizeOptions, pageSize].sort((a, b) => a - b))
+    .map((size) => ({ value: String(size), label: `${size} registros` }));
   return (
     <div className="flex flex-col gap-4 px-5 py-4 sm:px-6 xl:flex-row xl:items-center xl:justify-between">
       <div
@@ -81,25 +84,18 @@ export function CardHeader({
           <label htmlFor={`${id}-size`}>
             Mostrar <span className="sr-only">registros por página</span>
           </label>
-          <div className="relative">
-            <select
-              id={`${id}-size`}
-              aria-label="Registros por página"
-              value={pageSize}
-              onChange={(event) => onPageSizeChange(Number(event.target.value))}
-              className="h-10 min-w-20 appearance-none truncate rounded-lg border border-gray-300 bg-white bg-none ps-3 pe-10 text-sm text-gray-800 shadow-theme-xs outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-            >
-              {pageSizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-            <ChevronDownIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-gray-500 dark:text-gray-400"
-            />
-          </div>
+          <Select
+            value={String(pageSize)}
+            items={sizeItems}
+            onValueChange={(value) => { if (value) onPageSizeChange(Number(value)); }}
+          >
+            <SelectTrigger id={`${id}-size`} aria-label="Registros por página" className="h-10 min-w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sizeItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
         {headerAction}
       </div>

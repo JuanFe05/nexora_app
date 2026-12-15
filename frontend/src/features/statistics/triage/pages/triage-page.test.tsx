@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/http/api-error";
 import { downloadBlob } from "@/lib/table-export";
 import { triageExportColumns, defaultVisibleColumns } from "../columns";
 import TriagePage from "./triage-page";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
@@ -70,7 +71,7 @@ it("applies only sites and companies, paginates the applied period and clears", 
   await waitFor(() => expect(params().get("offset")).toBe("10"));
   expect(params().get("fecha_inicial")).toBe("2026-01-01");
   for (const size of [25, 50, 100]) {
-    fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: String(size) } });
+    await choosePageSize(size);
     await waitFor(() => expect(params().get("limit")).toBe(String(size)));
     expect(params().get("offset")).toBe("0");
   }

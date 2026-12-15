@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
+import { DEFAULT_PAGE_SIZE, ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
 import { sivigilaColumns } from "../columns";
 import { SivigilaExportActions } from "./analysis-tab";
 import type { SivigilaEvent, SivigilaRecord, SivigilaReport } from "../types";
@@ -26,7 +26,7 @@ export function EventTable({ event, report, error, loading, allowEmptyExport = f
   const columns = useMemo(() => sivigilaColumns(event), [event]);
   const [visible, setVisible] = useState<string[]>(() => columns.map((column) => column.id));
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const start = (page - 1) * pageSize;
   const pageRows = rows.slice(start, start + pageSize);
   return (
@@ -41,7 +41,7 @@ export function EventTable({ event, report, error, loading, allowEmptyExport = f
       total={rows.length}
       page={page}
       pageSize={pageSize}
-      pageSizeOptions={[10, 25, 50, 100]}
+     
       onPageChange={setPage}
       onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
       search=""

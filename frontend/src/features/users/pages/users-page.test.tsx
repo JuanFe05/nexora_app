@@ -14,6 +14,7 @@ import UsersPage from "./users-page";
 import { MemoryRouter, useLocation } from "react-router";
 const renderPage = () => render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
 import { expectAdminPage } from "./admin-page-test-helpers";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 
 vi.mock("../api/users-api", () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), deleteUser: vi.fn(), assignUserRole: vi.fn(), revokeUserRole: vi.fn() }));
 vi.mock("../api/role-options", () => ({ loadRoleOptions: vi.fn() }));
@@ -247,8 +248,9 @@ describe("Usuarios", () => {
     fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
     await act(async () => {});
     expect(api.listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 10 }));
+    vi.useRealTimers(); // the Select needs real timers; the debounce was already verified
     for (const size of [25, 50, 100, 10]) {
-      fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: String(size) } });
+      await choosePageSize(size);
       await act(async () => {});
       expect(api.listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ limit: size, offset: 0, q: "ana" }));
     }

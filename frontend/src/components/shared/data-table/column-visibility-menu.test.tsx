@@ -110,7 +110,7 @@ it("can opt out of search while preserving the previous default search and pagin
   expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   expect(
     screen.getByRole("combobox", { name: "Registros por página" }),
-  ).toHaveValue("10");
+  ).toHaveTextContent("10 registros");
   expect(screen.getByRole("cell", { name: "Ana" })).toBeVisible();
   rerender(<DataTable {...props} />);
   fireEvent.change(

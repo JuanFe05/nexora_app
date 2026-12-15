@@ -33,7 +33,7 @@ async function fetchPage({ q, limit, offset, signal }: PagedQueryParams) {
 export default function ModeratorFeesPage() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission(PERMISSIONS.moderatorFeesManage);
-  const list = usePagedQuery({ fetcher: fetchPage, initialPageSize: 10 });
+  const list = usePagedQuery({ fetcher: fetchPage });
   const [form, setForm] = useState<{ fee?: ModeratorFees } | null>(null);
   const [deleting, setDeleting] = useState<ModeratorFees | null>(null);
   const toast = useToast();

@@ -16,6 +16,7 @@ import { ApiError } from "@/lib/http/api-error";
 import { httpClient } from "@/lib/http/http-client";
 import { assertEmptyResults, assertLoadingResults } from "../../shared/assert-empty-results.test-helper";
 import DetailedInvoicesPage from "./detailed-invoices-page";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({
   httpClient: { get: vi.fn(), getWithMeta: vi.fn() },
@@ -202,10 +203,7 @@ it("sends restricted ids as repeated parameters and uses server pagination witho
   await user.click(screen.getByRole("button", { name: "Página siguiente" }));
   await waitFor(() => expect(lastParams().get("offset")).toBe("10"));
   expect(lastParams().get("fecha_inicial")).toBe("2026-01-01");
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Registros por página" }),
-    { target: { value: "25" } },
-  );
+  await choosePageSize(25);
   await waitFor(() => expect(lastParams().get("limit")).toBe("25"));
   expect(lastParams().get("offset")).toBe("0");
   await user.click(screen.getByRole("button", { name: /Columnas visibles/ }));

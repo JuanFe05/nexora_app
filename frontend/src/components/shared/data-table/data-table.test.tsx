@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import userEvent from "@testing-library/user-event";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../toast/toast-provider";
 import { DataTable, type DataTableProps } from "./data-table";
 import { Pencil, Trash2 } from "lucide-react";
 import { ActionIconButton } from "../action-icon-button";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 
 afterEach(cleanup);
 type Row = { id: string; name: string };
@@ -13,7 +15,7 @@ function props(overrides: Partial<DataTableProps<Row>> = {}): DataTableProps<Row
   return { title: "Usuarios", description: "Administración", columns: [{ id: "name", header: "Nombre", cell: row => row.name }], rows: [{ id: "1", name: "Ana" }], getRowId: row => row.id, loading: false, total: 95, page: 1, pageSize: 10, pageSizeOptions: [10, 25, 50], onPageChange: vi.fn(), onPageSizeChange: vi.fn(), search: "", onSearchChange: vi.fn(), searchPlaceholder: "Buscar usuarios", ...overrides };
 }
 describe("DataTable", () => {
-  it("adds an optional decorative icon without changing controls or title names", () => {
+  it("adds an optional decorative icon without changing controls or title names", async () => {
     const input = props({ icon: <svg data-testid="header-icon"><title>Decoración</title></svg>, headerAction: <button>Nuevo</button> });
     const { rerender } = render(<DataTable {...input} />);
     const title = screen.getByRole("heading", { level: 2, name: "Usuarios" });
@@ -24,7 +26,7 @@ describe("DataTable", () => {
     expect(screen.getByText("Administración")).toBeVisible();
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar en Usuarios" }), { target: { value: "ana" } });
     expect(input.onSearchChange).toHaveBeenCalledWith("ana");
-    fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: "25" } });
+    await choosePageSize(25);
     expect(input.onPageSizeChange).toHaveBeenCalledWith(25);
     expect(screen.getByRole("button", { name: "Nuevo" })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Mostrando 1 a 10 de 95 registros");
@@ -95,23 +97,22 @@ describe("DataTable", () => {
     expect(screen.getByText("No se encontraron resultados")).toBeVisible();
     expect(screen.getByText("Prueba con otra búsqueda.")).toBeVisible();
   });
-  it("reserves value padding and centers a decorative chevron in both themes", () => {
-    render(<DataTable {...props()} />);
+  it("uses the shared Select for the page size, starting at 10 with the standard options", async () => {
+    render(<DataTable {...props({ pageSizeOptions: undefined })} />);
     const select = screen.getByRole("combobox", { name: "Registros por página" });
-    expect(select).toHaveValue("10");
-    expect(select).toHaveClass("h-10", "appearance-none", "truncate", "pe-10", "ps-3", "dark:bg-gray-900", "dark:text-white/90");
-    expect(select.parentElement).toHaveClass("relative");
-    const icon = select.parentElement?.querySelector("svg");
-    expect(icon).toHaveAttribute("aria-hidden", "true");
-    expect(icon).toHaveClass("pointer-events-none", "absolute", "top-1/2", "end-3", "-translate-y-1/2");
+    expect(select).toHaveAttribute("data-slot", "select-trigger");
+    expect(select).toHaveTextContent("10 registros");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    await userEvent.click(select);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["10 registros", "25 registros", "50 registros", "100 registros"]);
   });
-  it("labels search and page size and forwards changes", () => {
+  it("labels search and page size and forwards changes", async () => {
     const input = props();
     render(<DataTable {...input} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar en Usuarios" }), { target: { value: "ana" } });
     expect(input.onSearchChange).toHaveBeenCalledWith("ana");
     expect(screen.getByPlaceholderText("Buscar usuarios")).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: "25" } });
+    await choosePageSize(25);
     expect(input.onPageSizeChange).toHaveBeenCalledWith(25);
   });
   it.each([1, 6, 10])("paginates with TailAdmin ellipses at page %s", page => {

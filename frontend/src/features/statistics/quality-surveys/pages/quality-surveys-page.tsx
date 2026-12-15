@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
-import { ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
+import { DEFAULT_PAGE_SIZE, ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -32,7 +32,7 @@ function SurveyResults({ report, filters, loading, error }: {
 }) {
   const [visible, setVisible] = useState(allColumnIds);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [exporting, setExporting] = useState(false);
   const notifyError = useNotifyError();
   const exportController = useRef<AbortController | null>(null);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { HttpResult } from "@/lib/http/http-client";
+import { DEFAULT_PAGE_SIZE } from "./page-size";
 
 export type PagedQueryParams = { q: string; limit: number; offset: number; signal: AbortSignal };
 export type PagedResult<T> = { items: T[]; total: number };
@@ -13,10 +14,10 @@ export function pagedResult<T>({ data, headers }: HttpResult<T[]>): PagedResult<
 }
 
 function validSize(value: number) {
-  return Number.isFinite(value) ? Math.min(100, Math.max(1, Math.floor(value))) : 50;
+  return Number.isFinite(value) ? Math.min(100, Math.max(1, Math.floor(value))) : DEFAULT_PAGE_SIZE;
 }
 
-export function usePagedQuery<T>({ fetcher, initialPageSize = 50 }: { fetcher: PagedFetcher<T>; initialPageSize?: number }) {
+export function usePagedQuery<T>({ fetcher, initialPageSize = DEFAULT_PAGE_SIZE }: { fetcher: PagedFetcher<T>; initialPageSize?: number }) {
   const [query, setQuery] = useState({ page: 1, pageSize: validSize(initialPageSize), search: "", q: "", revision: 0 });
   const [result, setResult] = useState<PagedResult<T> & { query: typeof query | null; fetcher: PagedFetcher<T> | null; error: Error | null }>({ items: [], total: 0, query: null, fetcher: null, error: null });
 

@@ -43,7 +43,7 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
   onQuerySummaryChange?: (summary: { total: number; search: string }) => void;
 }) {
   const fetcher = useCallback((params: PagedQueryParams) => report.api.fetchPage(filters, params), [report, filters]);
-  const query = usePagedQuery({ fetcher, initialPageSize: 10 });
+  const query = usePagedQuery({ fetcher });
   const { loading } = query;
   useEffect(() => {
     onLoadingChange?.(loading);
@@ -69,7 +69,7 @@ export function ReportResults<TRow>({ report, title = "Resultados", filters, vis
       total={query.total}
       page={query.page}
       pageSize={query.pageSize}
-      pageSizeOptions={[10, 25, 50, 100]}
+     
       onPageChange={query.setPage}
       onPageSizeChange={query.setPageSize}
       search={report.searchable ? query.search : ""}

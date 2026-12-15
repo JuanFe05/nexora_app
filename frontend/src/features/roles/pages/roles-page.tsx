@@ -29,7 +29,7 @@ export default function RolesPage() {
   const canCreate = hasPermission(PERMISSIONS.rolesCreate);
   const canEdit = hasPermission(PERMISSIONS.rolesUpdate) || hasPermission(PERMISSIONS.rolesAssignPermissions);
   const canDelete = hasPermission(PERMISSIONS.rolesDelete);
-  const query = usePagedQuery({ fetcher: listRoles, initialPageSize: 10 });
+  const query = usePagedQuery({ fetcher: listRoles });
   const [drawer, setDrawer] = useState<{ role: Role | null } | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
   const [pendingDelete, setPendingDelete] = useState(false);

@@ -7,6 +7,7 @@ import { RefreshCwIcon } from "@/icons";
 import { CardHeader, type DataTableHeaderProps } from "./card-header";
 import { CardFooter } from "./card-footer";
 import { useErrorToast } from "../toast/use-error-toast";
+import { PAGE_SIZE_OPTIONS } from "./page-size";
 import { EmptyState, type EmptyStateText } from "./empty-state";
 
 export type DataTableColumn<TRow> = {
@@ -34,7 +35,7 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   fillHeight?: boolean;
 };
 
-export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = [10, 25, 50, 100], stableQueryLayout = false, fillHeight = false, ...header }: DataTableProps<TRow>) {
+export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = PAGE_SIZE_OPTIONS, stableQueryLayout = false, fillHeight = false, ...header }: DataTableProps<TRow>) {
   const colSpan = columns.length + (rowActions ? 1 : 0);
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);

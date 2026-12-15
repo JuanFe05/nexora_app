@@ -12,6 +12,7 @@ vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission }) 
 import * as api from "../api/permissions-api";
 import PermissionsPage from "./permissions-page";
 import { expectAdminPage } from "../../users/pages/admin-page-test-helpers";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 
 vi.mock("../api/permissions-api", async importOriginal => ({ ...await importOriginal<typeof api>(), listPermissions: vi.fn(), createPermission: vi.fn(), updatePermission: vi.fn(), deletePermission: vi.fn() }));
 const permission = { id: "p1", codigo: "identity.users.view", nombre: "Ver usuarios", modulo: "identity", descripcion: "Consultar usuarios" };
@@ -166,7 +167,7 @@ describe("Permisos", () => {
     await waitFor(() => expect(api.listPermissions).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 10, offset: 10 })));
     await screen.findByRole("cell", { name: permission.codigo });
     for (const size of [25, 50, 100, 10]) {
-      fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: String(size) } });
+      await choosePageSize(size);
       await waitFor(() => expect(api.listPermissions).toHaveBeenLastCalledWith(expect.objectContaining({ limit: size, offset: 0 })));
     }
   });

@@ -11,3 +11,4 @@ export type {
   PagedResult,
   PagedFetcher,
 } from "./use-paged-query";
+export { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "./page-size";

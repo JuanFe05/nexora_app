@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { httpClient } from "@/lib/http/http-client";
 import { ApiError } from "@/lib/http/api-error";
 import AdmissionsPage from "./admissions-page";
+import { choosePageSize } from "@/components/shared/data-table/page-size-test-helper";
 vi.mock("@/features/auth/components/session-expiry-notice", () => ({ SessionExpiryNotice: () => null }));
 vi.mock("@/lib/http/http-client", () => ({ httpClient: { get: vi.fn(), getWithMeta: vi.fn(), getBlob: vi.fn() } }));
 vi.mock("@/lib/table-export", async (original) => ({ ...await original<typeof import("@/lib/table-export")>(), downloadBlob: vi.fn() }));
@@ -63,7 +64,7 @@ it.each([1, 2, 3])("applies %s product lines, omits all, paginates applied filte
   await waitFor(() => expect(params().get("offset")).toBe("10"));
   expect(params().get("fecha_inicial")).toBe("2026-01-01");
   for (const size of [25, 50, 100]) {
-    fireEvent.change(screen.getByRole("combobox", { name: "Registros por página" }), { target: { value: String(size) } });
+    await choosePageSize(size);
     await waitFor(() => expect(params().get("limit")).toBe(String(size)));
     expect(params().get("offset")).toBe("0");
   }
