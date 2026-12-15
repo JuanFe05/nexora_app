@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CircleAlert, CircleCheck, File as FileIcon, FileImage, FileSpreadsheet, FileText, Replace, RotateCw, Upload, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CircleAlert, CircleCheck, File as FileIcon, FileImage, FileSpreadsheet, FileText, RotateCw, Trash2, Upload, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,7 +43,7 @@ const kindVisual: Record<FileKind, { Icon: LucideIcon; tone: string }> = {
   file: { Icon: FileIcon, tone: "bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400" },
 };
 const indicators = {
-  selected: { text: "Archivo seleccionado", variant: "brand" },
+  selected: { text: "Archivo seleccionado", variant: "success" },
   uploading: { text: "Cargando", variant: "brand" },
   success: { text: "Cargado correctamente", variant: "success" },
   invalid: { text: "Error de validación", variant: "error" },
@@ -64,7 +64,7 @@ function FileTile({ item, single, title, locked, input, onRemove, onRetry }: {
   const indicator = indicators[status];
   const failed = status === "invalid" || status === "failed";
   return (
-    <li className={cn("flex flex-col gap-3 rounded-xl border p-3.5", failed ? "border-error-300 bg-error-50/40 dark:border-error-500/40 dark:bg-error-500/5" : status === "success" ? "border-success-300 bg-success-50/40 dark:border-success-500/40 dark:bg-success-500/5" : "border-gray-200 bg-gray-50/60 dark:border-gray-800 dark:bg-white/3")}>
+    <li className={cn("flex flex-col gap-3 rounded-xl border bg-white p-3.5 dark:bg-white/3", failed ? "border-error-300 dark:border-error-500/40" : "border-gray-200 dark:border-gray-800")}>
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden="true" data-file-kind={kind} className={cn("flex size-11 shrink-0 items-center justify-center rounded-lg", tone)}><Icon className="size-6" /></span>
         <div className="min-w-0 flex-1">
@@ -82,10 +82,10 @@ function FileTile({ item, single, title, locked, input, onRemove, onRetry }: {
           {busy ? <Spinner aria-label="Procesando" className="size-3.5 motion-reduce:animate-none" /> : failed ? <CircleAlert aria-hidden="true" className="size-3.5" /> : <CircleCheck aria-hidden="true" className="size-3.5" />}
           {indicator.text}
         </Badge>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {status === "failed" && onRetry && <Button type="button" size="xs" disabled={locked || busy} aria-label={`Reintentar ${name}`} onClick={() => onRetry(item)}><RotateCw aria-hidden="true" />Reintentar</Button>}
-          {single && status !== "success" && <Button type="button" variant="outline" size="xs" disabled={locked || busy} aria-label={`Reemplazar archivo de ${title}`} onClick={() => input.current?.click()}><Replace aria-hidden="true" />Reemplazar</Button>}
-          {status !== "success" && <Button type="button" variant="ghost" size="xs" disabled={busy || locked} aria-label={`Quitar ${name}`} onClick={() => onRemove(item.id)}><X aria-hidden="true" />Quitar</Button>}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          {status === "failed" && onRetry && <Button type="button" size="xs" className="max-sm:flex-1" disabled={locked || busy} aria-label={`Reintentar ${name}`} onClick={() => onRetry(item)}><RotateCw aria-hidden="true" />Reintentar</Button>}
+          {single && status !== "success" && <Button type="button" variant="outline" size="xs" className="max-sm:flex-1" disabled={locked || busy} aria-label={`Reemplazar archivo de ${title}`} onClick={() => input.current?.click()}><ArrowLeftRight aria-hidden="true" />Reemplazar</Button>}
+          {status !== "success" && <Button type="button" variant="outline" size="xs" className="border-error-200 text-error-600 hover:border-error-300 hover:bg-error-50 hover:text-error-700 max-sm:flex-1 dark:border-error-500/30 dark:bg-transparent dark:text-error-400 dark:hover:bg-error-500/10 dark:hover:text-error-300" disabled={busy || locked} aria-label={`Quitar ${name}`} onClick={() => onRemove(item.id)}><Trash2 aria-hidden="true" />Quitar</Button>}
         </div>
       </div>
       {busy && (

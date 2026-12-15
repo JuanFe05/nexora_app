@@ -186,6 +186,35 @@ it("highlights name, extension and size and picks an icon by format", async () =
   expect(within(card).queryByRole("button", { name: /Reemplazar/ })).not.toBeInTheDocument();
 });
 
+it("uses a neutral surface in every state and a soft green indicator for the selected file", async () => {
+  const user = userEvent.setup();
+  render(<Harness initial={[item({ id: "ok", slotId: "other", file: file("ok.pdf"), status: "success" }), item({ id: "bad", slotId: "other", file: file("bad.pdf"), status: "failed", message: "Falló." })]} />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
+  const tiles = ["informe.csv", "ok.pdf", "bad.pdf"].map((name) => screen.getByText(name).closest("li") as HTMLLIElement);
+  for (const tile of tiles) {
+    expect(tile.className).toContain("bg-white");
+    expect(tile.className).not.toMatch(/success|green|bg-gray-50|gradient|shadow/);
+  }
+  expect(tiles[2].className).toContain("border-error-300");
+  const selected = within(tiles[0]).getByText("Archivo seleccionado");
+  expect(selected).toHaveAttribute("data-variant", "success");
+  expect(selected.className).toMatch(/bg-green-50.*text-green-700/);
+});
+
+it("shows Reemplazar as a secondary swap button and Quitar as a discreet red trash button", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
+  const replace = screen.getByRole("button", { name: "Reemplazar archivo de CSV de Ser Laboral" });
+  const remove = screen.getByRole("button", { name: "Quitar informe.csv" });
+  expect(replace.querySelector("svg.lucide-arrow-left-right")).not.toBeNull();
+  expect(replace.className).toContain("border-gray-300");
+  expect(remove.querySelector("svg.lucide-trash-2")).not.toBeNull();
+  expect(remove.className).toContain("text-error-600");
+  expect(remove.className).not.toContain("bg-red-500");
+  expect(replace.parentElement).toBe(remove.parentElement);
+});
+
 it("falls back to a generic icon for unknown formats", async () => {
   render(<Harness initial={[item({ slotId: "other", file: file("raro.bin") })]} />);
   expect(screen.getByText("raro.bin").closest("li")?.querySelector("[data-file-kind=file]")).not.toBeNull();
