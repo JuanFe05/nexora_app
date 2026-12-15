@@ -46,6 +46,10 @@ export type FileImportSlot = {
   /** Accessible name of the «Seleccionar archivo» button (default: «Seleccionar archivo para {title}»). */
   selectLabel?: string;
   disabled?: boolean;
+  /** true = mandatory, false = optional (shows a label); omit for no requirement label. */
+  required?: boolean;
+  /** A mandatory slot already fulfilled elsewhere (for example files stored in an earlier submission). */
+  satisfied?: boolean;
 };
 
 /** Optional content check (for example a PDF signature). Return an error message or null. */

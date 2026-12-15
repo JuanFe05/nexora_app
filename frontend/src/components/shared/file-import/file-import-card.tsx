@@ -63,7 +63,7 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
       <header className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400 [&_svg]:size-5">{slot.icon ?? <FileText />}</span>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{slot.title}</h3>
+          <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{slot.title}{slot.required !== undefined && <span className="ms-2 text-xs font-normal text-gray-500 dark:text-gray-400">({slot.required ? "Obligatorio" : "Opcional"})</span>}</h3>
           {slot.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{slot.subtitle}</p>}
           <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>
         </div>

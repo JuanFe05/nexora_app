@@ -53,7 +53,8 @@ export function FileImport({
   const invalid = items.filter((item) => item.status === "invalid").length;
   const ready = items.filter(isPending).length;
   const done = items.filter((item) => item.status === "success").length;
-  const canSubmit = !locked && ready > 0 && invalid === 0;
+  const missing = slots.filter((slot) => slot.required && !slot.satisfied && !items.some((item) => item.slotId === slot.id && (item.status === "selected" || item.status === "success" || item.status === "failed")));
+  const canSubmit = !locked && ready > 0 && invalid === 0 && missing.length === 0;
   const cols = columns ?? (slots.length === 1 ? 1 : 2);
   const summary = [ready > 0 && `${ready} listo${ready === 1 ? "" : "s"} para importar`, done > 0 && `${done} cargado${done === 1 ? "" : "s"}`, invalid > 0 && `${invalid} con error de validación`].filter(Boolean).join(" · ");
 
@@ -81,7 +82,7 @@ export function FileImport({
       {footerNote && <div className="text-xs leading-5 text-gray-500 dark:text-gray-400">{footerNote}</div>}
       <footer className="flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
         <p role="status" className={cn("text-xs", invalid > 0 ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400")}>
-          {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : summary || "Aún no hay archivos válidos para importar."}
+          {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : missing.length > 0 ? `Falta adjuntar los documentos obligatorios: ${missing.map((slot) => slot.title).join(", ")}.` : summary || "Aún no hay archivos válidos para importar."}
         </p>
         <div className="flex flex-col-reverse gap-3 sm:flex-row">
           {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}
