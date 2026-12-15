@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ArrowLeftRight, CircleAlert, CircleCheck, File as FileIcon, FileImage, FileSpreadsheet, FileText, RotateCw, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CircleAlert, CircleCheck, File as FileIcon, FileChartColumn, FileImage, FileSpreadsheet, FileText, RotateCw, Trash2, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -7,13 +7,17 @@ import { cn } from "@/utils";
 import type { FileImportStatus } from "./types";
 import { fileFormat, formatFileSize } from "./validation";
 
-type FileKind = "spreadsheet" | "document" | "image" | "file";
-const kinds: Record<string, FileKind> = { csv: "spreadsheet", xls: "spreadsheet", xlsx: "spreadsheet", xlsm: "spreadsheet", pdf: "document", doc: "document", docx: "document", txt: "document", png: "image", jpg: "image", jpeg: "image" };
+type FileKind = "excel" | "csv" | "pdf" | "word" | "text" | "image" | "file";
+const kinds: Record<string, FileKind> = { xls: "excel", xlsx: "excel", xlsm: "excel", csv: "csv", pdf: "pdf", doc: "word", docx: "word", txt: "text", png: "image", jpg: "image", jpeg: "image" };
+/** Same compact container for every format; only the Lucide icon and its discreet accent change. */
 const kindVisual: Record<FileKind, { Icon: LucideIcon; tone: string }> = {
-  spreadsheet: { Icon: FileSpreadsheet, tone: "bg-success-50 text-success-600 dark:bg-success-500/10 dark:text-success-400" },
-  document: { Icon: FileText, tone: "bg-error-50 text-error-600 dark:bg-error-500/10 dark:text-error-400" },
-  image: { Icon: FileImage, tone: "bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400" },
-  file: { Icon: FileIcon, tone: "bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400" },
+  excel: { Icon: FileSpreadsheet, tone: "bg-green-50 text-green-600 ring-green-100 dark:bg-green-500/10 dark:text-green-400 dark:ring-green-500/20" },
+  csv: { Icon: FileChartColumn, tone: "bg-blue-50 text-blue-600 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20" },
+  pdf: { Icon: FileText, tone: "bg-red-50 text-red-600 ring-red-100 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/20" },
+  word: { Icon: FileText, tone: "bg-brand-50 text-brand-500 ring-brand-100 dark:bg-brand-500/10 dark:text-brand-400 dark:ring-brand-500/20" },
+  text: { Icon: FileText, tone: "bg-gray-100 text-gray-600 ring-gray-200 dark:bg-white/5 dark:text-gray-400 dark:ring-white/10" },
+  image: { Icon: FileImage, tone: "bg-amber-50 text-amber-600 ring-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20" },
+  file: { Icon: FileIcon, tone: "bg-gray-100 text-gray-500 ring-gray-200 dark:bg-white/5 dark:text-gray-400 dark:ring-white/10" },
 };
 const indicators = {
   selected: { text: "Archivo seleccionado", variant: "success" },
@@ -23,9 +27,8 @@ const indicators = {
   failed: { text: "Error de procesamiento", variant: "error" },
 } as const;
 
-/** Both actions share size, radius, typography, icon size and transition; only the colour tokens differ. */
+/** Both actions share size, radius, typography, icon size and transition; only the Button variant (colour) differs. */
 const actionSize = "w-full sm:w-36";
-const destructive = "border-error-200 bg-error-50 text-error-600 hover:border-error-300 hover:bg-error-100 hover:text-error-700 focus-visible:ring-error-500/20 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-400 dark:hover:bg-error-500/20 dark:hover:text-error-300";
 
 export type SelectedFileCardProps = {
   name: string;
@@ -73,8 +76,8 @@ export function SelectedFileCard({
   const disabled = locked || busy;
 
   return (
-    <li className={cn("flex min-w-0 flex-col items-center gap-3.5 rounded-xl border bg-white p-4 text-center shadow-theme-xs sm:p-5 dark:bg-white/3", failed ? "border-error-300 dark:border-error-500/40" : "border-gray-200 dark:border-gray-800")}>
-      <span aria-hidden="true" data-file-kind={kind} className={cn("flex size-12 shrink-0 items-center justify-center rounded-xl", tone)}><Icon className="size-6" /></span>
+    <li className={cn("flex min-w-0 flex-col items-center gap-3.5 rounded-xl border bg-white p-4 text-center shadow-theme-xs sm:p-5 dark:bg-white/3", failed ? "border-red-300 dark:border-red-500/40" : "border-gray-200 dark:border-gray-800")}>
+      <span aria-hidden="true" data-file-kind={kind} className={cn("flex size-11 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset", tone)}><Icon className="size-5" strokeWidth={1.75} /></span>
       <div className="flex w-full min-w-0 flex-col items-center gap-1.5">
         <p className="max-w-full break-all text-sm font-semibold leading-5 text-gray-800 dark:text-white/90" title={name}>{name}</p>
         <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
@@ -97,13 +100,13 @@ export function SelectedFileCard({
         </div>
       )}
       {status === "success" && (
-        <div role="status" className="max-w-full text-xs text-success-700 dark:text-success-400">
+        <div role="status" className="max-w-full text-xs text-green-700 dark:text-green-400">
           <p className="font-medium">{message ?? "Cargado correctamente."}</p>
           {detail && detail.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-left">{detail.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
         </div>
       )}
       {failed && (
-        <p role="alert" className="flex max-w-full items-start justify-center gap-2 text-xs text-error-600 dark:text-error-400">
+        <p role="alert" className="flex max-w-full items-start justify-center gap-2 text-xs text-red-600 dark:text-red-400">
           <CircleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
           <span><span className="font-medium">{status === "invalid" ? "Error de validación: " : "Error de procesamiento: "}</span>{message}</span>
         </p>
@@ -121,7 +124,7 @@ export function SelectedFileCard({
               <Button type="button" variant="outline" size="sm" className={actionSize} disabled={disabled} aria-label={replaceLabel} onClick={() => input.current?.click()}><ArrowLeftRight aria-hidden="true" />Reemplazar</Button>
             </>
           )}
-          <Button type="button" variant="outline" size="sm" className={cn(actionSize, destructive)} disabled={disabled} aria-label={removeLabel} onClick={onRemove}><Trash2 aria-hidden="true" />Quitar</Button>
+          <Button type="button" variant="destructive" size="sm" className={actionSize} disabled={disabled} aria-label={removeLabel} onClick={onRemove}><Trash2 aria-hidden="true" />Quitar</Button>
         </div>
       )}
     </li>

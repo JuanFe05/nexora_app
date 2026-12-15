@@ -59,7 +59,7 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
 
   const invalid = state.variant === "error";
   return (
-    <section aria-label={slot.ariaLabel ?? slot.title} data-state={cardState(items)} className={cn("flex min-w-0 flex-col gap-4 rounded-2xl border bg-white p-4 shadow-theme-xs sm:p-5 dark:bg-gray-900/40", invalid ? "border-error-300 dark:border-error-500/50" : state.variant === "success" ? "border-success-300 dark:border-success-500/40" : "border-gray-200 dark:border-gray-800")}>
+    <section aria-label={slot.ariaLabel ?? slot.title} data-state={cardState(items)} className={cn("flex min-w-0 flex-col gap-4 rounded-2xl border bg-white p-4 shadow-theme-xs sm:p-5 dark:bg-gray-900/40", invalid ? "border-red-300 dark:border-red-500/50" : state.variant === "success" ? "border-green-300 dark:border-green-500/40" : "border-gray-200 dark:border-gray-800")}>
       <header className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400 [&_svg]:size-5">{slot.icon ?? <FileText />}</span>
         <div className="min-w-0 flex-1">

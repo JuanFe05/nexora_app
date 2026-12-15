@@ -48,7 +48,7 @@ it("replaces the drop zone with an info tile: name, extension, format, size and 
   expect(within(card).getByText("1,5 KB")).toBeVisible();
   expect(within(card).getByText("Archivo seleccionado")).toBeVisible();
   expect(within(card).getAllByText("Archivo seleccionado")).toHaveLength(1);
-  expect(card.querySelector("[data-file-kind=spreadsheet]")).not.toBeNull();
+  expect(card.querySelector("[data-file-kind=csv]")).not.toBeNull();
   expect(within(card).queryByRole("group", { name: /Zona de carga/ })).not.toBeInTheDocument();
   for (const name of ["Quitar informe.csv", "Reemplazar archivo de CSV de Ser Laboral"]) expect(within(card).getByRole("button", { name })).toBeEnabled();
   // Only replace and remove remain: no preview nor download.
@@ -176,8 +176,8 @@ it("highlights name, extension and size and picks an icon by format", async () =
   const card = screen.getByRole("region", { name: "Adicionales" });
   const pdf = within(card).getByText("reporte.pdf").closest("li") as HTMLElement;
   const csv = within(card).getByText("datos.csv").closest("li") as HTMLElement;
-  expect(pdf.querySelector("[data-file-kind=document]")).not.toBeNull();
-  expect(csv.querySelector("[data-file-kind=spreadsheet]")).not.toBeNull();
+  expect(pdf.querySelector("[data-file-kind=pdf]")).not.toBeNull();
+  expect(csv.querySelector("[data-file-kind=csv]")).not.toBeNull();
   expect(within(pdf).getByText("reporte.pdf").className).toContain("font-semibold");
   expect(within(pdf).getByText("pdf")).toBeVisible();
   expect(within(pdf).getByText("2 KB").className).toContain("font-medium");
@@ -198,13 +198,13 @@ it("uses a neutral surface in every state and a soft green indicator for the sel
     expect(tile.className).not.toMatch(/success|green|bg-gray-50|gradient/);
     expect(tile.className).toContain("shadow-theme-xs"); // the only, discreet TailAdmin shadow
   }
-  expect(tiles[2].className).toContain("border-error-300");
+  expect(tiles[2].className).toContain("border-red-300");
   const selected = within(tiles[0]).getByText("Archivo seleccionado");
   expect(selected).toHaveAttribute("data-variant", "success");
   expect(selected.className).toMatch(/bg-green-50.*text-green-700/);
 });
 
-it("shows Reemplazar as a secondary swap button and Quitar as a discreet red trash button", async () => {
+it("shows Reemplazar as a secondary swap button and Quitar as the danger button with a trash icon", async () => {
   const user = userEvent.setup();
   render(<Harness />);
   await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
@@ -213,8 +213,7 @@ it("shows Reemplazar as a secondary swap button and Quitar as a discreet red tra
   expect(replace.querySelector("svg.lucide-arrow-left-right")).not.toBeNull();
   expect(replace.className).toContain("border-gray-300");
   expect(remove.querySelector("svg.lucide-trash-2")).not.toBeNull();
-  expect(remove.className).toContain("text-error-600");
-  expect(remove.className).not.toContain("bg-red-500");
+  expect(remove.className).toContain("bg-red-500"); // TailAdmin danger button
   expect(replace.parentElement).toBe(remove.parentElement);
 });
 
@@ -250,9 +249,10 @@ it("gives Reemplazar and Quitar identical dimensions and transitions, differing 
   expect(icons[0].getAttribute("width")).toBe(icons[1].getAttribute("width"));
   expect(icons[0].getAttribute("height")).toBe(icons[1].getAttribute("height"));
   for (const icon of icons) expect(icon.getAttribute("class")).not.toMatch(/size-/); // both inherit the Button icon size
-  expect(remove.className).toMatch(/text-error-600.*bg-error-50|bg-error-50.*text-error-600/);
-  expect(replace.className).not.toMatch(/error/);
-  expect(remove.className.split(/\s+/)).not.toContain("bg-error-500"); // no solid destructive fill
+  expect(remove.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-red-500", "text-white", "hover:bg-red-600"]));
+  const own = replace.className.split(/\s+/).filter((token) => !token.includes("aria-invalid")); // the Button base styles invalid fields red
+  expect(own.filter((token) => token.includes("red") || token === "text-white")).toEqual([]); // Reemplazar stays secondary (no red, no white-on-solid text)
+  expect(replace.className).toContain("border-gray-300");
 });
 
 it("keeps the allowed-formats description in the header once a file is selected", async () => {
@@ -311,4 +311,22 @@ it("SelectedFileCard is module-agnostic: it renders from plain props and reports
   const replacement = file("Nuevo.xlsx");
   await user.upload(screen.getByLabelText("Archivo de reemplazo para Balance.xlsx"), replacement);
   expect(onReplace).toHaveBeenCalledWith(replacement);
+});
+
+it.each([
+  ["Balance.xlsx", "excel", "lucide-file-spreadsheet", "text-green-600"],
+  ["Balance.xls", "excel", "lucide-file-spreadsheet", "text-green-600"],
+  ["datos.csv", "csv", "lucide-file-chart-column", "text-blue-600"],
+  ["informe.pdf", "pdf", "lucide-file-text", "text-red-600"],
+  ["foto.png", "image", "lucide-file-image", "text-amber-600"],
+  ["misterio.bin", "file", "lucide-file", "text-gray-500"],
+])("identifies %s with a Lucide %s icon in the same compact container", (name, kind, iconClass, accent) => {
+  render(<ul><SelectedFileCard name={name} extension={name.split(".").pop()!} size={1024} status="selected" onRemove={vi.fn()} /></ul>);
+  const box = document.querySelector("[data-file-kind]") as HTMLElement;
+  expect(box.getAttribute("data-file-kind")).toBe(kind);
+  expect(box.querySelector("svg")?.getAttribute("class")).toContain(iconClass);
+  expect(box.className).toContain(accent);
+  // identical dimensions and shape for every format
+  for (const token of ["size-11", "rounded-lg", "ring-1", "justify-center", "items-center"]) expect(box.className).toContain(token);
+  expect(box.querySelector("svg")?.getAttribute("class")).toContain("size-5");
 });

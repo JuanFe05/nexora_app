@@ -80,7 +80,7 @@ export function FileImport({
       </div>
       {footerNote && <div className="text-xs leading-5 text-gray-500 dark:text-gray-400">{footerNote}</div>}
       <footer className="flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
-        <p role="status" className={cn("text-xs", invalid > 0 ? "text-error-600 dark:text-error-400" : "text-gray-500 dark:text-gray-400")}>
+        <p role="status" className={cn("text-xs", invalid > 0 ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400")}>
           {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : summary || "Aún no hay archivos válidos para importar."}
         </p>
         <div className="flex flex-col-reverse gap-3 sm:flex-row">
