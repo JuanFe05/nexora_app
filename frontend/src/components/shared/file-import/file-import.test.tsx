@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { FileImport, type FileImportProps } from "./file-import";
+import type { FileImportItem, FileImportSlot } from "./types";
+import { useFileImport } from "./use-file-import";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const slots: FileImportSlot[] = [
+  { id: "ser", title: "CSV de Ser Laboral", accept: [".csv"], maxBytes: 1024 * 1024 },
+  { id: "other", title: "Adicionales", accept: [".pdf", ".csv"], maxFiles: 2 },
+];
+const file = (name: string, size = 1536) => new File([new Uint8Array(size)], name, { lastModified: 1_700_000_000_000 });
+
+function Harness({ onSubmit = vi.fn(), onRetry, onCancel, initial = [], ...rest }: Partial<FileImportProps> & { initial?: FileImportItem[] }) {
+  const state = useFileImport({ slots });
+  const items = [...state.items, ...initial];
+  return <FileImport slots={slots} items={items} onAdd={(slotId, files) => void state.add(slotId, files)} onRemove={state.remove} onSubmit={onSubmit} onRetry={onRetry} onCancel={onCancel} {...rest} />;
+}
+const item = (patch: Partial<FileImportItem>): FileImportItem => ({ id: "x", slotId: "ser", file: file("a.csv"), status: "selected", ...patch });
+
+it("renders header, independent cards with dashed drop zones and the disabled import action", () => {
+  render(<Harness onCancel={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Importar archivos" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cerrar" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "CSV de Ser Laboral" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Adicionales" })).toBeVisible();
+  expect(screen.getAllByText("Sin archivo")).toHaveLength(2);
+  expect(screen.getByRole("group", { name: "Zona de carga de CSV de Ser Laboral" }).className).toContain("border-dashed");
+  expect(screen.getAllByRole("button", { name: /Seleccionar archivo/ })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
+  expect(screen.getByText("Formato aceptado: CSV · Máximo 1 MB")).toBeVisible();
+});
+
+it("replaces the drop zone with an info tile: name, extension, format, size and actions", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("informe.csv"));
+  const card = screen.getByRole("region", { name: "CSV de Ser Laboral" });
+  expect(within(card).getByText("informe.csv")).toBeVisible();
+  expect(within(card).getByText("csv")).toBeVisible();
+  expect(within(card).getByText("Valores separados por comas")).toBeVisible();
+  expect(within(card).getByText("1,5 KB")).toBeVisible();
+  expect(within(card).getByText("Archivo seleccionado")).toBeVisible();
+  expect(within(card).queryByRole("group", { name: /Zona de carga/ })).not.toBeInTheDocument();
+  for (const name of ["Previsualizar informe.csv", "Descargar informe.csv", "Quitar informe.csv", "Reemplazar archivo de CSV de Ser Laboral"]) expect(within(card).getByRole("button", { name })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
+  await user.click(within(card).getByRole("button", { name: "Quitar informe.csv" }));
+  expect(within(card).getByText("Sin archivo")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
+});
+
+it("accepts dropped files and replaces the previous file of a single slot", async () => {
+  render(<Harness />);
+  fireEvent.drop(screen.getByRole("group", { name: "Zona de carga de CSV de Ser Laboral" }), { dataTransfer: { files: [file("uno.csv")], types: ["Files"] } });
+  expect(await screen.findByText("uno.csv")).toBeVisible();
+  const input = screen.getByLabelText("Archivo de CSV de Ser Laboral");
+  await userEvent.setup().upload(input, file("dos.csv"));
+  expect(await screen.findByText("dos.csv")).toBeVisible();
+  expect(screen.queryByText("uno.csv")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["bad.exe", 100, "El archivo «bad.exe» no es compatible. Selecciona un archivo CSV."],
+  ["empty.csv", 0, "El archivo está vacío."],
+  ["big.csv", 2 * 1024 * 1024, "El archivo supera el límite de 1 MB."],
+])("flags %s with a specific validation error and blocks importing", async (name, size, message) => {
+  const user = userEvent.setup({ applyAccept: false });
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file(name, size));
+  expect(await screen.findByText(message, { exact: false })).toBeVisible();
+  expect(screen.getByText("Error de validación")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
+  expect(screen.getByText("Corrija o quite los archivos con error para poder importar.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: `Previsualizar ${name}` })).not.toBeInTheDocument();
+});
+
+it("supports several files up to the configured maximum and rejects duplicates", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  const input = screen.getByLabelText("Archivo de Adicionales");
+  await user.upload(input, [file("a.pdf"), file("b.pdf")]);
+  expect(screen.getByText("a.pdf")).toBeVisible();
+  expect(screen.getByText("b.pdf")).toBeVisible();
+  expect(screen.queryByRole("group", { name: "Zona de carga de Adicionales" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Quitar b.pdf" }));
+  await user.upload(screen.getByLabelText("Archivo de Adicionales"), file("a.pdf"));
+  expect(await screen.findByText("Este archivo ya está seleccionado.")).toBeVisible();
+});
+
+it("rejects the files beyond the maximum", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de Adicionales"), [file("a.pdf"), file("b.pdf"), file("c.pdf")]);
+  expect(await screen.findByText("Se permite un máximo de 2 archivos.")).toBeVisible();
+  expect(screen.getByText("c.pdf")).toBeVisible();
+});
+
+it("runs the content validator and shows its message", async () => {
+  function Content() {
+    const state = useFileImport({ slots, validateContent: (target) => (target.name === "x.csv" ? "El contenido no es válido." : null) });
+    return <FileImport slots={slots} items={state.items} onAdd={(slotId, files) => void state.add(slotId, files)} onRemove={state.remove} onSubmit={vi.fn()} />;
+  }
+  render(<Content />);
+  await userEvent.setup().upload(screen.getByLabelText("Archivo de CSV de Ser Laboral"), file("x.csv"));
+  expect(await screen.findByText("El contenido no es válido.")).toBeVisible();
+});
+
+it("shows differentiated uploading, success and failed states with individual results and retry", async () => {
+  const user = userEvent.setup();
+  const onRetry = vi.fn();
+  const onSubmit = vi.fn();
+  const files = [
+    item({ id: "u", slotId: "ser", file: file("sube.csv"), status: "uploading", progress: 40 }),
+    item({ id: "s", slotId: "other", file: file("ok.pdf"), status: "success", message: "12 registros importados.", detail: ["Fila 3 omitida"] }),
+    item({ id: "f", slotId: "other", file: file("falla.pdf"), status: "failed", message: "El PDF está incompleto." }),
+  ];
+  render(<Harness initial={files} onRetry={onRetry} onSubmit={onSubmit} />);
+  expect(screen.getByRole("progressbar", { name: "Progreso de sube.csv" })).toHaveAttribute("aria-valuenow", "40");
+  expect(screen.getByText("12 registros importados.")).toBeVisible();
+  expect(screen.getByText("Fila 3 omitida")).toBeVisible();
+  expect(screen.getByText(/Error de procesamiento:/)).toBeVisible();
+  expect(screen.getByText("El PDF está incompleto.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Quitar ok.pdf" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reintentar ok.pdf" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar sube.csv" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Reintentar falla.pdf" }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ id: "f" }));
+  expect(screen.getByText("1 listo para importar · 1 cargado")).toBeVisible();
+});
+
+it("locks every action while processing and shows the pending label", () => {
+  render(<Harness pending initial={[item({})]} onCancel={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Importando…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cerrar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Quitar a.csv" })).toBeDisabled();
+});
+
+it("submits only when valid files exist and never offers already imported files again", async () => {
+  const user = userEvent.setup();
+  const onSubmit = vi.fn();
+  const onCancel = vi.fn();
+  render(<Harness onSubmit={onSubmit} onCancel={onCancel} initial={[item({ status: "success" })]} />);
+  expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(onCancel).toHaveBeenCalled();
+  cleanup();
+  render(<Harness onSubmit={onSubmit} initial={[item({})]} />);
+  await user.click(screen.getByRole("button", { name: "Importar archivos" }));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it("shows the module context and uses custom labels", () => {
+  render(<Harness title="Carga de soportes" description="Solo PDF." context={[{ label: "Admisión", value: "79307" }]} submitLabel="Enviar soportes" cancelLabel="Limpiar selección" onCancel={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Carga de soportes" })).toBeVisible();
+  expect(within(screen.getByLabelText("Contexto de la carga")).getByText("79307")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Limpiar selección" })).toBeVisible();
+});
+
+it("previews and downloads the local file", async () => {
+  const user = userEvent.setup();
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  render(<Harness initial={[item({})]} />);
+  await user.click(screen.getByRole("button", { name: "Previsualizar a.csv" }));
+  expect(open).toHaveBeenCalledWith("blob:x", "_blank", "noopener");
+  await user.click(screen.getByRole("button", { name: "Descargar a.csv" }));
+  await waitFor(() => expect(click).toHaveBeenCalled());
+});

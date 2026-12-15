@@ -1,0 +1,52 @@
+import type { ReactNode } from "react";
+
+/**
+ * Lifecycle of one picked file. The component only *selects* files; processing and
+ * definitive storage belong to the module that owns the `onSubmit` / `onRetry` callbacks.
+ *  - `selected`: valid, waiting to be processed
+ *  - `uploading`: being processed (optional `progress` 0-100)
+ *  - `success`: processed; never submitted again
+ *  - `invalid`: local validation failed (blocks importing until fixed or removed)
+ *  - `failed`: processing failed; can be retried individually
+ */
+export type FileImportStatus = "selected" | "uploading" | "success" | "invalid" | "failed";
+
+export type FileImportItem = {
+  id: string;
+  slotId: string;
+  file: File;
+  status: FileImportStatus;
+  /** Specific validation / processing error, or a success summary line. */
+  message?: string;
+  /** 0-100. Omit for an indeterminate bar while `uploading`. */
+  progress?: number;
+  /** Extra result lines (for example processing warnings). */
+  detail?: readonly string[];
+};
+
+/** One upload area: a document field or category (for example "HEV" or "CSV de Ser Laboral"). */
+export type FileImportSlot = {
+  id: string;
+  title: string;
+  /** Short secondary line under the title (for example the full document name). */
+  subtitle?: string;
+  /** Allowed extensions with the leading dot, lowercase: `[".pdf"]`. */
+  accept: readonly string[];
+  /** 1 (default) replaces the file; more than 1 allows several files up to this number. */
+  maxFiles?: number;
+  /** Maximum size per file in bytes. */
+  maxBytes?: number;
+  /** Overrides the automatic hint ("Formatos aceptados: PDF · Máximo 20 MB"). */
+  hint?: string;
+  icon?: ReactNode;
+  /** Accessible name of the section (defaults to `title`). */
+  ariaLabel?: string;
+  /** Accessible name of the hidden file input (default: «Archivo de {title}»). */
+  inputLabel?: string;
+  /** Accessible name of the «Seleccionar archivo» button (default: «Seleccionar archivo para {title}»). */
+  selectLabel?: string;
+  disabled?: boolean;
+};
+
+/** Optional content check (for example a PDF signature). Return an error message or null. */
+export type FileContentValidator = (file: File, slot: FileImportSlot) => Promise<string | null> | string | null;
