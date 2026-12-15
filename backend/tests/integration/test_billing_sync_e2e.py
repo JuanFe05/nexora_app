@@ -1,5 +1,6 @@
 """End to end: HTTP request -> queue claim -> executor -> history API (fake SQL Server only)."""
 
+from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
@@ -54,11 +55,20 @@ class FakeSqlServer:
             "cod_estdo_admsn": f"E{key % 10**8}",
             "estdo_admsn": "ABIERTO",
         }
+        self.rows = [self.row]
         self.window: dict | None = None
 
     async def fetch_all(self, query, params):
+        if query.name.startswith("billing_ct_"):
+            return []
         self.window = dict(params)
-        return [dict(self.row)]
+        return [
+            dict(row)
+            for row in self.rows
+            if params["fecha_inicial"]
+            <= date.fromisoformat(row["fcha_admsn"][:10])
+            <= params["fecha_final"]
+        ]
 
 
 async def _run_worker_once(engine, reader: FakeSqlServer) -> UUID | None:
@@ -143,4 +153,59 @@ async def test_manual_request_is_executed_by_the_worker_and_visible_in_history(
             {"origin": reader.row["unco"]},
         )
         == 999
+    )
+
+
+async def test_manual_exact_old_range_deletes_only_inside_and_never_checkpoints(
+    client, admin, db_session
+):
+    reader = FakeSqlServer()
+    reader.row["fcha_admsn"] = "2020-01-10 03:04:05"
+    inside = dict(
+        reader.row, unco=reader.row["unco"] + 1, cnsctvo_admsn=reader.row["cnsctvo_admsn"] + 1
+    )
+    outside = dict(
+        reader.row,
+        unco=reader.row["unco"] + 2,
+        cnsctvo_admsn=reader.row["cnsctvo_admsn"] + 2,
+        fcha_admsn="2020-02-10 03:04:05",
+    )
+    reader.rows = [reader.row, inside, outside]
+    full = {"alcance": "ADMISIONES", "fecha_inicial": "2020-01-01", "fecha_final": "2020-02-28"}
+
+    async def request(body):
+        response = await client.post(RUNS, headers=admin, json=body)
+        assert response.status_code == 202
+        run_id = response.json()["id"]
+        assert str(await _run_worker_once(db_session.bind, reader)) == run_id
+        result = await client.get(f"{RUNS}/{run_id}", headers=admin)
+        assert result.status_code == 200
+        return result.json()
+
+    initial = await request(full)
+    assert initial["estado"] == "SUCCESS"
+    reader.rows = [reader.row]
+    narrow = full | {"fecha_inicial": "2020-01-05", "fecha_final": "2020-01-20"}
+    removed = await request(narrow)
+    assert removed["estado"] == "SUCCESS" and removed["eliminados"] == 1
+    assert (removed["fecha_inicio_ventana"], removed["fecha_fin_ventana"]) == (
+        narrow["fecha_inicial"],
+        narrow["fecha_final"],
+    )
+    assert removed["modo"] == "MANUAL"
+    assert removed["estrategia_deteccion"] == "RECONCILIACION_HASH"
+    assert reader.window == {"fecha_inicial": date(2020, 1, 5), "fecha_final": date(2020, 1, 20)}
+    rows = (
+        await db_session.execute(
+            text(
+                "SELECT id_origen, eliminado_origen_en FROM billing.admisiones "
+                "WHERE id_origen IN (:inside, :outside)"
+            ),
+            {"inside": inside["unco"], "outside": outside["unco"]},
+        )
+    ).all()
+    marks = dict(rows)
+    assert marks[inside["unco"]] is not None and marks[outside["unco"]] is None
+    assert (
+        await db_session.scalar(text("SELECT count(*) FROM billing.sincronizacion_checkpoint")) == 0
     )

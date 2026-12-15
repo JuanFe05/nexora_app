@@ -124,6 +124,7 @@ class OwnCatalogWrite(BaseModel):
 
 
 class SyncResult(BaseModel):
+    eliminados: int
     iniciada_en: datetime | None
     finalizada_en: datetime | None
     leidos: int
@@ -135,6 +136,8 @@ class SyncResult(BaseModel):
 
 
 class SyncRunItem(SyncResult):
+    modo: str | None
+    estrategia_deteccion: str | None
     id: UUID
     consulta: SyncScope
     tipo_ejecucion: SyncRunType
@@ -184,6 +187,14 @@ class ManualSyncRequest(BaseModel):
         return end
 
 
+class SyncLastResult(BaseModel):
+    nuevos: int
+    modificados: int
+    sin_cambios: int
+    eliminados: int
+    errores: int
+
+
 class SyncScheduleResponse(BaseModel):
     estado: Literal["ACTIVA", "INACTIVA"]
     frecuencia: Literal["DIARIA"]
@@ -191,7 +202,13 @@ class SyncScheduleResponse(BaseModel):
     zona_horaria: str
     proxima_ejecucion: datetime
     ultimo_latido: datetime | None
-    dias_solapamiento: int
+    tipo_sincronizacion: Literal["INICIAL", "INCREMENTAL", "RECONCILIACION"]
+    estrategia_deteccion: Literal["RECONCILIACION_HASH", "CHANGE_TRACKING"]
+    cambio_tracking_disponible: bool | None
+    intervalo_reconciliacion_horas: int
+    ultima_ejecucion_exitosa: datetime | None
+    ultima_reconciliacion_completa: datetime | None
+    ultimo_resultado: SyncLastResult | None
 
 
 class PageResponse[T](BaseModel):

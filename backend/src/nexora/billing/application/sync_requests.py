@@ -7,6 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from nexora.billing.application.ports import SyncRequestRepository, SyncScheduleRepository
+from nexora.billing.domain.reconciliation import combined_mode, plan
 from nexora.billing.domain.sync import SyncScope
 
 
@@ -27,7 +28,8 @@ class SyncSchedule:
     automatic_enabled: bool
     scheduled_time: time
     timezone: str
-    lookback_days: int
+    history_start_date: date
+    reconciliation_interval_hours: int
     poll_interval_seconds: int
 
 
@@ -60,6 +62,18 @@ class GetSyncSchedule:
             and now - heartbeat.last_seen_at
             <= timedelta(seconds=max(30, 3 * schedule.poll_interval_seconds))
         )
+        saved, latest = await self._repository.get_reconciliation_state()
+        modes = [
+            plan(
+                saved.get(entity),
+                schedule.history_start_date,
+                upcoming.date(),
+                upcoming,
+                schedule.reconciliation_interval_hours,
+            ).mode
+            for entity in ("admisiones", "transacciones")
+        ]
+        completed = [c.reconciled_at for c in saved.values() if c.reconciled_at is not None]
         return {
             "estado": "ACTIVA" if active else "INACTIVA",
             "frecuencia": "DIARIA",
@@ -67,5 +81,21 @@ class GetSyncSchedule:
             "zona_horaria": schedule.timezone,
             "proxima_ejecucion": upcoming,
             "ultimo_latido": heartbeat.last_seen_at if heartbeat else None,
-            "dias_solapamiento": schedule.lookback_days,
+            "tipo_sincronizacion": combined_mode(modes),
+            "estrategia_deteccion": "RECONCILIACION_HASH",
+            "cambio_tracking_disponible": latest.get("cambio_tracking_disponible")
+            if latest
+            else None,
+            "intervalo_reconciliacion_horas": schedule.reconciliation_interval_hours,
+            "ultima_ejecucion_exitosa": latest.get("iniciada_en") if latest else None,
+            "ultima_reconciliacion_completa": min(completed) if len(completed) == 2 else None,
+            "ultimo_resultado": {
+                "nuevos": latest["insertados"],
+                "modificados": latest["actualizados"],
+                "sin_cambios": latest["sin_cambios"],
+                "eliminados": latest["eliminados"],
+                "errores": latest["con_error"],
+            }
+            if latest
+            else None,
         }

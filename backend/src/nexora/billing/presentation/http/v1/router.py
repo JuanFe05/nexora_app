@@ -66,7 +66,8 @@ def get_sync_schedule_query(container: ContainerDep, session: SessionDep) -> Get
         automatic_enabled=settings.sync_auto_enabled,
         scheduled_time=time(settings.sync_schedule_hour, settings.sync_schedule_minute),
         timezone=settings.sync_timezone,
-        lookback_days=settings.sync_auto_lookback_days,
+        history_start_date=settings.sync_history_start_date,
+        reconciliation_interval_hours=settings.sync_reconciliation_interval_hours,
         poll_interval_seconds=settings.sync_poll_interval_seconds,
     )
     return GetSyncSchedule(SqlAlchemyBillingReadRepository(session), schedule, container.clock.now)

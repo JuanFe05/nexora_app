@@ -111,6 +111,7 @@ class BatchResult:
     updated: int = 0
     unchanged: int = 0
     errors: int = 0
+    deleted: int = 0
     messages: list[str] | None = None
 
     def reject(self, position: int, reason: str) -> None:

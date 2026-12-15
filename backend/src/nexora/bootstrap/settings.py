@@ -6,6 +6,7 @@ variables de entorno con el prefijo `NEXORA_`. Nunca se hardcodean en los casos 
 
 from __future__ import annotations
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -74,13 +75,14 @@ class Settings(BaseSettings):
     billing_support_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
 
     #: Sincronizacion de facturacion (worker independiente). La hora programada se interpreta
-    #: siempre en `sync_timezone`. El solapamiento relee N dias previos a la fecha final porque
-    #: las consultas filtran por fecha de creacion y no exponen fecha de modificacion.
+    #: siempre en `sync_timezone`. Se reconcilia el histórico por hash; el origen no expone
+    #: una fecha fiable de modificación.
     sync_auto_enabled: bool = True
     sync_schedule_hour: int = Field(default=6, ge=0, le=23)
     sync_schedule_minute: int = Field(default=0, ge=0, le=59)
     sync_timezone: str = "America/Bogota"
-    sync_auto_lookback_days: int = Field(default=30, ge=0, le=365)
+    sync_history_start_date: date = date(2000, 1, 1)
+    sync_reconciliation_interval_hours: int = Field(default=24, ge=1, le=720)
     sync_poll_interval_seconds: int = Field(default=5, ge=1, le=300)
 
     jwt_secret: SecretStr = SecretStr(DEVELOPMENT_JWT_SECRET)

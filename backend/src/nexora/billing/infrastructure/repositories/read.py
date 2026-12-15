@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.billing.application.ports import ActiveSyncRunError, Catalog, ReadPage, WorkerHeartbeat
+from nexora.billing.domain.reconciliation import Checkpoint
 from nexora.billing.domain.sync import SyncRunType, SyncScope, SyncStatus
 from nexora.billing.infrastructure.persistence.models import (
     AdmissionModel,
@@ -28,11 +29,12 @@ from nexora.billing.infrastructure.persistence.models import (
     TransactionModel,
 )
 from nexora.billing.infrastructure.repositories.own_catalog import own_catalog_model
+from nexora.billing.infrastructure.sync.checkpoint_repository import checkpoints
 
 BOGOTA = ZoneInfo("America/Bogota")
 
 
-def _result_columns(model: type[SyncRunModel] | type[SyncRunDetailModel]):
+def _result_columns(model: type[SyncRunModel] | type[SyncRunDetailModel]) -> tuple[Any, ...]:
     return (
         model.status.label("estado"),
         model.started_at.label("iniciada_en"),
@@ -41,15 +43,18 @@ def _result_columns(model: type[SyncRunModel] | type[SyncRunDetailModel]):
         model.inserted_count.label("insertados"),
         model.updated_count.label("actualizados"),
         model.unchanged_count.label("sin_cambios"),
+        model.deleted_count.label("eliminados"),
         model.error_count.label("con_error"),
         model.error_message.label("mensaje_error"),
     )
 
 
-def _run_columns():
+def _run_columns() -> tuple[Any, ...]:
     run = SyncRunModel
     return (
         run.id.label("id"),
+        run.mode.label("modo"),
+        run.strategy.label("estrategia_deteccion"),
         run.query.label("consulta"),
         run.run_type.label("tipo_ejecucion"),
         run.window_start.label("fecha_inicio_ventana"),
@@ -315,6 +320,22 @@ class SqlAlchemyBillingReadRepository:
             .order_by(detail.order)
         )
         return {**row, "detalle": [dict(item) for item in result.mappings()]}
+
+    async def get_reconciliation_state(
+        self,
+    ) -> tuple[dict[str, Checkpoint], Mapping[str, object] | None]:
+        saved = await checkpoints(self._session)
+        run = SyncRunModel
+        result = await self._session.execute(
+            select(
+                *_run_columns(), run.change_tracking_available.label("cambio_tracking_disponible")
+            )
+            .where(run.status == SyncStatus.SUCCESS)
+            .order_by(run.started_at.desc(), run.id.desc())
+            .limit(1)
+        )
+        latest = result.mappings().first()
+        return saved, dict(latest) if latest is not None else None
 
     async def get_worker_heartbeat(self) -> WorkerHeartbeat | None:
         worker = SyncWorkerStateModel

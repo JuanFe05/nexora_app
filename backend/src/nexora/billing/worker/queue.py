@@ -1,7 +1,7 @@
 """PostgreSQL queue, run interruption, and singleton worker heartbeat."""
 
 import logging
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import case, exists, func, insert, select, update
@@ -9,12 +9,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from nexora.billing.domain.reconciliation import combined_mode, plan
 from nexora.billing.domain.sync import EntityStatus, SyncRunType, SyncScope, SyncStatus
 from nexora.billing.infrastructure.persistence.models import (
     SyncRunDetailModel,
     SyncRunModel,
     SyncWorkerStateModel,
 )
+from nexora.billing.infrastructure.sync.checkpoint_repository import checkpoints
 
 logger = logging.getLogger(__name__)
 _RUN_CONFLICTS = {
@@ -46,19 +48,39 @@ class WorkerQueue:
             )
 
     async def create_automatic_run(
-        self, scheduled_date: date, window_start: date, window_end: date
+        self,
+        scheduled_date: date,
+        window_start: date,
+        window_end: date,
+        *,
+        reconciliation_interval_hours: int = 24,
+        now: datetime | None = None,
     ) -> UUID | None:
         try:
             async with self._sessions.begin() as session:
+                started = now or datetime.now(UTC)
+                saved = await checkpoints(session)
+                plans = [
+                    plan(
+                        saved.get(entity),
+                        window_start,
+                        window_end,
+                        started,
+                        reconciliation_interval_hours,
+                    )
+                    for entity in ("admisiones", "transacciones")
+                ]
                 return await session.scalar(
                     insert(SyncRunModel)
                     .values(
                         run_type=SyncRunType.AUTOMATICA,
                         query=SyncScope.COMPLETA,
                         status=SyncStatus.RUNNING,
-                        started_at=func.now(),
+                        started_at=started,
+                        mode=combined_mode([p.mode for p in plans]),
+                        strategy="RECONCILIACION_HASH",
                         scheduled_date=scheduled_date,
-                        window_start=window_start,
+                        window_start=min(p.start for p in plans),
                         window_end=window_end,
                     )
                     .returning(SyncRunModel.id)

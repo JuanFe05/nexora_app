@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -87,11 +87,13 @@ class AutomaticScheduler:
 
     async def _create_and_execute(self, now: datetime) -> None:
         scheduled_date = now.date()
-        # Source queries filter by creation date, not modification date. Re-read
-        # the overlap so the executor can detect late changes by comparing hashes.
-        window_end = scheduled_date - timedelta(days=1)
-        window_start = window_end - timedelta(days=self.settings.sync_auto_lookback_days)
-        run_id = await self._queue.create_automatic_run(scheduled_date, window_start, window_end)
+        run_id = await self._queue.create_automatic_run(
+            scheduled_date,
+            self.settings.sync_history_start_date,
+            scheduled_date,
+            reconciliation_interval_hours=self.settings.sync_reconciliation_interval_hours,
+            now=now,
+        )
         if run_id is not None:
             await execute_claimed(self._queue, self._executor, run_id, self._stop)
 

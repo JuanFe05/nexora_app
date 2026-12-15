@@ -22,7 +22,8 @@ def settings(**overrides):
         "sync_schedule_minute": 0,
         "sync_timezone": "America/Bogota",
         "sync_auto_enabled": True,
-        "sync_auto_lookback_days": 30,
+        "sync_history_start_date": date(2000, 1, 1),
+        "sync_reconciliation_interval_hours": 24,
         "sync_poll_interval_seconds": 0,
     }
     return SimpleNamespace(**(defaults | overrides))
@@ -44,7 +45,8 @@ class Queue:
     async def has_automatic_run(self, day):
         return day in self.runs
 
-    async def create_automatic_run(self, day, start, end):
+    async def create_automatic_run(self, day, start, end, **kwargs):
+        assert kwargs["reconciliation_interval_hours"] == 24
         if day in self.runs:
             return None
         run_id = uuid4()
@@ -69,19 +71,16 @@ def test_schedule_survives_restart_and_ignores_server_timezone(monkeypatch):
     assert job.coalesce is True and job.max_instances == 1 and job.misfire_grace_time == 3600
 
 
-@pytest.mark.parametrize(
-    ("lookback", "expected_start"), [(30, date(2026, 2, 7)), (0, date(2026, 3, 9))]
-)
-async def test_catch_up_creates_previous_day_window_once(lookback, expected_start):
+async def test_catch_up_creates_full_history_through_today_once():
     queue, executor = Queue(), Executor()
     now = datetime(2026, 3, 10, 6, 1, tzinfo=BOGOTA)
-    config = settings(sync_auto_lookback_days=lookback)
+    config = settings()
     await AutomaticScheduler(config, queue, executor, lambda: now).catch_up()
     restarted = AutomaticScheduler(config, queue, executor, lambda: now)
     await restarted.catch_up()
     await restarted.run_automatic()
     start, end, run_id = queue.runs[date(2026, 3, 10)]
-    assert (start, end) == (expected_start, date(2026, 3, 9))
+    assert (start, end) == (date(2000, 1, 1), date(2026, 3, 10))
     assert executor.calls == [run_id]
 
 

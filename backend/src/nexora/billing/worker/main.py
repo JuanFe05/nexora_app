@@ -33,6 +33,8 @@ def build_worker(container: Container) -> SyncExecutor:
         reader=container.sqlserver,
         timezone=ZoneInfo(container.settings.sync_timezone),
         clock=container.clock.now,
+        history_start=container.settings.sync_history_start_date,
+        reconciliation_interval_hours=container.settings.sync_reconciliation_interval_hours,
     )
 
 

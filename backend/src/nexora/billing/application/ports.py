@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
+from nexora.billing.domain.reconciliation import Checkpoint
 from nexora.billing.domain.sync import SyncScope
 
 
@@ -104,6 +105,10 @@ class WorkerHeartbeat:
 
 
 class SyncScheduleRepository(Protocol):
+    async def get_reconciliation_state(
+        self,
+    ) -> tuple[dict[str, Checkpoint], Mapping[str, object] | None]: ...
+
     async def get_worker_heartbeat(self) -> WorkerHeartbeat | None: ...
 
 

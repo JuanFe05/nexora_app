@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Iterable
 from itertools import groupby, islice
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import Table, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
@@ -25,14 +25,14 @@ from nexora.billing.infrastructure.persistence.models import (
 
 BATCH_SIZE = 500
 _TARGETS: dict[E, tuple[Table, tuple[str, ...]]] = {
-    E.TIPOS_EMPRESAS: (CompanyTypeModel.__table__, ("id_origen",)),
-    E.TIPOS_DOCUMENTOS: (DocumentTypeModel.__table__, ("id_origen",)),
-    E.SEXOS: (SexModel.__table__, ("id_origen",)),
-    E.ESTADOS_ORIGEN: (SourceStatusModel.__table__, ("id_origen",)),
-    E.EMPRESAS: (CompanyModel.__table__, ("id_origen",)),
-    E.PACIENTES: (PatientModel.__table__, ("id_origen",)),
-    E.ADMISIONES: (AdmissionModel.__table__, ("id_origen",)),
-    E.TRANSACCIONES: (TransactionModel.__table__, ("id_origen",)),
+    E.TIPOS_EMPRESAS: (cast(Table, CompanyTypeModel.__table__), ("id_origen",)),
+    E.TIPOS_DOCUMENTOS: (cast(Table, DocumentTypeModel.__table__), ("id_origen",)),
+    E.SEXOS: (cast(Table, SexModel.__table__), ("id_origen",)),
+    E.ESTADOS_ORIGEN: (cast(Table, SourceStatusModel.__table__), ("id_origen",)),
+    E.EMPRESAS: (cast(Table, CompanyModel.__table__), ("id_origen",)),
+    E.PACIENTES: (cast(Table, PatientModel.__table__), ("id_origen",)),
+    E.ADMISIONES: (cast(Table, AdmissionModel.__table__), ("id_origen",)),
+    E.TRANSACCIONES: (cast(Table, TransactionModel.__table__), ("id_origen",)),
 }
 #: Secondary unique keys whose violation is a row error, not an entity failure.
 _OPERATIONAL_UNIQUES = {
@@ -59,7 +59,7 @@ def _keys(columns: list[Any], keys: set[Key]) -> Any:
     return tuple_(*columns).in_(keys)
 
 
-async def _lookup(session: AsyncSession, entity: E, keys: set[Key]) -> dict:
+async def _lookup(session: AsyncSession, entity: E, keys: set[Key]) -> dict[Key, Any]:
     """Map source ids (`id_origen`) to internal UUIDs; source ids are never stored in FK columns."""
     table, names = _TARGETS[entity]
     columns = [table.c[name] for name in names]
@@ -138,17 +138,29 @@ async def _upsert_batch(
         select(*columns, *(table.c[name] for name in compared)).where(_keys(columns, set(keys)))
     )
     existing = {tuple(row[: len(names)]): tuple(row[len(names) :]) for row in old}
+    deleted_keys = set()
+    if entity in (E.ADMISIONES, E.TRANSACCIONES):
+        deleted = await session.execute(
+            select(*columns).where(
+                _keys(columns, set(keys)), table.c.eliminado_origen_en.is_not(None)
+            )
+        )
+        deleted_keys = {tuple(row) for row in deleted}
     pending = []
     for key, record in zip(keys, records, strict=True):
         values = record.values.copy()
         if hashed:
             values["hash_origen"] = source_hash(values)
         previous = existing.get(key)
-        if previous is not None and (
-            record.insert_only or previous == tuple(values[name] for name in compared)
+        if (
+            previous is not None
+            and key not in deleted_keys
+            and (record.insert_only or previous == tuple(values[name] for name in compared))
         ):
             result.unchanged += 1
             continue
+        if entity in (E.ADMISIONES, E.TRANSACCIONES):
+            values["eliminado_origen_en"] = None
         pending.append((record, previous is None, values))
 
     # Group adjacent insert-only records separately without changing source order.
@@ -160,7 +172,7 @@ def _statement(entity: E, rows: list[dict[str, Any]], insert_only: bool) -> Any:
     table, names = _TARGETS[entity]
     stamps = {"fecha_sincronizacion": func.now()}
     # Use the database default, not the ORM's equivalent client-side default.
-    management = (
+    management: dict[str, Any] = (
         {"id_estado_gestion": literal_column("DEFAULT")}
         if entity in (E.ADMISIONES, E.TRANSACCIONES)
         else {}
@@ -174,6 +186,10 @@ def _statement(entity: E, rows: list[dict[str, Any]], insert_only: bool) -> Any:
         if "hash_origen" in table.c
         else None
     )
+    if entity in (E.ADMISIONES, E.TRANSACCIONES):
+        if changed is None:
+            raise ValueError("Las entidades de hechos requieren hash de origen")
+        changed = changed | table.c.eliminado_origen_en.is_not(None)
     return stmt.on_conflict_do_update(
         index_elements=names,
         set_={**updates, **stamps, "fecha_actualizacion": func.now()},
@@ -210,3 +226,23 @@ async def _write(
         inserted = sum(is_new for _, is_new, _ in pending)
         result.inserted += inserted
         result.updated += len(pending) - inserted
+
+
+async def mark_deletions(
+    session: AsyncSession, entity: E, start: Any, end: Any, fetched: set[int], result: BatchResult
+) -> None:
+    """Only a completely fetched, nonempty chunk is authoritative about absence."""
+    table, _ = _TARGETS[entity]
+    date_column = table.c.fecha_admision if entity == E.ADMISIONES else table.c.fecha_transaccion
+    rows = await session.execute(
+        table.update()
+        .where(
+            date_column >= start,
+            date_column < end,
+            table.c.eliminado_origen_en.is_(None),
+            table.c.id_origen.not_in(fetched),
+        )
+        .values(eliminado_origen_en=func.now())
+        .returning(table.c.id_origen)
+    )
+    result.deleted += len(rows.all())

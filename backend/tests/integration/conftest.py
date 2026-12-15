@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from nexora.bootstrap.app import create_app
@@ -28,20 +29,24 @@ from nexora.bootstrap.settings import Settings
 from nexora.identity_access.infrastructure.security.password_hasher import Argon2PasswordHasher
 
 #: El .env de la raiz es la fuente de configuracion local; la variable de entorno lo sobreescribe
-#: (es lo que usa CI). El valor por defecto solo cubre un arranque sin configurar.
+#: (es lo que usa CI). El valor por defecto solo cubre un arranque sin configurar. Sea cual sea el
+#: origen, la base debe terminar en `_test`: las fixtures hacen `downgrade base` sobre ella.
 _ROOT_ENV = Path(__file__).resolve().parents[2].parent / ".env"
 _DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://nexora:nexora@localhost:45337/nexora_test"
 
 
+def _validate_test_database_url(url: str) -> None:
+    if not (make_url(url).database or "").endswith("_test"):
+        raise pytest.UsageError("Integration database name must end in '_test'; migrations aborted")
+
+
 def _test_database_url() -> str:
-    from_environment = os.getenv("NEXORA_TEST_DATABASE_URL")
-    if from_environment:
-        return from_environment
-    if _ROOT_ENV.exists():
-        from_file = dotenv_values(_ROOT_ENV).get("NEXORA_TEST_DATABASE_URL")
-        if from_file:
-            return from_file
-    return _DEFAULT_TEST_DATABASE_URL
+    url = os.getenv("NEXORA_TEST_DATABASE_URL")
+    if not url and _ROOT_ENV.exists():
+        url = dotenv_values(_ROOT_ENV).get("NEXORA_TEST_DATABASE_URL")
+    url = url or _DEFAULT_TEST_DATABASE_URL
+    _validate_test_database_url(url)
+    return url
 
 
 TEST_DATABASE_URL = _test_database_url()

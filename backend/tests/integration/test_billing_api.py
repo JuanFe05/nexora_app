@@ -312,6 +312,9 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
         "sin_cambios": 3,
         "con_error": 2,
         "mensaje_error": "Falló una parte",
+        "eliminados": 0,
+        "modo": None,
+        "estrategia_deteccion": None,
     }
     assert page["items"][1]["tipo_ejecucion"] == "AUTOMATICA"
     assert page["items"][1]["iniciada_en"] is None
@@ -348,6 +351,7 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
             "sin_cambios": 0,
             "con_error": 0,
             "mensaje_error": None,
+            "eliminados": 0,
             "iniciada_en": None,
             "finalizada_en": None,
         },
@@ -361,6 +365,7 @@ async def test_sync_history_orders_descending_with_pk_tie_break(client, admin, b
             "sin_cambios": 0,
             "con_error": 2,
             "mensaje_error": "Error de origen",
+            "eliminados": 0,
             "iniciada_en": None,
             "finalizada_en": None,
         },
@@ -401,6 +406,9 @@ async def test_manual_sync_queue_and_conflicts(client, admin, billing_db):
         "sin_cambios": 0,
         "con_error": 0,
         "mensaje_error": None,
+        "eliminados": 0,
+        "modo": None,
+        "estrategia_deteccion": None,
     }
     assert datetime.fromisoformat(run["solicitada_en"]).tzinfo is not None
     stored = await billing_db.get(SyncRunModel, UUID(run["id"]))

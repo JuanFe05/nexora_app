@@ -9,6 +9,9 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from nexora.billing.domain.sync import SyncStatus
 from nexora.billing.infrastructure.persistence.models import (
+    SyncCheckpointModel as Checkpoint,
+)
+from nexora.billing.infrastructure.persistence.models import (
     SyncRunDetailModel as Detail,
 )
 from nexora.billing.infrastructure.persistence.models import (
@@ -45,7 +48,12 @@ async def worker_db(settings):
     try:
         async with engine.begin() as connection:
             await connection.execute(CreateSchema(schema))
-            for table in (Run.__table__, Detail.__table__, WorkerState.__table__):
+            for table in (
+                Run.__table__,
+                Detail.__table__,
+                WorkerState.__table__,
+                Checkpoint.__table__,
+            ):
                 await connection.run_sync(table.create)
         try:
             yield WorkerQueue(engine), async_sessionmaker(engine, expire_on_commit=False)

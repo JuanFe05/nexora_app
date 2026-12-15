@@ -88,6 +88,9 @@ def test_manual_request_commits_pending_run_for_authenticated_user(http, monkeyp
         "insertados": 0,
         "actualizados": 0,
         "sin_cambios": 0,
+        "eliminados": 0,
+        "modo": None,
+        "estrategia_deteccion": None,
         "con_error": 0,
         "mensaje_error": None,
     }
@@ -209,6 +212,14 @@ def test_schedule_uses_local_time_and_worker_health(
         )
         return SimpleNamespace(mappings=lambda: SimpleNamespace(one_or_none=lambda: row))
 
+    from nexora.billing.infrastructure.repositories.read import SqlAlchemyBillingReadRepository
+
+    async def reconciliation_state(self):
+        return {}, None
+
+    monkeypatch.setattr(
+        SqlAlchemyBillingReadRepository, "get_reconciliation_state", reconciliation_state
+    )
     monkeypatch.setattr(session, "execute", execute)
     response = client.get(SCHEDULE, headers=TOKEN)
     assert response.status_code == 200
@@ -221,5 +232,63 @@ def test_schedule_uses_local_time_and_worker_health(
         "ultimo_latido": None
         if heartbeat is None
         else heartbeat.isoformat().replace("+00:00", "Z"),
-        "dias_solapamiento": 30,
+        "tipo_sincronizacion": "INICIAL",
+        "estrategia_deteccion": "RECONCILIACION_HASH",
+        "cambio_tracking_disponible": None,
+        "intervalo_reconciliacion_horas": 24,
+        "ultima_ejecucion_exitosa": None,
+        "ultima_reconciliacion_completa": None,
+        "ultimo_resultado": None,
     }
+
+
+@pytest.mark.parametrize("mode", ["INICIAL", "INCREMENTAL", "RECONCILIACION"])
+def test_schedule_reports_next_mode_and_last_success_counters(http, monkeypatch, mode):
+    from datetime import date
+
+    from nexora.billing.domain.reconciliation import Checkpoint
+    from nexora.billing.infrastructure.repositories.read import SqlAlchemyBillingReadRepository
+
+    client, _, _ = http
+    now = datetime(2026, 4, 12, 10, tzinfo=UTC)
+    monkeypatch.setattr(SystemClock, "now", lambda _: now)
+    latest = {
+        "iniciada_en": now - timedelta(hours=1),
+        "insertados": 2,
+        "actualizados": 3,
+        "sin_cambios": 4,
+        "eliminados": 5,
+        "con_error": 0,
+        "cambio_tracking_disponible": False,
+    }
+    cp = Checkpoint(
+        covered_until=date(2026, 4, 11),
+        reconciled_at=now if mode == "INCREMENTAL" else now - timedelta(days=2),
+    )
+    saved = {} if mode == "INICIAL" else {"admisiones": cp, "transacciones": cp}
+
+    async def heartbeat(self):
+        return None
+
+    async def reconciliation(self):
+        return saved, latest
+
+    monkeypatch.setattr(SqlAlchemyBillingReadRepository, "get_worker_heartbeat", heartbeat)
+    monkeypatch.setattr(SqlAlchemyBillingReadRepository, "get_reconciliation_state", reconciliation)
+    response = client.get(SCHEDULE, headers=TOKEN)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tipo_sincronizacion"] == mode
+    assert body["estrategia_deteccion"] == "RECONCILIACION_HASH"
+    assert body["cambio_tracking_disponible"] is False
+    assert body["ultima_ejecucion_exitosa"] == latest["iniciada_en"].isoformat().replace(
+        "+00:00", "Z"
+    )
+    assert body["ultimo_resultado"] == {
+        "nuevos": 2,
+        "modificados": 3,
+        "sin_cambios": 4,
+        "eliminados": 5,
+        "errores": 0,
+    }
+    assert "dias_solapamiento" not in body

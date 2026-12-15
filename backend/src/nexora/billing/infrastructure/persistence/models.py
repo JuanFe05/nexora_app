@@ -204,7 +204,11 @@ class PatientModel(_SyncedHashed, Base):
 # ------------------------------------------------------------------------ registros operativos
 
 
-class AdmissionModel(_SyncedHashed, Base):
+class _Fact(_SyncedHashed):
+    deleted_at: Mapped[datetime | None] = mapped_column("eliminado_origen_en", _TS)
+
+
+class AdmissionModel(_Fact, Base):
     """Admision. `id_origen` = `tbAdmisiones.unco`; se asume una fila por admision (D1)."""
 
     __tablename__ = "admisiones"
@@ -255,7 +259,7 @@ class AdmissionModel(_SyncedHashed, Base):
     sent_by_user_id: Mapped[UUID | None] = mapped_column("id_usuario_envia", PG_UUID(as_uuid=True))
 
 
-class TransactionModel(_SyncedHashed, Base):
+class TransactionModel(_Fact, Base):
     """Transaccion. `id_origen` = `tbTransacciones.unco`."""
 
     __tablename__ = "transacciones"
@@ -394,6 +398,9 @@ def _allowed_values(column: str, values: Iterable[StrEnum]) -> str:
 
 
 class _SyncResult:
+    deleted_count: Mapped[int] = mapped_column(
+        "eliminados", Integer, nullable=False, server_default="0"
+    )
     started_at: Mapped[datetime | None] = mapped_column("iniciada_en", _TS)
     finished_at: Mapped[datetime | None] = mapped_column("finalizada_en", _TS)
     read_count: Mapped[int] = mapped_column("leidos", Integer, nullable=False, server_default="0")
@@ -438,6 +445,11 @@ class SyncRunModel(_SyncResult, Base):
         {"schema": SCHEMA},
     )
     id: Mapped[UUID] = _id("id_ejecucion")
+    mode: Mapped[str | None] = mapped_column("modo", String(20))
+    strategy: Mapped[str | None] = mapped_column("estrategia_deteccion", String(30))
+    change_tracking_available: Mapped[bool | None] = mapped_column(
+        "cambio_tracking_disponible", Boolean
+    )
     query: Mapped[str] = mapped_column("consulta", String(30), nullable=False)
     window_start: Mapped[date | None] = mapped_column("fecha_inicio_ventana", Date)
     window_end: Mapped[date | None] = mapped_column("fecha_fin_ventana", Date)
@@ -614,3 +626,18 @@ class StorageConfigAuditModel(Base):
     new_path: Mapped[str] = mapped_column("ruta_nueva", Text, nullable=False)
     user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
     at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.now())
+
+
+class SyncCheckpointModel(Base):
+    __tablename__ = "sincronizacion_checkpoint"
+    __table_args__ = ({"schema": SCHEMA},)
+    entity: Mapped[str] = mapped_column("entidad", String(30), primary_key=True)
+    cycle_started_at: Mapped[datetime | None] = mapped_column("ciclo_iniciado_en", _TS)
+    cursor: Mapped[date | None] = mapped_column("cursor_fecha", Date)
+    covered_until: Mapped[date | None] = mapped_column("cubierta_hasta", Date)
+    reconciled_at: Mapped[datetime | None] = mapped_column("ultima_reconciliacion_completa_en", _TS)
+    successful_at: Mapped[datetime | None] = mapped_column("ultima_exitosa_en", _TS)
+    run_id: Mapped[UUID | None] = mapped_column("ejecucion_id", PG_UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        "fecha_actualizacion", _TS, nullable=False, server_default=func.now()
+    )
