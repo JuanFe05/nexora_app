@@ -28,6 +28,8 @@ const minWidths: Record<string, string> = {
   fecha_admision: "min-w-56",
   fecha_transaccion: "min-w-56",
   fecha_sincronizacion: "min-w-56",
+  fecha_entrega_soportes: "min-w-60",
+  usuario_envio_soportes: "min-w-56",
   estado_origen: "min-w-44",
   estado_gestion: "min-w-44",
   valor_total: "min-w-36",

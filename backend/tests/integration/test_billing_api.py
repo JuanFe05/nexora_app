@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.billing.infrastructure.persistence.models import (
@@ -16,6 +16,7 @@ from nexora.billing.infrastructure.persistence.models import (
     CompanyModel,
     CompanyTypeModel,
     DocumentTypeModel,
+    ManagementStatusModel,
     PatientModel,
     SexModel,
     SourceStatusModel,
@@ -523,11 +524,16 @@ async def test_admissions_and_transactions_catalogs(client, admin, billing_db):
         "estado_origen",
         "estado_gestion",
         "valor_total",
+        "fecha_entrega_soportes",
+        "usuario_envio_soportes",
         "fecha_sincronizacion",
     }
     assert oldest["paciente"] == "Sari Alegria Ortiz"
     assert (oldest["empresa"], oldest["tipo_documento"]) == ("EPS Norte", "CC")
-    assert (oldest["estado_origen"], oldest["estado_gestion"]) == ("ABIERTO", "Pendiente")
+    # An invoice number turns the stored «Pendiente» into «Entregado»; no invoice keeps it.
+    assert (oldest["estado_origen"], oldest["estado_gestion"]) == ("ABIERTO", "Entregado")
+    assert newest["estado_gestion"] == "Pendiente"
+    assert (oldest["fecha_entrega_soportes"], oldest["usuario_envio_soportes"]) == (None, None)
     assert oldest["valor_total"] == 1500 and isinstance(oldest["valor_total"], int)
     assert newest["valor_total"] == 99.5 and isinstance(newest["valor_total"], float)
     assert oldest["numero_factura"] == "SF-1, FE01-2" and newest["numero_factura"] is None
@@ -685,3 +691,73 @@ async def test_return_statuses_catalog_lists_exactly_the_initial_ones(client, ad
         ("REENVIADA", "Reenviada"),
         ("CERRADA", "Cerrada"),
     }
+
+
+async def test_support_delivery_columns_and_export(client, admin, billing_db):
+    await _operational_rows(billing_db)
+    user = (
+        await billing_db.execute(
+            text("select id, primer_nombre || ' ' || primer_apellido from iam.usuario limit 1")
+        )
+    ).one()
+    delivered = datetime(2026, 12, 5, 15, 30, 45, tzinfo=UTC)
+    await billing_db.execute(
+        update(AdmissionModel)
+        .where(AdmissionModel.admission_number == "79308")
+        .values(supports_delivered_at=delivered, sent_by_user_id=user[0])
+    )
+    await billing_db.execute(
+        update(AdmissionModel)
+        .where(AdmissionModel.admission_number == "79307")
+        .values(
+            management_status_id=select(ManagementStatusModel.id)
+            .where(ManagementStatusModel.code == "DEVUELTO")
+            .scalar_subquery()
+        )
+    )
+    await billing_db.flush()
+    items = (await client.get(f"{CATALOGS}/admisiones", headers=admin, params=DECEMBER)).json()[
+        "items"
+    ]
+    newest, oldest = items
+    assert newest["usuario_envio_soportes"] == user[1]
+    assert newest["fecha_entrega_soportes"].startswith("2026-12-05")
+    assert oldest["usuario_envio_soportes"] is None
+    assert oldest["estado_gestion"] == "Devuelto"  # an invoice never overwrites a return
+
+    columns = [
+        "numero_admision:text",
+        "estado_gestion:text",
+        "fecha_entrega_soportes:text",
+        "usuario_envio_soportes:text",
+    ]
+    response = await client.get(
+        f"{CATALOGS}/admisiones/export",
+        headers=admin,
+        params={**DECEMBER, "formato": "csv", "columnas": columns},
+    )
+    assert response.status_code == 200
+    assert (
+        "radicador-admisiones_2026-12-01_2026-12-31.csv" in response.headers["content-disposition"]
+    )
+    lines = response.content.decode("utf-8-sig").splitlines()
+    assert lines[0] == (
+        "Número de admisión;Estado de gestión;Fecha entrega soportes;"
+        "Usuario envía soportes"
+    )
+    assert lines[1] == f"79308;Pendiente;05/12/2026 10:30:45 a. m.;{user[1]}"
+    assert lines[2] == "79307;Devuelto;—;—"
+    assert "Fecha de sincronización" not in lines[0]
+
+    bad = await client.get(
+        f"{CATALOGS}/admisiones/export",
+        headers=admin,
+        params={**DECEMBER, "formato": "csv", "columnas": ["fecha_sincronizacion:date"]},
+    )
+    assert bad.status_code == 422
+    other = await client.get(
+        f"{CATALOGS}/empresas/export",
+        headers=admin,
+        params={**DECEMBER, "formato": "csv", "columnas": ["id:text"]},
+    )
+    assert other.status_code == 404

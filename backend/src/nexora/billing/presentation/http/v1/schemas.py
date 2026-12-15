@@ -67,6 +67,8 @@ class _OperationalItem(SyncedItem):
     estado_origen: str | None
     estado_gestion: str
     valor_total: Money
+    fecha_entrega_soportes: datetime | None
+    usuario_envio_soportes: str | None
 
 
 class AdmissionItem(_OperationalItem):

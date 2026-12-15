@@ -101,8 +101,8 @@ describe("título global de la pestaña", () => {
 });
 
 const billingPages = [
-  ["catalogos/admisiones", "Admisiones", "catalogs/admisiones", "paciente", "Sari Alegria"],
-  ["catalogos/transacciones", "Transacciones", "catalogs/transacciones", "paciente", "Sari Alegria"],
+  ["catalogos/admisiones", "Radicador Admisiones", "catalogs/admisiones", "paciente", "Sari Alegria"],
+  ["catalogos/transacciones", "Radicador Transacciones", "catalogs/transacciones", "paciente", "Sari Alegria"],
   ["catalogos/empresas", "Empresas", "catalogs/empresas", "nombre_empresa", "Empresa de prueba"],
   ["catalogos/pacientes", "Pacientes", "catalogs/pacientes", "primer_nombre", "Ana"],
   ["catalogos/tipos-empresas", "Tipos de empresas", "catalogs/tipos-empresas", "descripcion", "Pública"],
@@ -169,7 +169,7 @@ describe("Facturación", () => {
     const ranged = path === "catalogos/admisiones" || path === "catalogos/transacciones";
     expect(httpClient.get).toHaveBeenCalledWith(
       ranged ? expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&fecha_inicial=\\d{4}-\\d{2}-\\d{2}&fecha_final=\\d{4}-\\d{2}-\\d{2}$`))
-        : `/billing/${endpoint}?limit=${isSync ? 25 : 10}&offset=0`,
+        : `/billing/${endpoint}?limit=10&offset=0`,
       { signal: expect.any(AbortSignal) },
     );
     if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
@@ -301,13 +301,21 @@ describe("Facturación", () => {
         numero_factura: null, empresa: "EPS Norte", tipo_documento: "CC", numero_documento: "1059984442",
         paciente: "Sari Alegria", estado_origen: "ABIERTO", estado_gestion: "Pendiente", valor_total: 1500000,
         fecha_sincronizacion: "2026-12-08T03:30:05Z",
+        fecha_entrega_soportes: "2026-12-09T15:30:05Z", usuario_envio_soportes: "Ana Pérez",
       }],
       total: 1, limit: 25, offset: 0,
     });
     mount("/facturacion/catalogos/admisiones");
-    const table = within(await screen.findByRole("table", { name: "Admisiones" }));
+    const table = within(await screen.findByRole("table", { name: "Radicador Admisiones" }));
     expect(await table.findByRole("cell", { name: "07/12/2026 02:57:40 p. m." })).toBeVisible();
-    expect(table.getByRole("cell", { name: "07/12/2026 10:30:05 p. m." })).toBeVisible();
+    expect(table.getByRole("cell", { name: "09/12/2026 10:30:05 a. m." })).toBeVisible();
+    expect(table.getByRole("cell", { name: "Ana Pérez" })).toBeVisible();
+    expect(table.queryByRole("columnheader", { name: "Fecha de sincronización" })).not.toBeInTheDocument();
+    expect(table.queryByText("07/12/2026 10:30:05 p. m.")).not.toBeInTheDocument();
+    const headers = table.getAllByRole("columnheader").map((header) => header.textContent);
+    const invoice = headers.indexOf("Número de factura");
+    expect(headers.slice(invoice, invoice + 3)).toEqual(["Número de factura", "Fecha entrega soportes", "Usuario envía soportes"]);
+    expect(screen.getByRole("button", { name: "Exportar" })).toBeVisible();
     expect(table.getByRole("cell", { name: "1.500.000" })).toBeVisible();
     expect(table.getByRole("cell", { name: "—" })).toBeVisible();
     expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();

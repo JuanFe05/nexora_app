@@ -1,4 +1,4 @@
-import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
+import { ColumnVisibilityMenu, DataTable, ExportMenu, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -12,7 +12,8 @@ import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
 import { DocumentTextIcon } from "@/icons";
 import { useMemo, useState } from "react";
-import { createBillingFetcher, deleteOwnCatalogItem } from "../api/billing-api";
+import { downloadBlob, type ExportColumn } from "@/lib/table-export";
+import { createBillingFetcher, deleteOwnCatalogItem, downloadCatalogExport } from "../api/billing-api";
 import { OwnCatalogDialog, type OwnCatalogRecord } from "../components/own-catalog-dialog";
 import { errorMessage } from "../sync-format";
 import { catalogColumnClass } from "../catalog-layout";
@@ -43,6 +44,8 @@ const fieldLabels = {
   numero_admision: "Número de admisión",
   fecha_admision: "Fecha de admisión",
   numero_factura: "Número de factura",
+  fecha_entrega_soportes: "Fecha entrega soportes",
+  usuario_envio_soportes: "Usuario envía soportes",
   empresa: "Empresa",
   paciente: "Paciente",
   estado_origen: "Estado de origen",
@@ -54,7 +57,7 @@ const fieldLabels = {
   valor_cargo_entidad: "Valor cargo entidad",
 } as const;
 
-const dateTimeFields = new Set<BillingField>(["fecha_sincronizacion", "fecha_admision", "fecha_transaccion"]);
+const dateTimeFields = new Set<BillingField>(["fecha_sincronizacion", "fecha_admision", "fecha_transaccion", "fecha_entrega_soportes"]);
 const moneyFields = new Set<BillingField>(["valor_total", "valor_liquidado_paciente", "valor_cargo_entidad"]);
 
 function formatCell(field: BillingField, value: string | number | boolean | null | undefined) {
@@ -96,14 +99,15 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   const [editing, setEditing] = useState<{ record?: OwnCatalogRecord } | null>(null);
   const [removing, setRemoving] = useState<OwnCatalogRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const fields: readonly BillingField[] = editable ? catalog.fields : [...catalog.fields, "fecha_sincronizacion"];
+  const ranged = hasDateRange(catalog);
+  // Radicadores omit the synchronization date; the other synchronized catalogs keep it last.
+  const fields: readonly BillingField[] = editable || ranged ? catalog.fields : [...catalog.fields, "fecha_sincronizacion"];
   const columns: DataTableColumn<BillingRow>[] = fields.map((field) => ({
     id: field,
     header: fieldLabels[field],
     cell: (row) => formatCell(field, row[field]),
     className: catalogColumnClass(field, moneyFields.has(field) ? "text-right tabular-nums" : undefined),
   }));
-  const ranged = hasDateRange(catalog);
   // Default period: the last 7 Bogotá days; the user can change it and apply it explicitly.
   const [initialRange] = useState<DateRange>(() => ({ fecha_inicial: bogotaDay(-6), fecha_final: bogotaDay() }));
   const [range, setRange] = useState<DateRange>(initialRange);
@@ -111,7 +115,12 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     () => createBillingFetcher<BillingRow>(resource, searchable, ranged ? range : {}),
     [resource, searchable, ranged, range],
   );
-  const query = usePagedQuery({ fetcher, initialPageSize: 10 });
+  const query = usePagedQuery({ fetcher });
+  // Tracking the hidden ones keeps every column visible when the page switches between catalogs.
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
+  const visibleColumns = fields.filter((field) => !hiddenColumns.includes(field));
+  const visibleFields = ranged ? visibleColumns : fields;
+  const exportColumns: ExportColumn[] = fields.map((field) => ({ id: field, type: moneyFields.has(field) || field === "id_origen" ? "number" : "text" }));
 
   return (
     <div className="space-y-6">
@@ -124,7 +133,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
       <DataTable
         stableQueryLayout
         title={title}
-        columns={columns}
+        columns={ranged ? columns.filter((column) => visibleFields.includes(column.id as BillingField)) : columns}
         rows={query.items}
         getRowId={(row) => row.id}
         loading={query.loading}
@@ -137,7 +146,17 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
         showSearch={searchable}
         search={query.search}
         onSearchChange={query.setSearch}
-        headerAction={canManage ? <Button type="button" onClick={() => setEditing({})}><Plus aria-hidden="true" />{noun.button}</Button> : undefined}
+        headerAction={ranged ? (
+          <>
+            <ColumnVisibilityMenu columns={fields.map((field) => ({ id: field, label: fieldLabels[field] }))} value={visibleColumns} onChange={(value) => setHiddenColumns(fields.filter((field) => !value.includes(field)))} />
+            <ExportMenu columns={exportColumns} visibleIds={visibleColumns} disabled={query.loading || Boolean(query.error) || query.total === 0}
+              exportFile={async (selected, format, signal) => {
+                const file = await downloadCatalogExport(catalog.slug, { filters: range, search: query.search, columns: selected, format, signal });
+                if (signal.aborted) return;
+                downloadBlob(file, `${catalog.slug === "admisiones" ? "radicador-admisiones" : "radicador-transacciones"}_${range.fecha_inicial}_${range.fecha_final}.${format}`);
+              }} />
+          </>
+        ) : canManage ? <Button type="button" onClick={() => setEditing({})}><Plus aria-hidden="true" />{noun.button}</Button> : undefined}
         rowActions={canManage ? (row) => (
           <>
             <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar ${row.nombre ?? ""}`}

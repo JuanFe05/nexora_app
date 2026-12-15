@@ -1,11 +1,13 @@
 """Local billing reads and manual synchronization requests."""
 
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing
 from datetime import date, time
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi.responses import StreamingResponse
 
 from nexora.billing.application.ports import (
     OWN_CATALOG_CODE_LIMITS,
@@ -21,6 +23,7 @@ from nexora.billing.application.ports import (
     ReadPage,
 )
 from nexora.billing.application.queries import BillingQueries
+from nexora.billing.application.radicador_export import COLUMNS, labeled_chunks
 from nexora.billing.application.sync_requests import (
     GetSyncSchedule,
     RequestManualSync,
@@ -47,6 +50,8 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     SessionDep,
     require_permission,
 )
+from nexora.shared_kernel.export import ExportColumn
+from nexora.shared_kernel.export_writers import WRITERS
 
 billing_router = APIRouter(prefix="/billing", tags=["facturacion"])
 MANUAL_SYNC_ROUTE = "request_manual_billing_sync"
@@ -122,6 +127,79 @@ async def list_catalog(
         q=q,
         date_from=fecha_inicial,
         date_to=fecha_final,
+    )
+
+
+@billing_router.get(
+    "/catalogs/{catalog}/export",
+    dependencies=[Depends(require_permission("facturacion.catalogos.ver"))],
+    response_class=StreamingResponse,
+    responses={404: {"description": "Catálogo no exportable"}},
+    summary="Exportar Radicador Admisiones o Radicador Transacciones (CSV, Excel o TXT)",
+)
+async def export_catalog(
+    catalog: CatalogPath,
+    queries: QueriesDep,
+    fecha_inicial: Annotated[date, Query(description="Inicio del periodo (día en Bogotá)")],
+    fecha_final: Annotated[date, Query(description="Fin del periodo (inclusivo)")],
+    formato: Annotated[Literal["csv", "xlsx", "txt"], Query()],
+    columnas: Annotated[
+        list[str], Query(min_length=1, max_length=20, description="Repetibles como id:tipo")
+    ],
+    q: Annotated[str | None, Query(description="Misma búsqueda que la tabla")] = None,
+) -> StreamingResponse:
+    try:
+        selected_catalog = Catalog(catalog)
+    except ValueError:
+        selected_catalog = None
+    if selected_catalog not in COLUMNS:
+        raise HTTPException(404, "Catálogo de facturación no exportable")
+    if fecha_final < fecha_inicial:
+        raise HTTPException(422, "La fecha final no puede ser anterior a la fecha inicial.")
+    available = {key: (key, label, kind) for key, label, kind in COLUMNS[selected_catalog]}
+    selected: dict[str, tuple[str, str, str]] = {}
+    for raw in columnas:
+        key, _, kind = raw.partition(":")
+        if key not in available:
+            raise HTTPException(422, f"Columna de exportación desconocida: {key}.")
+        if kind not in {"text", "number", "date"}:
+            raise HTTPException(422, "Columna de exportación inválida.")
+        if key in selected:
+            raise HTTPException(422, f"Columna duplicada: {key}.")
+        selected[key] = available[key]
+    columns = list(selected.values())
+    writer, media_type, extension = WRITERS[formato]
+    rows = queries.export_catalog(
+        selected_catalog, q=q.strip() if q else None, date_from=fecha_inicial, date_to=fecha_final
+    )
+    chunks = labeled_chunks(columns, rows)
+    first = await anext(chunks, None)  # fail before headers when the database is unavailable
+
+    async def labeled() -> AsyncGenerator[list]:
+        if first is not None:
+            yield list(first)
+        async for chunk in chunks:
+            yield list(chunk)
+
+    export_columns = [
+        ExportColumn(label, "text" if kind == "datetime" else kind) for _, label, kind in columns
+    ]
+
+    async def body() -> AsyncGenerator[bytes]:
+        async with aclosing(labeled()) as stream:
+            async for block in writer(export_columns, stream):
+                yield block
+
+    prefix = (
+        "radicador-admisiones"
+        if selected_catalog is Catalog.ADMISSIONS
+        else "radicador-transacciones"
+    )
+    filename = f"{prefix}_{fecha_inicial}_{fecha_final}.{extension}"
+    return StreamingResponse(
+        body(),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

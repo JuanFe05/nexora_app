@@ -1,5 +1,6 @@
 import type { PagedFetcher } from "@/components/shared/data-table";
 import { httpClient } from "@/lib/http/http-client";
+import type { ExportColumn, ExportFormat } from "@/lib/table-export";
 import type { SyncRequest, SyncRun, SyncRunDetail, SyncSchedule } from "../sync-types";
 
 const syncRunsPath = "/billing/sync/runs";
@@ -48,4 +49,16 @@ export function updateOwnCatalogItem(slug: string, id: string, body: OwnCatalogI
 
 export function deleteOwnCatalogItem(slug: string, id: string) {
   return httpClient.delete<unknown>(`/billing/catalogs/${slug}/${id}`);
+}
+
+/** Same rows the table shows (period and search), streamed by the backend as one file. */
+export function downloadCatalogExport(
+  slug: string,
+  options: { filters: Record<string, string>; search: string; columns: readonly ExportColumn[]; format: ExportFormat; signal: AbortSignal },
+) {
+  const params = new URLSearchParams(options.filters);
+  if (options.search.trim()) params.set("q", options.search.trim());
+  params.set("formato", options.format);
+  for (const column of options.columns) params.append("columnas", `${column.id}:${column.type}`);
+  return httpClient.getBlob(`/billing/catalogs/${slug}/export?${params}`, { signal: options.signal });
 }

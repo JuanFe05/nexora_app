@@ -31,7 +31,7 @@ it("muestra los tres grupos de Facturación con Envío de Soportes navegable y s
   expect(groups.map(button => button.getAttribute("aria-label"))).toEqual(["Operaciones", "Catálogos", "Sincronización"]);
   const expectedLeaves = [
     ["Envío de Soportes"],
-    ["Admisiones", "Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen", "Estados de gestión", "Estados de devoluciones", "Motivos de devoluciones"],
+    ["Radicador Admisiones", "Radicador Transacciones", "Empresas", "Pacientes", "Tipos de empresas", "Tipos de documentos", "Sexos", "Estados de origen", "Estados de gestión", "Estados de devoluciones", "Motivos de devoluciones"],
     ["Sincronización de Datos"],
   ];
   groups.forEach((button, index) => {

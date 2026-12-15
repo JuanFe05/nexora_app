@@ -128,6 +128,7 @@ def test_openapi_lists_protected_operations_with_typed_responses(http):
     catalog_path = CATALOG.replace("empresas", "{catalog}")
     assert {path: set(operations) for path, operations in paths.items()} == {
         catalog_path: {"get", "post"},
+        f"{catalog_path}/export": {"get"},
         f"{catalog_path}/{{item_id}}": {"put", "delete"},
         RUNS: {"get", "post"},
         f"{RUNS}/{{run_id}}": {"get"},
@@ -137,8 +138,8 @@ def test_openapi_lists_protected_operations_with_typed_responses(http):
         for method, operation in operations.items():
             assert operation["security"] == [{"HTTPBearer": []}]
             success = {"post": "202", "delete": "204"}.get(method, "200")
-            if method == "delete":
-                assert success in operation["responses"]
+            if method == "delete" or operation["operationId"].startswith("export_catalog"):
+                assert success in operation["responses"]  # no JSON body (204 or file stream)
                 continue
             if operation["operationId"].startswith("create_own"):
                 success = "201"
