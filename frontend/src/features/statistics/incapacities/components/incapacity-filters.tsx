@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { DateField } from "@/components/shared/date-field";
 import { MultiSelect, type MultiSelectValue } from "@/components/shared/multi-select";
-import { Button } from "@/components/ui/button";
+import { ClearButton, ConsultButton } from "@/components/shared/query-actions";
 import { Card } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import { restrictedIds } from "../../shared/report-utils";
 import type { CatalogOption, ReportFilters } from "../../shared/types";
 import { useCatalog } from "../../shared/use-catalog";
@@ -74,11 +73,8 @@ export function IncapacityFilters({ fetchCompanies, consulting, hasResults, onCo
           />
         </div>
         <div className="flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={clear} disabled={nothingToClear}>Limpiar</Button>
-          <Button type="submit" className="min-w-36" disabled={unavailable || consulting} aria-busy={consulting}>
-            {consulting && <Spinner aria-hidden="true" role="presentation" />}
-            {consulting ? "Consultando…" : "Consultar"}
-          </Button>
+          <ClearButton onClear={clear} disabled={nothingToClear} />
+          <ConsultButton className="min-w-36" disabled={unavailable} busy={consulting} busyLabel="Consultando…" />
         </div>
       </form>
     </Card>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FileText, Folder, FolderSearch, Info, RotateCcw, Save, Eraser, PlugZap } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
+import { ClearButton } from "@/components/shared/query-actions";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -149,7 +150,7 @@ export default function StorageSettingsPage() {
         {canManage && (
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="outline" disabled={saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
-            <Button type="button" variant="outline" disabled={rootMissing || saving} onClick={() => change({ ruta_raiz: "" })}><Eraser aria-hidden="true" /> Limpiar</Button>
+            <ClearButton icon={<Eraser aria-hidden="true" />} disabled={rootMissing || saving} onClear={() => change({ ruta_raiz: "" })} />
             <Button type="button" variant="outline" disabled={rootMissing || saving || testing} onClick={() => void testConnection()}>{testing ? <Spinner /> : <PlugZap aria-hidden="true" />} Probar conexión</Button>
           </div>
         )}

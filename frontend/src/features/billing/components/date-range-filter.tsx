@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { DateField } from "@/components/shared/date-field";
-import { Button } from "@/components/ui/button";
+import { ConsultButton } from "@/components/shared/query-actions";
 import { bogotaDay } from "../format-datetime";
 
 export type DateRange = { fecha_inicial: string; fecha_final: string };
@@ -32,7 +32,7 @@ export function DateRangeFilter({ initial, disabled, onApply }: Props) {
       className="flex shrink-0 flex-wrap items-start gap-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
       <div className="w-full sm:w-56"><DateField id="billing-range-start" label="Fecha inicial" value={start} onChange={setStart} error={startError} maxDate={today} required /></div>
       <div className="w-full sm:w-56"><DateField id="billing-range-end" label="Fecha final" value={end} onChange={setEnd} error={endError} maxDate={today} required /></div>
-      <Button type="submit" disabled={disabled} className="sm:mt-7">Consultar</Button>
+      <ConsultButton disabled={disabled} className="sm:mt-7" />
     </form>
   );
 }

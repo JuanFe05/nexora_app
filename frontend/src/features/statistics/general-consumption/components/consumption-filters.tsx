@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { DateField } from "@/components/shared/date-field";
 import { MultiSelect, type MultiSelectValue } from "@/components/shared/multi-select";
-import { Button } from "@/components/ui/button";
+import { ClearButton, ConsultButton } from "@/components/shared/query-actions";
 import { Card } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import { restrictedIds } from "../../shared/report-utils";
 import { useCatalog } from "../../shared/use-catalog";
 import type { ReportFilters } from "../../shared/types";
@@ -53,12 +52,9 @@ export function ConsumptionFilters({ consulting, hasResults, beforeConsult, onCo
           <MultiSelect id="general-consumption-product-lines" label="Línea de Producto" placeholder="Seleccionar líneas de producto" searchable options={productLines.items.map((item) => ({ value: item.id, label: item.nombre }))} value={selectedProductLines} onChange={setSelectedProductLines} loading={productLines.loading} error={productLines.error} onRetry={productLines.retry} />
         </div>
         <div className="flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={clear} disabled={nothingToClear}>Limpiar</Button>
+          <ClearButton onClear={clear} disabled={nothingToClear} />
           {beforeConsult}
-          <Button type="submit" className="min-w-36" disabled={unavailable || consulting} aria-busy={consulting}>
-            {consulting && <Spinner aria-hidden="true" role="presentation" />}
-            {consulting ? "Consultando…" : "Consultar"}
-          </Button>
+          <ConsultButton className="min-w-36" disabled={unavailable} busy={consulting} busyLabel="Consultando…" />
         </div>
       </form>
     </Card>
