@@ -95,29 +95,61 @@ async def test_upload_stores_pdf_in_record_folder_and_marks_delivered(
     assert not [p for p in nas.rglob("*") if p.is_dir() and p.name in {"HEV", "OTROS"}]
 
 
-async def test_otros_accepts_many_files_and_duplicates_are_rejected(client, admin, billing_db, nas):
+async def _return_admission(billing_db):
+    await billing_db.execute(
+        text(
+            "UPDATE billing.admisiones SET id_estado_gestion = "
+            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+        )
+    )
+
+
+async def test_otros_accepts_up_to_three_files_and_duplicates_are_rejected(
+    client, admin, billing_db, nas
+):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    folder = nas / "EPS Norte" / "Admisiones" / "79307"
+    for index in (1, 2, 3):
+        # Delivered blocks further uploads, so the record is returned between files.
+        await _return_admission(billing_db)
+        sent = await send(client, admin, record, "admision", "OTROS", pdf(str(index)))
+        assert sent.status_code == 201
+        assert (folder / f"OTROS_79307_{index}.pdf").exists()
+    await _return_admission(billing_db)
+    assert (await send(client, admin, record, "admision", "OTROS", pdf("2"))).status_code == 409
+    fourth = await send(client, admin, record, "admision", "OTROS", pdf("4"))
+    assert fourth.status_code == 409
+    assert not (folder / "OTROS_79307_4.pdf").exists()
+
+
+async def test_transactions_only_accept_ldp_opf_and_pdx(client, admin, billing_db, nas):
     await _operational_rows(billing_db)
     record = (await find(client, admin, "277923", "transaccion")).json()
-    assert (await send(client, admin, record, "transaccion", "OTROS", pdf("1"))).status_code == 201
-    folder = nas / "EPS Norte" / "Transacciones" / "277923"
-    assert (folder / "OTROS_277923_1.pdf").exists()
-    # Still eligible? Delivered blocks further uploads, so return the record first.
-    await billing_db.execute(
-        text(
-            "UPDATE billing.transacciones SET id_estado_gestion = "
-            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
+    for support in ("CRC", "HEV", "HUA", "HAM", "TAP", "FAT", "OTROS"):
+        rejected = await send(client, admin, record, "transaccion", support, pdf(support))
+        assert rejected.status_code == 422
+    assert (await send(client, admin, record, "transaccion", "LDP", pdf("l"))).status_code == 201
+
+
+async def test_deliver_requires_mandatory_supports(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin)).json()
+    url = f"{BASE}/admision/{record['id']}"
+
+    async def batch(support):
+        return await client.post(
+            f"{url}/files",
+            headers={**admin, "Content-Type": "application/pdf"},
+            params={"soporte": support, "nombre": "x.pdf", "entregar": "false"},
+            content=pdf(support),
         )
-    )
-    assert (await send(client, admin, record, "transaccion", "OTROS", pdf("2"))).status_code == 201
-    assert (folder / "OTROS_277923_2.pdf").exists()
-    await billing_db.execute(
-        text(
-            "UPDATE billing.transacciones SET id_estado_gestion = "
-            "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='DEVUELTO')"
-        )
-    )
-    duplicated = await send(client, admin, record, "transaccion", "OTROS", pdf("2"))
-    assert duplicated.status_code == 409
+
+    assert (await batch("LDP")).status_code == 201
+    missing = await client.post(f"{url}/deliver", headers=admin)
+    assert missing.status_code == 409 and "CRC" in missing.json()["detail"]
+    assert (await batch("CRC")).status_code == 201
+    assert (await client.post(f"{url}/deliver", headers=admin)).status_code == 204
 
 
 async def test_replacement_overwrites_file_without_versioning(client, admin, billing_db, nas):
@@ -212,7 +244,7 @@ async def test_delete_removes_file_and_metadata_for_unbilled_returned_record(
 ):
     await _operational_rows(billing_db)
     record = (await find(client, admin, "277924", "transaccion")).json()
-    await send(client, admin, record, "transaccion", "HAM", pdf("h"))
+    await send(client, admin, record, "transaccion", "PDX", pdf("h"))
     await billing_db.execute(
         text(
             "UPDATE billing.transacciones SET id_estado_gestion = "
@@ -298,3 +330,17 @@ async def test_deliver_requires_stored_supports(client, admin, billing_db, nas):
     record = (await find(client, admin)).json()
     response = await client.post(f"{BASE}/admision/{record['id']}/deliver", headers=admin)
     assert response.status_code == 409
+
+
+async def test_closed_source_status_only_blocks_admissions(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    await billing_db.execute(text("UPDATE billing.estados_origen SET nombre = 'CERRADO'"))
+    admission = (await find(client, admin)).json()
+    transaction = (await find(client, admin, "277923", "transaccion")).json()
+    assert admission["elegible"] is False
+    assert "cerrado" in admission["motivo_no_elegible"]
+    assert (await send(client, admin, admission, "admision", "LDP", pdf("a"))).status_code == 409
+    assert transaction["elegible"] is True
+    assert (
+        await send(client, admin, transaction, "transaccion", "LDP", pdf("t"))
+    ).status_code == 201

@@ -25,14 +25,24 @@ if TYPE_CHECKING:
     from nexora.billing.infrastructure.repositories.supports import Kind, SupportRepository
     from nexora.document_storage.application.service import DocumentStorageService
 
-SUPPORT_TYPES = ("HEV", "PDX", "CRC", "TAP", "OPF", "LDP", "HAM", "OTROS")
+SUPPORT_TYPES = ("LDP", "CRC", "OPF", "HEV", "HUA", "HAM", "PDX", "TAP", "FAT", "OTROS")
+#: Support types each record kind accepts, in display order. Transactions never take the rest.
+SUPPORTS_BY_KIND = {
+    "admision": SUPPORT_TYPES,
+    "transaccion": ("LDP", "OPF", "PDX"),
+}
+#: Types that must be stored before a record can be delivered.
+REQUIRED_SUPPORTS = {"admision": ("LDP", "CRC"), "transaccion": ("LDP",)}
+MAX_OTHER_SUPPORTS = 3
 ELIGIBLE = {ManagementStatus.PENDING.value, ManagementStatus.RETURNED.value}
 _BLOCKED = {
     ManagementStatus.DELIVERED.value: "El registro ya fue entregado; solo se reabre si es devuelto.",  # noqa: E501
     ManagementStatus.CANCELLED.value: "El registro está anulado.",
     ManagementStatus.NOT_BILLABLE.value: "El registro está marcado como no facturable.",
 }
-_SOURCE_BLOCKED = ("ANULAD", "CERRAD")
+#: Source statuses that block supports. A closed source record only blocks admissions.
+_SOURCE_BLOCKED = ("ANULAD",)
+_SOURCE_BLOCKED_ADMISSIONS_ONLY = ("CERRAD",)
 
 
 class SupportError(Exception):
@@ -42,13 +52,14 @@ class SupportError(Exception):
         self.message = message
 
 
-def eligibility(record: Mapping[str, object]) -> str | None:
+def eligibility(record: Mapping[str, object], kind_slug: str = "admision") -> str | None:
     """Reason the record cannot receive supports, or None when it is eligible."""
     code = str(record["estado_gestion_codigo"])
     if code not in ELIGIBLE:
         return _BLOCKED.get(code, "El estado de gestión del registro no permite cargar soportes.")
     source = str(record.get("estado_origen") or "").upper()
-    if any(word in source for word in _SOURCE_BLOCKED):
+    blocked = _SOURCE_BLOCKED + (_SOURCE_BLOCKED_ADMISSIONS_ONLY if kind_slug == "admision" else ())
+    if any(word in source for word in blocked):
         return f"El registro está {str(record['estado_origen']).lower()} en el sistema de origen."
     if not record.get("numero"):
         return "El registro no tiene número asignado."
@@ -106,8 +117,10 @@ class SupportService:
         """Store one support. With `deliver=False` the record stays open so a batch can finish."""
         if support_type not in SUPPORT_TYPES:
             raise SupportError(422, "Tipo de soporte no válido.")
+        if support_type not in SUPPORTS_BY_KIND[kind.slug]:
+            raise SupportError(422, "Este tipo de soporte no corresponde al tipo de registro.")
         record = await self._record(kind, record_id, lock=True)
-        if (reason := eligibility(record)) is not None:
+        if (reason := eligibility(record, kind.slug)) is not None:
             raise SupportError(409, reason)
         if (error := validate_pdf(content, self.max_bytes)) is not None:
             raise SupportError(422, error)
@@ -121,6 +134,10 @@ class SupportService:
                 return {"id": row.id, "nombre_archivo": row.file_name}
         if any(row.sha256 == digest for row in all_supports):
             raise SupportError(409, "Este archivo ya fue enviado para el registro.")
+        if support_type == "OTROS" and len(existing) >= MAX_OTHER_SUPPORTS:
+            raise SupportError(
+                409, f"Solo se permiten {MAX_OTHER_SUPPORTS} archivos en Otros documentos."
+            )
         replacing = bool(existing) and support_type != "OTROS"
         sequence = (
             1 if support_type != "OTROS" else max((r.sequence for r in existing), default=0) + 1
@@ -185,17 +202,20 @@ class SupportService:
     async def deliver(self, kind: Kind, record_id: UUID, user_id: UUID) -> None:
         """Close a batch: mark the record delivered once at least one support is stored."""
         record = await self._record(kind, record_id, lock=True)
-        if (reason := eligibility(record)) is not None:
+        if (reason := eligibility(record, kind.slug)) is not None:
             raise SupportError(409, reason)
-        if not await self._repo.list_supports(kind, record_id):
+        stored = {row["tipo_soporte"] for row in await self._repo.list_supports(kind, record_id)}
+        if not stored:
             raise SupportError(409, "El registro no tiene soportes almacenados para entregar.")
+        if missing := [t for t in REQUIRED_SUPPORTS[kind.slug] if t not in stored]:
+            raise SupportError(409, f"Faltan soportes obligatorios: {', '.join(missing)}.")
         await self._repo.mark_delivered(kind, record_id, user_id, self._now())
 
     async def delete(self, kind: Kind, record_id: UUID, support_id: UUID, user_id: UUID) -> None:
         record = await self._record(kind, record_id, lock=True)
         if record.get("numero_factura"):
             raise SupportError(409, "El registro está facturado; no se pueden eliminar soportes.")
-        if (reason := eligibility(record)) is not None:
+        if (reason := eligibility(record, kind.slug)) is not None:
             raise SupportError(409, reason)
         row = await self._repo.get_support(kind, record_id, support_id)
         if row is None:

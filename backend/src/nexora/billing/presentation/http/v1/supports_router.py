@@ -87,7 +87,7 @@ async def _build(
     kind: Kind, record: Mapping[str, object], repo: SupportRepository, limit: int
 ) -> dict[str, object]:
     supports = await repo.list_supports(kind, record["id"])  # type: ignore[arg-type]
-    reason = eligibility(record)
+    reason = eligibility(record, kind.slug)
     iso = lambda value: value.isoformat() if value else None  # noqa: E731
     return {
         **{

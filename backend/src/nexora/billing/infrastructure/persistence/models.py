@@ -508,7 +508,7 @@ class SyncWorkerStateModel(Base):
 
 # -------------------------------------------------------------------- soportes y almacenamiento
 
-SUPPORT_TYPES = ("HEV", "PDX", "CRC", "TAP", "OPF", "LDP", "HAM", "OTROS")
+SUPPORT_TYPES = ("LDP", "CRC", "OPF", "HEV", "HUA", "HAM", "PDX", "TAP", "FAT", "OTROS")
 _ALLOWED_SUPPORT_TYPES = "tipo_soporte IN " + str(SUPPORT_TYPES)
 
 

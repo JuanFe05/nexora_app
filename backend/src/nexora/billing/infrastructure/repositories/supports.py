@@ -35,7 +35,7 @@ _IAM_USER = Table(
 )
 
 
-def _user_name(user_id: Any):
+def user_display_name(user_id: Any):
     return (
         select(func.concat_ws(" ", _IAM_USER.c.primer_nombre, _IAM_USER.c.primer_apellido))
         .where(_IAM_USER.c.id == user_id)
@@ -98,7 +98,7 @@ class SupportRepository:
             PatientModel.first_surname,
             PatientModel.second_surname,
         )
-        sender = _user_name(model.sent_by_user_id)
+        sender = user_display_name(model.sent_by_user_id)
         query = (
             select(
                 model.id.label("id"),
@@ -133,7 +133,7 @@ class SupportRepository:
 
     async def list_supports(self, kind: Kind, record_id: UUID) -> list[Mapping[str, object]]:
         support = kind.support_model
-        sender = _user_name(support.sent_by_user_id)
+        sender = user_display_name(support.sent_by_user_id)
         query = (
             select(
                 support.id.label("id"),
