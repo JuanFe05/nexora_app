@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { DataTable } from "@/components/shared/data-table";
+import { DEFAULT_PAGE_SIZE, DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
@@ -25,7 +25,7 @@ export function BillingSyncPage() {
   const canExecute = hasPermission(PERMISSIONS.facturacionSincronizacionEjecutar);
   const toast = useToast();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [manual, setManual] = useState({ open: false, session: 0 });
   const [selected, setSelected] = useState<SyncRun["id"] | null>(null);
   const detailTrigger = useRef<HTMLButtonElement>(null);

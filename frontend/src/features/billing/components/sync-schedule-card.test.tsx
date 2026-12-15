@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { SyncScheduleCard } from "./sync-schedule-card";
 import type { SyncSchedule } from "../sync-types";
@@ -37,4 +37,11 @@ it("conserva los estados de carga y error", () => {
   render(<SyncScheduleCard loading error="No se pudo consultar la programación." />);
   expect(screen.getByRole("status")).toHaveTextContent("Cargando la programación…");
   expect(screen.getByRole("alert")).toHaveTextContent("No se pudo consultar la programación.");
+});
+it("separa la programación del último resultado exitoso", () => {
+  render(<SyncScheduleCard schedule={{ ...schedule, ultimo_resultado: { nuevos: 3, modificados: 4, sin_cambios: 5, eliminados: 6, errores: 7 } }} loading={false} />);
+  const programming = within(screen.getByRole("region", { name: "Programación automática" }));
+  const result = within(screen.getByRole("region", { name: "Último resultado exitoso" }));
+  expect(programming.queryByText("Nuevos")).not.toBeInTheDocument();
+  expect(result.getByText("Errores").nextElementSibling).toHaveTextContent("7");
 });

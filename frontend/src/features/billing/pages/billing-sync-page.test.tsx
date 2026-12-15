@@ -21,7 +21,7 @@ const get = vi.mocked(httpClient.get);
 const post = vi.mocked(httpClient.post);
 const schedulePath = "/billing/sync/schedule";
 const runsPath = "/billing/sync/runs";
-const historyPath = `${runsPath}?limit=25&offset=0`;
+const historyPath = `${runsPath}?limit=10&offset=0`;
 const schedule = { estado: "ACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T11:00:00Z", ultimo_latido: null, tipo_sincronizacion: "RECONCILIACION", estrategia_deteccion: "RECONCILIACION_HASH", cambio_tracking_disponible: null, intervalo_reconciliacion_horas: 24, ultima_ejecucion_exitosa: "2026-06-02T11:00:00Z", ultima_reconciliacion_completa: null, ultimo_resultado: { nuevos: 3, modificados: 4, sin_cambios: 5, eliminados: 6, errores: 7 } };
 const counts = { leidos: 2, insertados: 0, actualizados: 1, sin_cambios: 0, con_error: 1, eliminados: 8 };
 const run: SyncRun = {
@@ -51,7 +51,7 @@ beforeEach(() => {
       return runDetail;
     }
     const offset = Number(new URLSearchParams(path.split("?")[1]).get("offset"));
-    return { items, total: total || items.length, limit: 25, offset };
+    return { items, total: total || items.length, limit: 10, offset };
   });
   post.mockReset().mockResolvedValue(run);
 });
@@ -207,8 +207,9 @@ it("muestra los valores de la programación y cambia a inactiva al actualizar", 
   expect(card.getByText("Reconciliación")).toBeVisible();
   expect(card.getByText("Reconciliación por hash")).toBeVisible();
   expect(card.getByText("02/06/2026 06:00:00 a. m.")).toBeVisible();
+  const result = within(screen.getByRole("region", { name: "Último resultado exitoso" }));
   for (const [label, value] of [["Nuevos", "3"], ["Modificados", "4"], ["Sin cambios", "5"], ["Eliminados", "6"], ["Errores", "7"]]) {
-    expect(card.getByText(label).nextElementSibling).toHaveTextContent(value);
+    expect(result.getByText(label).nextElementSibling).toHaveTextContent(value);
   }
   expect(screen.queryByText(/de solapamiento/)).not.toBeInTheDocument();
   scheduleStatus = "INACTIVA";
@@ -243,7 +244,7 @@ it("consulta historial y programación solo con actividad visible, conserva la p
   items = [run];
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Actualizar" })); });
   await act(async () => { fireEvent.click(screen.getByLabelText("Página 2")); });
-  const pageTwo = `${runsPath}?limit=25&offset=25`;
+  const pageTwo = `${runsPath}?limit=10&offset=10`;
   await tick();
   expect(callCount(pageTwo)).toBe(2);
   expect(callCount(schedulePath)).toBe(3);
