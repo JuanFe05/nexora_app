@@ -88,7 +88,7 @@ it("rejects a fake PDF per file and blocks sending", async () => {
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), new File(["PK zip"], "fake.pdf", { type: "application/pdf" }));
   expect(await screen.findByText("El contenido no corresponde a un PDF válido.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
-  await user.click(screen.getAllByRole("button", { name: "Retirar fake.pdf" })[0]);
+  await user.click(screen.getByRole("button", { name: "Quitar fake.pdf" }));
   expect(screen.queryByText("fake.pdf")).not.toBeInTheDocument();
 });
 
@@ -204,4 +204,54 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
   expect(api.uploadSupport).toHaveBeenCalledTimes(1);
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
+});
+
+it("shows the selected record as context of the upload and binds files to it", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s1", nombre_archivo: "HEV_79307.pdf" });
+  vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  const context = within(screen.getByLabelText("Contexto de la carga"));
+  expect(context.getByText("Admisión:")).toBeVisible();
+  expect(context.getByText("79307")).toBeVisible();
+  expect(context.getByText("Sari Alegria")).toBeVisible();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File)));
+  const card = screen.getByRole("region", { name: /^HEV –/ });
+  expect(await within(card).findByText("Enviado y almacenado correctamente.")).toBeVisible();
+  expect(within(card).getByText("Cargado correctamente", { selector: "[data-slot=badge]" })).toBeVisible();
+});
+
+it("retries one failed file from its card without resending stored files, delivering only when none is left", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.uploadSupport).mockImplementation(async (_kind, _id, type) => {
+    if (type === "CRC" || type === "TAP") throw new ApiError(422, `Rechazado ${type}`, null);
+    return { id: type, nombre_archivo: `${type}.pdf` };
+  });
+  vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  for (const [type, name] of [["CRC", "crc.pdf"], ["TAP", "tap.pdf"], ["LDP", "ldp.pdf"]]) await user.upload(screen.getByLabelText(`Seleccionar PDF para ${type}`), pdf(type, name));
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  expect(await screen.findByRole("button", { name: "Reintentar crc.pdf" })).toBeEnabled();
+  expect(api.uploadSupport).toHaveBeenCalledTimes(3);
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  // Retry CRC only: it now succeeds, but TAP is still failed, so the record is not delivered yet.
+  vi.mocked(api.uploadSupport).mockClear();
+  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "x", nombre_archivo: "x.pdf" });
+  await user.click(screen.getByRole("button", { name: "Reintentar crc.pdf" }));
+  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(1));
+  expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  // Retry the last failed file: the batch is complete and the record is delivered once.
+  await user.click(await screen.findByRole("button", { name: "Reintentar tap.pdf" }));
+  await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
+  expect(api.uploadSupport).toHaveBeenCalledTimes(2);
+  expect(api.uploadSupport).toHaveBeenLastCalledWith("admision", "r1", "TAP", expect.any(File));
 });

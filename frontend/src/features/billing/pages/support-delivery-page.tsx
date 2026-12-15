@@ -1,11 +1,10 @@
-import { useRef, useState } from "react";
-import { Send, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { InlineAlert } from "@/components/shared/inline-alert";
+import { FileImport, useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
-import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
@@ -14,9 +13,8 @@ import { deleteSupport, deliverSupports, downloadSupport, getSupportRecord, sear
 import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
-import { SupportUploadCard } from "../components/support-upload-card";
 import { errorMessage } from "../sync-format";
-import { SUPPORT_TYPES, fileKey, formatSize, validatePdf, type RecordKind, type SelectedFile, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
+import { SUPPORT_TYPES, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
 const description = "Busque una admisión o transacción y gestione sus soportes documentales.";
 
@@ -26,26 +24,30 @@ export default function SupportDeliveryPage() {
   const { hasPermission } = useAuth();
   const [searching, setSearching] = useState(false);
   const [record, setRecord] = useState<SupportRecord | null>(null);
-  const [items, setItems] = useState<SelectedFile[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [toDelete, setToDelete] = useState<StoredSupport | null>(null);
   const [deleting, setDeleting] = useState(false);
   const busy = useRef(false);
-  const counter = useRef(0);
 
   const canSend = hasPermission(PERMISSIONS.facturacionSoportesCargar);
   const canDelete = hasPermission(PERMISSIONS.facturacionSoportesEliminar) && !record?.numero_factura;
-  const enabled = Boolean(record?.elegible) && canSend && !sending;
-  const hasErrors = items.some((item) => item.status === "error");
-  const sendable = items.filter((item) => item.status === "selected" || item.status === "failed");
+  const uploadAllowed = Boolean(record?.elegible) && canSend;
+  // One slot per support type. Files are bound to the selected record (kind + id) when sent, never at selection time.
+  const slots = useMemo<FileImportSlot[]>(() => SUPPORT_TYPES.map((type) => ({
+    id: type.code, title: type.code, subtitle: type.label, ariaLabel: `${type.code} – ${type.label}`,
+    inputLabel: `Seleccionar PDF para ${type.code}`, selectLabel: `Seleccionar archivo PDF de ${type.code}`,
+    accept: [".pdf"], maxFiles: type.multiple ? Number.POSITIVE_INFINITY : 1, maxBytes: record?.limite_bytes, disabled: !uploadAllowed,
+  })), [record?.limite_bytes, uploadAllowed]);
+  const files = useFileImport({ slots, validateContent: (file, slot) => validatePdf(file, slot.maxBytes ?? Number.MAX_SAFE_INTEGER) });
+  const items = files.items;
 
   async function search(kind: RecordKind, number: string) {
     if (busy.current) return;
     busy.current = true;
     setSearching(true);
     setRecord(null);
-    setItems([]);
+    files.clear();
     try {
       setRecord(await searchSupportRecord(kind, number));
     } catch (cause) {
@@ -58,37 +60,22 @@ export default function SupportDeliveryPage() {
 
   function clearAll() {
     setRecord(null);
-    setItems([]);
+    files.clear();
   }
-
-  async function add(type: SupportTypeCode, files: File[]) {
-    if (!record) return;
-    const single = !SUPPORT_TYPES.find((entry) => entry.code === type)?.multiple;
-    const known = new Set(items.filter((item) => !(single && item.type === type)).map((item) => fileKey(item.file)));
-    const added: SelectedFile[] = [];
-    for (const file of files) {
-      const key = fileKey(file);
-      let error = known.has(key) ? "Este archivo ya está seleccionado." : await validatePdf(file, record.limite_bytes);
-      if (!error && added.some((entry) => fileKey(entry.file) === key)) error = "Este archivo ya está seleccionado.";
-      known.add(key);
-      added.push({ id: `${type}-${++counter.current}`, type, file, status: error ? "error" : "selected", error: error ?? undefined });
-    }
-    setItems((current) => [...current.filter((item) => !(single && item.type === type)), ...added]);
-  }
-
-  const remove = (id: string) => setItems((current) => current.filter((item) => item.id !== id));
-  const patch = (id: string, change: Partial<SelectedFile>) =>
-    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
 
   async function refresh(current: SupportRecord) {
     setRecord(await getSupportRecord(current.tipo, current.id));
   }
 
-  async function send() {
-    if (!record || busy.current || hasErrors) return;
+  /** Sends only `targets` (selected or failed files). Files already stored are never sent again. */
+  async function send(targets: FileImportItem[]) {
+    if (!record || busy.current || targets.length === 0) return;
     busy.current = true;
     setSending(true);
     let failures = 0;
+    // Files that are neither stored nor part of this run keep the batch open: it is delivered only when none is left.
+    const outstanding = items.filter((item) => item.status !== "success" && !targets.some((target) => target.id === item.id)).length;
+    const previouslySent = items.some((item) => item.status === "success");
     try {
       // Re-validate the record with the backend right before sending.
       const fresh = await getSupportRecord(record.tipo, record.id);
@@ -100,19 +87,19 @@ export default function SupportDeliveryPage() {
       // Each file is processed independently; a failure never stops the rest, and files
       // already sent are never sent again (only "selected" and "failed" items are queued).
       let stored = 0;
-      for (const item of sendable) {
-        patch(item.id, { status: "uploading", error: undefined });
+      for (const item of targets) {
+        files.patch(item.id, { status: "uploading", message: undefined });
         try {
-          await uploadSupport(record.tipo, record.id, item.type, item.file);
+          await uploadSupport(record.tipo, record.id, item.slotId as SupportTypeCode, item.file);
           stored += 1;
-          patch(item.id, { status: "sent" });
+          files.patch(item.id, { status: "success", message: "Enviado y almacenado correctamente." });
         } catch (cause) {
           failures += 1;
-          patch(item.id, { status: "failed", error: errorMessage(cause, "No se pudo enviar el archivo.") });
+          files.patch(item.id, { status: "failed", message: errorMessage(cause, "No se pudo enviar el archivo.") });
         }
       }
       // The record is delivered only when the whole batch is stored (or already stored earlier).
-      if (failures === 0) {
+      if (failures === 0 && outstanding === 0) {
         try {
           if (stored > 0 || fresh.soportes.length > 0) await deliverSupports(record.tipo, record.id);
         } catch (cause) {
@@ -121,10 +108,11 @@ export default function SupportDeliveryPage() {
         }
       }
       await refresh(record).catch(() => undefined);
-      if (failures === 0) {
-        setItems([]);
+      if (failures === 0 && outstanding === 0) {
         toast.success("Los soportes fueron enviados y almacenados correctamente.");
-      } else if (stored > 0 || items.some((item) => item.status === "sent")) {
+      } else if (failures === 0) {
+        toast.success("Los archivos se almacenaron. Aún hay archivos pendientes por enviar.");
+      } else if (stored > 0 || previouslySent) {
         toast.error(`${failures} archivo(s) no se pudieron enviar; los demás quedaron almacenados. Puede reintentar solo los fallidos.`);
       } else toast.error(`${failures} archivo(s) no se pudieron enviar. Revise los errores.`);
     } catch (cause) {
@@ -172,31 +160,22 @@ export default function SupportDeliveryPage() {
       {record && (
         <>
           <SupportRecordCard record={record} />
-          <section aria-label="Carga de soportes" className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Carga de soportes</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Solo PDF, máximo {formatSize(record.limite_bytes)} por archivo.</p>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {SUPPORT_TYPES.map((type) => (
-                <SupportUploadCard key={type.code} code={type.code} label={type.label} multiple={type.multiple}
-                  items={items.filter((item) => item.type === type.code)} disabled={!enabled} onAdd={add} onRemove={remove} />
-              ))}
-            </div>
-          </section>
-          <SupportSummary selected={items} stored={record.soportes} canDelete={canDelete && record.elegible} onView={view} onDelete={setToDelete} onRemove={remove} />
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button type="button" variant="outline" size="lg" disabled={!items.length || sending} onClick={() => setItems([])}>
-              <Trash2 aria-hidden="true" /> Limpiar selección
-            </Button>
-            <Button type="button" size="lg" disabled={!enabled || hasErrors || sendable.length === 0} onClick={() => setConfirmOpen(true)}>
-              {sending ? <Spinner /> : <Send aria-hidden="true" />} Enviar soportes
-            </Button>
-          </div>
-          {hasErrors && <InlineAlert variant="error">Corrija o retire los archivos con error para poder enviar.</InlineAlert>}
+          <Card aria-label="Carga de soportes">
+            <FileImport
+              title="Carga de soportes" description={`Solo PDF, máximo ${formatSize(record.limite_bytes)} por archivo.`}
+              context={[{ label: record.tipo === "admision" ? "Admisión" : "Transacción", value: record.numero }, { label: "Paciente", value: record.paciente }]}
+              slots={slots} items={items} columns={4} disabled={!uploadAllowed} pending={sending}
+              onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove}
+              onRetry={(item) => void send([item])} onSubmit={() => setConfirmOpen(true)} onCancel={files.clear}
+              submitLabel="Enviar soportes" pendingLabel="Enviando…" cancelLabel="Limpiar selección"
+            />
+          </Card>
+          <SupportSummary selected={items} stored={record.soportes} canDelete={canDelete && record.elegible} onView={view} onDelete={setToDelete} onRemove={files.remove} />
         </>
       )}
       <ConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!sending) setConfirmOpen(open); }} title="Confirmar envío de soportes"
-        description={<ul className="list-disc ps-5">{sendable.map((item) => <li key={item.id}>{item.type}: {item.file.name} ({formatSize(item.file.size)})</li>)}</ul>}
-        confirmLabel="Enviar" pending={sending} pendingLabel="Enviando…" onConfirm={() => void send()} />
+        description={<ul className="list-disc ps-5">{files.pending.map((item) => <li key={item.id}>{item.slotId}: {item.file.name} ({formatSize(item.file.size)})</li>)}</ul>}
+        confirmLabel="Enviar" pending={sending} pendingLabel="Enviando…" onConfirm={() => void send(files.pending)} />
       <ConfirmDialog open={toDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }} title="Eliminar soporte"
         description={`¿Eliminar ${toDelete?.nombre_archivo ?? "el soporte"} del almacenamiento?`} variant="danger" confirmLabel="Eliminar"
         pending={deleting} onConfirm={() => void confirmDelete()} />

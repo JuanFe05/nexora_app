@@ -47,15 +47,6 @@ export type SupportRecord = {
   soportes: StoredSupport[];
 };
 
-export type SelectedFile = {
-  id: string;
-  type: SupportTypeCode;
-  file: File;
-  /** `error` = local validation (blocks sending); `failed` = rejected on send (retryable). */
-  status: "selected" | "uploading" | "sent" | "error" | "failed";
-  error?: string;
-};
-
 export function formatSize(bytes: number) {
   const mb = bytes >= 1024 * 1024;
   const value = bytes / (mb ? 1024 * 1024 : 1024);
@@ -74,4 +65,3 @@ export async function validatePdf(file: File, maxBytes: number): Promise<string 
   return null;
 }
 
-export const fileKey = (file: File) => `${file.name}|${file.size}|${file.lastModified}`;
