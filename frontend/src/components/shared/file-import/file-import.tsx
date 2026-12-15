@@ -19,10 +19,6 @@ export type FileImportProps = {
   onRemove: (id: string) => void;
   /** Processes only that failed item again. Omit to hide «Reintentar». */
   onRetry?: (item: FileImportItem) => void;
-  /** Defaults to opening the selected file in a new tab. */
-  onPreview?: (item: FileImportItem) => void;
-  /** Defaults to saving the selected file. */
-  onDownload?: (item: FileImportItem) => void;
   /** Starts processing; the owner handles only the pending (selected or failed) items. */
   onSubmit: () => void;
   onCancel?: () => void;
@@ -44,27 +40,10 @@ export type FileImportProps = {
 
 const columnClasses = { 1: "", 2: "md:grid-cols-2", 3: "md:grid-cols-2 xl:grid-cols-3", 4: "sm:grid-cols-2 xl:grid-cols-4" } as const;
 
-function openPreview(file: File) {
-  const url = URL.createObjectURL(file);
-  window.open(url, "_blank", "noopener");
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-function saveFile(file: File) {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 /** Global file import panel: cards per document field, per-file states and one pair of actions. */
 export function FileImport({
   title = "Importar archivos", description = "Selecciona los archivos que deseas importar. Cada archivo se procesa por separado.", icon, context, slots, items,
-  onAdd, onRemove, onRetry, onPreview, onDownload, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote,
+  onAdd, onRemove, onRetry, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote,
   submitLabel = "Importar archivos", pendingLabel = "Importando…", cancelLabel = "Cancelar", columns, headingComponents, className,
 }: FileImportProps) {
   const { Title, Description } = headingComponents ?? { Title: "h2", Description: "p" };
@@ -94,8 +73,7 @@ export function FileImport({
       {notice}
       <div className={cn("grid items-stretch gap-4", columnClasses[cols])}>
         {slots.map((slot) => (
-          <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry}
-            onPreview={(item) => (onPreview ?? ((target) => openPreview(target.file)))(item)} onDownload={(item) => (onDownload ?? ((target) => saveFile(target.file)))(item)} />
+          <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} />
         ))}
       </div>
       {footerNote && <div className="text-xs leading-5 text-gray-500 dark:text-gray-400">{footerNote}</div>}

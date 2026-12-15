@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileImport, type FileImportProps } from "./file-import";
@@ -46,8 +46,13 @@ it("replaces the drop zone with an info tile: name, extension, format, size and 
   expect(within(card).getByText("Valores separados por comas")).toBeVisible();
   expect(within(card).getByText("1,5 KB")).toBeVisible();
   expect(within(card).getByText("Archivo seleccionado")).toBeVisible();
+  expect(within(card).getAllByText("Archivo seleccionado")).toHaveLength(1);
+  expect(card.querySelector("[data-file-kind=spreadsheet]")).not.toBeNull();
   expect(within(card).queryByRole("group", { name: /Zona de carga/ })).not.toBeInTheDocument();
-  for (const name of ["Previsualizar informe.csv", "Descargar informe.csv", "Quitar informe.csv", "Reemplazar archivo de CSV de Ser Laboral"]) expect(within(card).getByRole("button", { name })).toBeEnabled();
+  for (const name of ["Quitar informe.csv", "Reemplazar archivo de CSV de Ser Laboral"]) expect(within(card).getByRole("button", { name })).toBeEnabled();
+  // Only replace and remove remain: no preview nor download.
+  expect(within(card).queryByRole("button", { name: /Previsualizar|Descargar/ })).not.toBeInTheDocument();
+  expect(within(card).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Reemplazar archivo de CSV de Ser Laboral", "Quitar informe.csv"]);
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeEnabled();
   await user.click(within(card).getByRole("button", { name: "Quitar informe.csv" }));
   expect(within(card).getByText("Sin archivo")).toBeVisible();
@@ -76,7 +81,6 @@ it.each([
   expect(screen.getByText("Error de validación")).toBeVisible();
   expect(screen.getByRole("button", { name: "Importar archivos" })).toBeDisabled();
   expect(screen.getByText("Corrija o quite los archivos con error para poder importar.")).toBeVisible();
-  expect(screen.queryByRole("button", { name: `Previsualizar ${name}` })).not.toBeInTheDocument();
 });
 
 it("supports several files up to the configured maximum and rejects duplicates", async () => {
@@ -164,14 +168,25 @@ it("shows the module context and uses custom labels", () => {
   expect(screen.getByRole("button", { name: "Limpiar selección" })).toBeVisible();
 });
 
-it("previews and downloads the local file", async () => {
+it("highlights name, extension and size and picks an icon by format", async () => {
   const user = userEvent.setup();
-  const open = vi.spyOn(window, "open").mockReturnValue(null);
-  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-  render(<Harness initial={[item({})]} />);
-  await user.click(screen.getByRole("button", { name: "Previsualizar a.csv" }));
-  expect(open).toHaveBeenCalledWith("blob:x", "_blank", "noopener");
-  await user.click(screen.getByRole("button", { name: "Descargar a.csv" }));
-  await waitFor(() => expect(click).toHaveBeenCalled());
+  render(<Harness />);
+  await user.upload(screen.getByLabelText("Archivo de Adicionales"), [file("reporte.pdf", 2048), file("datos.csv", 3 * 1024 * 1024)]);
+  const card = screen.getByRole("region", { name: "Adicionales" });
+  const pdf = within(card).getByText("reporte.pdf").closest("li") as HTMLElement;
+  const csv = within(card).getByText("datos.csv").closest("li") as HTMLElement;
+  expect(pdf.querySelector("[data-file-kind=document]")).not.toBeNull();
+  expect(csv.querySelector("[data-file-kind=spreadsheet]")).not.toBeNull();
+  expect(within(pdf).getByText("reporte.pdf").className).toContain("font-semibold");
+  expect(within(pdf).getByText("pdf")).toBeVisible();
+  expect(within(pdf).getByText("2 KB").className).toContain("font-medium");
+  expect(within(csv).getByText("3 MB")).toBeVisible();
+  expect(within(pdf).getByText("Archivo seleccionado")).toBeVisible();
+  expect(within(csv).getByText("Archivo seleccionado")).toBeVisible();
+  expect(within(card).queryByRole("button", { name: /Reemplazar/ })).not.toBeInTheDocument();
+});
+
+it("falls back to a generic icon for unknown formats", async () => {
+  render(<Harness initial={[item({ slotId: "other", file: file("raro.bin") })]} />);
+  expect(screen.getByText("raro.bin").closest("li")?.querySelector("[data-file-kind=file]")).not.toBeNull();
 });
