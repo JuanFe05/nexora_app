@@ -74,7 +74,8 @@ it("uses separate query filters and results in every mounted tab", async () => {
     expect(within(filters).getByLabelText("Tipo de registro")).toBeVisible();
     expect(within(filters).getByLabelText("Número de admisión o transacción")).toBeVisible();
     expect(within(filters).getByLabelText("Estado")).toBeVisible();
-    expect(within(filters).queryByLabelText("Empresa / EPS") !== null).toBe(name.source.includes("creadas") || name.source.includes("Historial"));
+    expect(within(filters).queryByLabelText("Empresa / EPS")).toBeNull();
+    expect(within(filters).getByLabelText("Número de admisión o transacción")).toHaveAttribute("autocomplete", "off");
     expect(within(filters).queryByLabelText("Asesor responsable") !== null).toBe(!name.source.includes("creadas"));
     expect(within(filters).getByRole("button", { name: /^Consultar$/ })).toBeVisible();
     expect(within(filters).getByRole("button", { name: "Limpiar" })).toBeVisible();
