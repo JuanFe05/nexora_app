@@ -1,0 +1,23 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
+import { AuxiliarDetailDialog } from "./auxiliar-detail-dialog";
+import { ReturnsList } from "./returns-list";
+
+/** Auxiliar de Facturación: «Devoluciones creadas», «Historial» and «Crear devolución». */
+export function AuxiliarReturns({ openId }: { openId: string | null }) {
+  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<string | null>(openId);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = () => setRefreshKey((value) => value + 1);
+
+  return (
+    <section aria-label="Devoluciones del auxiliar de facturación" className="space-y-6">
+      <ReturnsList title="Devoluciones creadas" view="creadas" detailed statuses={["PENDIENTE", "EN_GESTION", "REENVIADA"]} actionLabel="Consultar"
+        onOpen={setSelected} refreshKey={refreshKey} actions={<Button type="button" onClick={() => setCreating(true)}>Crear devolución</Button>} />
+      <ReturnsList title="Historial" view="historial" detailed statuses={["ACEPTADA", "CERRADA"]} actionLabel="Consultar" onOpen={setSelected} refreshKey={refreshKey} />
+      <AuxiliarCreateDialog open={creating} onOpenChange={setCreating} onCreated={refresh} />
+      <AuxiliarDetailDialog id={selected} onClose={() => setSelected(null)} onChanged={refresh} />
+    </section>
+  );
+}
