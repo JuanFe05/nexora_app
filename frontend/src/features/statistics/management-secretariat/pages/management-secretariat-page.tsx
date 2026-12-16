@@ -212,7 +212,7 @@ export default function ManagementSecretariatPage() {
         onClear={clearResults}
         beforeConsult={
           <>
-            <Button type="button" className="min-w-36" disabled={uploading} aria-busy={uploading} onClick={() => fileInput.current?.click()}>
+            <Button type="button" size="lg" className="min-w-36" disabled={uploading} aria-busy={uploading} onClick={() => fileInput.current?.click()}>
               {uploading && <Spinner aria-hidden="true" role="presentation" />}
               {uploading ? "Cargando CSV…" : "Cargar CSV Ser Laboral"}
             </Button>

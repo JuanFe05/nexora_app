@@ -14,10 +14,10 @@ type ConsultButtonProps = Omit<ComponentProps<typeof Button>, "type" | "children
   icon?: ReactNode;
 };
 
-/** Submit action of a query form. Shared by every module; only the label changes by context. */
+/** Submit action of a query form. Shared by every module; only the label changes by context. Default size `lg` (h-11) matches Input, Select and DateField. */
 export function ConsultButton({ label = "Consultar", busy = false, busyLabel, icon, disabled, ...props }: ConsultButtonProps) {
   return (
-    <Button type="submit" disabled={disabled || busy} aria-busy={busy} {...props}>
+    <Button type="submit" size="lg" disabled={disabled || busy} aria-busy={busy} {...props}>
       {busy ? <Spinner aria-hidden="true" role="presentation" /> : icon}
       {busy && busyLabel ? busyLabel : label}
     </Button>
@@ -36,7 +36,7 @@ type ClearButtonProps = Omit<ComponentProps<typeof Button>, "type" | "children" 
 
 /** Reset action of a query form, always the neutral secondary (outline) style. The caller decides which fields and states it resets. */
 export function ClearButton({ label = "Limpiar", icon, onClear, tooltip, wrapperClassName, ...props }: ClearButtonProps) {
-  const button = <Button type="button" variant="outline" onClick={onClear} {...props}>{icon}{label}</Button>;
+  const button = <Button type="button" variant="outline" size="lg" onClick={onClear} {...props}>{icon}{label}</Button>;
   if (!tooltip) return button;
   return (
     <TooltipProvider>

@@ -108,7 +108,7 @@ export default function GeneralConsumptionPage() {
         if (file) void upload(file);
       }} />
       <ConsumptionFilters consulting={consulting} hasResults={Boolean(applied)} beforeConsult={
-        <Button type="button" className="min-w-36" disabled={uploading} aria-busy={uploading} onClick={() => input.current?.click()}>
+        <Button type="button" size="lg" className="min-w-36" disabled={uploading} aria-busy={uploading} onClick={() => input.current?.click()}>
           {uploading && <Spinner aria-hidden="true" role="presentation" />}
           {uploading ? "Cargando CSV…" : "Cargar CSV Ser Laboral"}
         </Button>
