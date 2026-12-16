@@ -129,6 +129,7 @@ class LoginUseCase:
                 first_name=user.first_name,
                 last_name=user.last_name,
                 password_change_required=user.password_change_required,
+                theme=user.theme,
             ),
         )
 

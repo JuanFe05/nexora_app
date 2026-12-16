@@ -158,6 +158,17 @@ class ProfileService:
         await self._tx.commit()
         return await self.get(principal)
 
+    async def set_theme(self, principal: AuthenticatedPrincipal, theme: str) -> str:
+        """Guarda la apariencia del propio usuario; no toca el resto de su perfil."""
+        try:
+            user = await self._locked_user(principal)
+            await self._users.update_theme(user.id, theme)
+            await self._tx.commit()
+        except Exception:
+            await self._tx.rollback()
+            raise
+        return theme
+
     async def change_password(
         self, principal: AuthenticatedPrincipal, command: PasswordChange
     ) -> None:

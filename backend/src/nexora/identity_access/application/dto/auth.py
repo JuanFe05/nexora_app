@@ -24,6 +24,7 @@ class UserView:
     first_name: str = ""
     last_name: str = ""
     password_change_required: bool = False
+    theme: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

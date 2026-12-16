@@ -20,6 +20,8 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
 from nexora.identity_access.presentation.http.v1.schemas.administration import UserResponse
 from nexora.identity_access.presentation.http.v1.schemas.profile import (
     PasswordUpdate,
+    PreferencesResponse,
+    PreferencesUpdate,
     ProfileResponse,
     ProfileUpdate,
     SessionListResponse,
@@ -74,6 +76,17 @@ async def update_profile(
         ),
     )
     return ProfileResponse.from_detail(detail)
+
+
+@router.patch(
+    "/preferences",
+    response_model=PreferencesResponse,
+    summary="Guardar mis preferencias de apariencia",
+)
+async def update_preferences(
+    body: PreferencesUpdate, principal: PrincipalDep, service: ServiceDep
+) -> PreferencesResponse:
+    return PreferencesResponse(tema=await service.set_theme(principal, body.tema))
 
 
 @router.post(

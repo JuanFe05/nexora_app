@@ -52,6 +52,7 @@ def _usuario(user: UserView) -> UsuarioResponse:
         nombre_completo=user.full_name,
         primer_nombre=user.first_name,
         primer_apellido=user.last_name,
+        tema=user.theme,
     )
 
 

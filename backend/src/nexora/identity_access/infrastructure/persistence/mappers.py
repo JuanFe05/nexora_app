@@ -28,6 +28,7 @@ def user_to_domain(model: UserModel) -> User:
         phone_number=model.phone_number,
         password_changed_at=model.password_changed_at,
         password_change_required=model.password_change_required,
+        theme=model.theme,
     )
 
 
@@ -77,6 +78,7 @@ def user_to_model(user: User) -> UserModel:
         phone_number=user.phone_number,
         password_changed_at=user.password_changed_at,
         password_change_required=user.password_change_required,
+        theme=user.theme,
     )
 
 

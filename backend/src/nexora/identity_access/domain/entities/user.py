@@ -24,6 +24,7 @@ class User:
     phone_number: str | None = None
     password_changed_at: datetime | None = None
     password_change_required: bool = False
+    theme: str | None = None
 
     def __post_init__(self) -> None:
         # Invariante de dominio: ninguna ruta persiste datos personales sin normalizar.

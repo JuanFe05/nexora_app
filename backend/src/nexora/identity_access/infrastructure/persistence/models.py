@@ -28,6 +28,7 @@ class UserModel(Base):
     __tablename__ = "usuario"
     __table_args__ = (
         CheckConstraint("estado IN ('activo', 'inactivo')", name="estado_valido"),
+        CheckConstraint("tema IN ('light', 'dark')", name="tema_valido"),
         {"schema": IAM_SCHEMA},
     )
 
@@ -47,6 +48,7 @@ class UserModel(Base):
     password_change_required: Mapped[bool] = mapped_column(
         "requiere_cambio_contrasena", nullable=False, server_default=false()
     )
+    theme: Mapped[str | None] = mapped_column("tema", String(10))
     created_at: Mapped[datetime] = mapped_column(
         "fecha_creacion", DateTime(timezone=True), nullable=False, server_default=func.now()
     )

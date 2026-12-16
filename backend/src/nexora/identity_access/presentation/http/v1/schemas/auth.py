@@ -35,6 +35,7 @@ class UsuarioResponse(BaseModel):
     nombre_completo: str
     primer_nombre: str
     primer_apellido: str
+    tema: str | None = None
 
 
 class TokenResponse(BaseModel):

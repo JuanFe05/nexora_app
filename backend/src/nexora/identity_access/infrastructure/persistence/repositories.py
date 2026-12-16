@@ -69,6 +69,11 @@ class SqlAlchemyUserRepository:
         model = (await self._session.execute(stmt)).scalar_one_or_none()
         return user_to_domain(model) if model is not None else None
 
+    async def update_theme(self, user_id: UUID, theme: str) -> None:
+        await self._session.execute(
+            update(UserModel).where(UserModel.id == user_id).values(theme=theme)
+        )
+
     async def update_password(
         self, user_id: UUID, password_hash: str, changed_at: datetime, *, change_required: bool
     ) -> None:

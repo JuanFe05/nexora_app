@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -65,6 +65,14 @@ class ProfileUpdate(PatchContract):
         if value is not None and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value) is None:
             raise ValueError("El correo debe tener un formato valido")
         return value
+
+
+class PreferencesUpdate(Contract):
+    tema: Literal["light", "dark"]
+
+
+class PreferencesResponse(Contract):
+    tema: Literal["light", "dark"]
 
 
 class PasswordUpdate(Contract):
