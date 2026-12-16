@@ -14,18 +14,18 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <ThemeProvider>
-        <HelmetProvider>
-          <ToastProvider>
-            <AuthProvider>
+      <AuthProvider>
+        <ThemeProvider>
+          <HelmetProvider>
+            <ToastProvider>
               <SessionExpiryDialog />
               <Suspense fallback={<p role="status" className="p-6 text-gray-700 dark:text-gray-300">Cargando…</p>}>
                 <AppRoutes />
               </Suspense>
-            </AuthProvider>
-          </ToastProvider>
-        </HelmetProvider>
-      </ThemeProvider>
+            </ToastProvider>
+          </HelmetProvider>
+        </ThemeProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

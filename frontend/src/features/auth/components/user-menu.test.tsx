@@ -27,11 +27,11 @@ describe("menú de usuario", () => {
     const { container } = mount();
     const trigger = screen.getByRole("button", { name: /Menú de usuario: ana/ });
     expect(container.querySelector("img")).toBeNull();
+    expect(trigger.querySelector("[data-slot=user-avatar]")).not.toBeNull();
     const avatar = trigger.querySelector('[data-slot="user-avatar"]') as HTMLElement;
     expect(avatar).toHaveTextContent("AG");
     expect(avatar).toHaveAttribute("aria-hidden", "true");
-    expect(avatar).not.toHaveClass("rounded-full");
-    expect(avatar).toHaveClass("size-11", "rounded-[10px]", "bg-brand-50", "text-brand-700", "dark:bg-brand-500/15", "dark:text-brand-300", "border-gray-200", "dark:border-gray-800");
+    expect(avatar).toHaveClass("size-10", "rounded-full", "bg-brand-50", "text-brand-700", "dark:bg-brand-500/15", "dark:text-brand-300", "border-gray-200", "dark:border-gray-800");
     expect(trigger).toHaveTextContent("ana");
     expect(trigger.querySelector("svg[data-menu-chevron]")).toHaveClass("group-data-popup-open:rotate-180");
     await user.click(trigger);
@@ -39,17 +39,18 @@ describe("menú de usuario", () => {
     expect(screen.getAllByText("ana")).toHaveLength(2);
     expect(screen.queryByText("Ana García López")).not.toBeInTheDocument();
     expect(screen.getByText("ana@example.com")).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Configuración de la cuenta" })).toHaveAttribute("href", "/configuracion/perfil");
+    expect(screen.getByRole("menuitem", { name: "Mi perfil" })).toHaveAttribute("href", "/configuracion/perfil");
+    expect(screen.getByRole("menuitem", { name: "Configuración" })).toHaveAttribute("href", "/configuracion/perfil");
     const signOut = screen.getByRole("menuitem", { name: "Cerrar sesión" });
     expect(signOut).toHaveClass("text-red-600", "dark:text-red-400", "hover:bg-red-50", "dark:hover:bg-red-500/10", "data-highlighted:text-red-600", "dark:data-highlighted:text-red-400");
     expect(signOut.querySelector("svg")).toHaveClass("text-red-600", "dark:text-red-400");
-    expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
     for (const item of screen.getAllByRole("menuitem")) {
       expect(item.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       expect(item.querySelector("svg")).toHaveClass("size-6");
     }
     expect(screen.getByRole("menu").querySelector('[data-slot="user-avatar"], img')).toBeNull();
-    expect(screen.queryByText(/perfil|soporte|idioma/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/soporte|idioma/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Cerrar sesión" }));
     expect(logout).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
@@ -80,11 +81,11 @@ describe("menú de usuario", () => {
     mount();
     screen.getByRole("button", { name: /Menú de usuario: ana/ }).focus();
     await user.keyboard("{ArrowDown}");
-    const account = await screen.findByRole("menuitem", { name: "Configuración de la cuenta" });
+    const account = await screen.findByRole("menuitem", { name: "Mi perfil" });
     await waitFor(() => expect(account).toHaveFocus());
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Cerrar sesión" })).toHaveFocus();
-    await user.keyboard("{ArrowUp}{Enter}");
+    await user.keyboard("{ArrowUp}{ArrowUp}{Enter}");
     expect(await screen.findByRole("heading", { name: "Destino perfil" })).toBeInTheDocument();
     expect(logout).not.toHaveBeenCalled();
   });

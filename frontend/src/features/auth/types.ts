@@ -5,6 +5,8 @@ export type AuthUser = {
   nombre_completo: string;
   primer_nombre?: string;
   primer_apellido?: string;
+  /** Preferencia de apariencia guardada en el servidor; ausente/null = predeterminada. */
+  tema?: "light" | "dark" | null;
 };
 
 export type LoginInput = { identificador: string; contrasena: string };

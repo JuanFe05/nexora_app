@@ -9,6 +9,9 @@ export function updateProfile(original: ProfileData, values: ProfileValues): Pro
   return httpClient.patch<Profile>("/profile", { body: changedProfileFields(original, values) });
 }
 
+export const saveThemePreference = (tema: "light" | "dark"): Promise<{ tema: "light" | "dark" }> =>
+  httpClient.patch<{ tema: "light" | "dark" }>("/profile/preferences", { body: { tema } });
+
 export function changePassword(input: PasswordInput): Promise<void> {
   return httpClient.post<void>("/profile/password", { body: { contrasena_actual: input.contrasena_actual, contrasena_nueva: input.contrasena_nueva } });
 }
