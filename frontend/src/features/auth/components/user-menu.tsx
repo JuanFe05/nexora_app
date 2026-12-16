@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { ChevronDownIcon, GearIcon, LogOutIcon, UserIcon } from "@/icons";
+import { UserCog } from "lucide-react";
+import { ChevronDownIcon, LogOutIcon } from "@/icons";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLinkItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "../use-auth";
@@ -20,8 +21,7 @@ export function UserMenu() {
           <p className="wrap-anywhere text-sm font-medium text-gray-800 dark:text-white/90">{user.nombre_usuario}</p>
           <p className="mt-1 wrap-anywhere text-sm text-gray-500 dark:text-gray-400">{user.correo}</p>
         </div>
-        <DropdownMenuLinkItem className="gap-3" render={<Link to="/configuracion/perfil" />}><UserIcon aria-hidden="true" className="size-6 shrink-0 text-gray-500 dark:text-gray-400" />Mi perfil</DropdownMenuLinkItem>
-        <DropdownMenuLinkItem className="gap-3" render={<Link to="/configuracion/perfil" />}><GearIcon aria-hidden="true" className="size-6 shrink-0 text-gray-500 dark:text-gray-400" />Configuración</DropdownMenuLinkItem>
+        <DropdownMenuLinkItem className="gap-3" render={<Link to="/configuracion/perfil" />}><UserCog aria-hidden="true" className="size-6 shrink-0 text-gray-500 dark:text-gray-400" />Perfil y Configuración</DropdownMenuLinkItem>
         <DropdownMenuItem className="gap-3 text-red-600 hover:bg-red-50 data-highlighted:bg-red-50 data-highlighted:text-red-600 dark:text-red-400 dark:hover:bg-red-500/10 dark:data-highlighted:bg-red-500/10 dark:data-highlighted:text-red-400" onClick={() => { void logout(); }}><LogOutIcon aria-hidden="true" className="size-6 shrink-0 text-red-600 dark:text-red-400" />Cerrar sesión</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

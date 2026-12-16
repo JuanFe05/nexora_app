@@ -40,12 +40,14 @@ describe("menú de usuario", () => {
     expect(screen.getAllByText("ana")).toHaveLength(2);
     expect(screen.queryByText("Ana García López")).not.toBeInTheDocument();
     expect(screen.getByText("ana@example.com")).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Mi perfil" })).toHaveAttribute("href", "/configuracion/perfil");
-    expect(screen.getByRole("menuitem", { name: "Configuración" })).toHaveAttribute("href", "/configuracion/perfil");
+    expect(screen.getByRole("menuitem", { name: "Perfil y Configuración" })).toHaveAttribute("href", "/configuracion/perfil");
+    expect(screen.queryByRole("menuitem", { name: "Mi perfil" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Perfil y Configuración", "Cerrar sesión"]);
     const signOut = screen.getByRole("menuitem", { name: "Cerrar sesión" });
     expect(signOut).toHaveClass("text-red-600", "dark:text-red-400", "hover:bg-red-50", "dark:hover:bg-red-500/10", "data-highlighted:text-red-600", "dark:data-highlighted:text-red-400");
     expect(signOut.querySelector("svg")).toHaveClass("text-red-600", "dark:text-red-400");
-    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(2);
     for (const item of screen.getAllByRole("menuitem")) {
       expect(item.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       expect(item.querySelector("svg")).toHaveClass("size-6");
@@ -82,11 +84,11 @@ describe("menú de usuario", () => {
     mount();
     screen.getByRole("button", { name: /Menú de usuario: ana/ }).focus();
     await user.keyboard("{ArrowDown}");
-    const account = await screen.findByRole("menuitem", { name: "Mi perfil" });
+    const account = await screen.findByRole("menuitem", { name: "Perfil y Configuración" });
     await waitFor(() => expect(account).toHaveFocus());
-    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Cerrar sesión" })).toHaveFocus();
-    await user.keyboard("{ArrowUp}{ArrowUp}{Enter}");
+    await user.keyboard("{ArrowUp}{Enter}");
     expect(await screen.findByRole("heading", { name: "Destino perfil" })).toBeInTheDocument();
     expect(logout).not.toHaveBeenCalled();
   });
