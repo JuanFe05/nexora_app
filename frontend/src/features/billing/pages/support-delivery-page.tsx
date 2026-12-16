@@ -17,7 +17,7 @@ import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
 import { errorMessage } from "../sync-format";
-import { supportTypesFor, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
+import { supportTypesFor, MAX_OTHER_SUPPORTS, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
 type Outcome = "idle" | "found" | "not-found" | "error";
 
@@ -41,15 +41,21 @@ export default function SupportDeliveryPage() {
   const canDelete = hasPermission(PERMISSIONS.facturacionSoportesEliminar) && !record?.numero_factura;
   const uploadAllowed = Boolean(record?.elegible) && canSend;
   // One slot per support type. Files are bound to the selected record (kind + id) when sent, never at selection time.
-  const slots = useMemo<FileImportSlot[]>(() => (record ? supportTypesFor(record.tipo) : []).map((type) => {
+  const [extraOthers, setExtraOthers] = useState(0);
+  const storedOthers = record?.soportes.filter((support) => support.tipo_soporte === "OTROS").length ?? 0;
+  const otherCards = Math.min(1 + extraOthers, Math.max(MAX_OTHER_SUPPORTS - storedOthers, 1));
+  const canAddOther = uploadAllowed && storedOthers + otherCards < MAX_OTHER_SUPPORTS;
+  // One single-file card per support. «OTROS» repeats as independent cards (ids OTROS, OTROS:2, OTROS:3), all titled «OTROS».
+  const slots = useMemo<FileImportSlot[]>(() => (record ? supportTypesFor(record.tipo) : []).flatMap((type) => {
     const stored = record?.soportes.filter((support) => support.tipo_soporte === type.code).length ?? 0;
-    return {
-      id: type.code, title: type.code, subtitle: type.label, ariaLabel: `${type.code} – ${type.label}`,
+    const ids = type.code === "OTROS" ? Array.from({ length: otherCards }, (_, index) => (index === 0 ? "OTROS" : `OTROS:${index + 1}`)) : [type.code];
+    return ids.map((id) => ({
+      id, title: type.code, subtitle: type.label, ariaLabel: `${type.code} – ${type.label}`,
       inputLabel: `Seleccionar PDF para ${type.code}`, selectLabel: `Seleccionar archivo PDF de ${type.code}`,
-      accept: [".pdf"], maxFiles: type.maxFiles > 1 ? Math.max(type.maxFiles - stored, 1) : 1, maxBytes: record?.limite_bytes,
-      required: type.required, satisfied: stored > 0, disabled: !uploadAllowed || (type.maxFiles > 1 && stored >= type.maxFiles),
-    };
-  }), [record, uploadAllowed]);
+      accept: [".pdf"], maxFiles: 1, maxBytes: record?.limite_bytes,
+      required: type.required, satisfied: stored > 0, disabled: !uploadAllowed || (type.code === "OTROS" && stored >= MAX_OTHER_SUPPORTS),
+    }));
+  }), [record, uploadAllowed, otherCards]);
   const files = useFileImport({ slots, validateContent: (file, slot) => validatePdf(file, slot.maxBytes ?? Number.MAX_SAFE_INTEGER) });
   const items = files.items;
 
@@ -61,6 +67,7 @@ export default function SupportDeliveryPage() {
     setOutcome("idle");
     lastQuery.current = { kind, number };
     files.clear();
+    setExtraOthers(0);
     try {
       setRecord(await searchSupportRecord(kind, number));
       setOutcome("found");
@@ -77,6 +84,7 @@ export default function SupportDeliveryPage() {
     setOutcome("idle");
     lastQuery.current = null;
     files.clear();
+    setExtraOthers(0);
   }
 
   async function refresh(current: SupportRecord) {
@@ -106,7 +114,7 @@ export default function SupportDeliveryPage() {
       for (const item of targets) {
         files.patch(item.id, { status: "uploading", message: undefined });
         try {
-          await uploadSupport(record.tipo, record.id, item.slotId as SupportTypeCode, item.file);
+          await uploadSupport(record.tipo, record.id, item.slotId.split(":")[0] as SupportTypeCode, item.file);
           stored += 1;
           files.patch(item.id, { status: "success", message: "Enviado y almacenado correctamente." });
         } catch (cause) {
@@ -192,10 +200,10 @@ export default function SupportDeliveryPage() {
           <Card aria-label="Carga de soportes">
             <FileImport
               title="Carga de soportes" description={`Solo PDF, máximo ${formatSize(record.limite_bytes)} por archivo.`}
-              context={[{ label: record.tipo === "admision" ? "Admisión" : "Transacción", value: record.numero }, { label: "Paciente", value: record.paciente }]}
               slots={slots} items={items} columns={4} disabled={!uploadAllowed} pending={sending}
               onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove} onReplace={(id, file) => void files.replace(id, file)}
-              onRetry={(item) => void send([item])} onSubmit={() => setConfirmOpen(true)} onCancel={files.clear}
+              onRetry={(item) => void send([item])} onSubmit={() => setConfirmOpen(true)} onCancel={() => { files.clear(); setExtraOthers(0); }}
+              afterCards={canAddOther ? <Button type="button" variant="outline" size="sm" disabled={sending} onClick={() => setExtraOthers((count) => count + 1)}>Agregar otro documento</Button> : undefined}
               submitLabel="Enviar soportes" pendingLabel="Enviando…" cancelLabel="Limpiar selección"
             />
           </Card>
@@ -203,7 +211,7 @@ export default function SupportDeliveryPage() {
         </>
       )}
       <ConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!sending) setConfirmOpen(open); }} title="Confirmar envío de soportes"
-        description={<ul className="list-disc ps-5">{files.pending.map((item) => <li key={item.id}>{item.slotId}: {item.file.name} ({formatSize(item.file.size)})</li>)}</ul>}
+        description={<ul className="list-disc ps-5">{files.pending.map((item) => <li key={item.id}>{item.slotId.split(":")[0]}: {item.file.name} ({formatSize(item.file.size)})</li>)}</ul>}
         confirmLabel="Enviar" pending={sending} pendingLabel="Enviando…" onConfirm={() => void send(files.pending)} />
       <ConfirmDialog open={toDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }} title="Eliminar soporte"
         description={`¿Eliminar ${toDelete?.nombre_archivo ?? "el soporte"} del almacenamiento?`} variant="danger" confirmLabel="Eliminar"

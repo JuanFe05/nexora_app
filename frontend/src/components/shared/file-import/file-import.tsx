@@ -30,6 +30,8 @@ export type FileImportProps = {
   /** Shown above the cards (eligibility notices, instructions). */
   notice?: ReactNode;
   footerNote?: ReactNode;
+  /** Rendered right after the cards (for example an «add another» action). */
+  afterCards?: ReactNode;
   submitLabel?: string;
   pendingLabel?: string;
   cancelLabel?: string;
@@ -45,7 +47,7 @@ const columnClasses = { 1: "", 2: "md:grid-cols-2", 3: "md:grid-cols-2 xl:grid-c
 /** Global file import panel: cards per document field, per-file states and one pair of actions. */
 export function FileImport({
   title = "Importar archivos", description = "Selecciona los archivos que deseas importar. Cada archivo se procesa por separado.", icon, context, slots, items,
-  onAdd, onRemove, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote,
+  onAdd, onRemove, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote, afterCards,
   submitLabel = "Importar archivos", pendingLabel = "Importando…", cancelLabel = "Cancelar", columns, headingComponents, className,
 }: FileImportProps) {
   const { Title, Description } = headingComponents ?? { Title: "h2", Description: "p" };
@@ -79,6 +81,7 @@ export function FileImport({
           <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} onReplace={onReplace} />
         ))}
       </div>
+      {afterCards && <div className="flex">{afterCards}</div>}
       {footerNote && <div className="text-xs leading-5 text-gray-500 dark:text-gray-400">{footerNote}</div>}
       <footer className="flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
         <p role="status" className={cn("text-xs", invalid > 0 ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400")}>

@@ -207,10 +207,7 @@ it("muestra los valores de la programación y cambia a inactiva al actualizar", 
   expect(card.getByText("Reconciliación")).toBeVisible();
   expect(card.getByText("Reconciliación por hash")).toBeVisible();
   expect(card.getByText("02/06/2026 06:00:00 a. m.")).toBeVisible();
-  const result = within(screen.getByRole("region", { name: "Último resultado exitoso" }));
-  for (const [label, value] of [["Nuevos", "3"], ["Modificados", "4"], ["Sin cambios", "5"], ["Eliminados", "6"], ["Errores", "7"]]) {
-    expect(result.getByText(label).nextElementSibling).toHaveTextContent(value);
-  }
+  expect(screen.queryByRole("region", { name: "Último resultado exitoso" })).not.toBeInTheDocument();
   expect(screen.queryByText(/de solapamiento/)).not.toBeInTheDocument();
   scheduleStatus = "INACTIVA";
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Actualizar" })); });

@@ -5,7 +5,6 @@ import type { SyncSchedule } from "../sync-types";
 
 const modeLabels = { INICIAL: "Inicial", INCREMENTAL: "Incremental", RECONCILIACION: "Reconciliación" };
 const strategyLabels = { RECONCILIACION_HASH: "Reconciliación por hash", CHANGE_TRACKING: "Change Tracking" };
-const resultCounters = [["nuevos", "Nuevos"], ["modificados", "Modificados"], ["sin_cambios", "Sin cambios"], ["eliminados", "Eliminados"], ["errores", "Errores"]] as const;
 
 export function SyncScheduleCard({ schedule, loading, error }: { schedule?: SyncSchedule; loading: boolean; error?: string }) {
   const active = schedule?.estado === "ACTIVA";
@@ -30,20 +29,6 @@ export function SyncScheduleCard({ schedule, loading, error }: { schedule?: Sync
         </>
       )}
     </Card>
-    {schedule && (
-      <Card role="region" aria-labelledby="billing-sync-result" size="sm" className="gap-3 text-sm text-gray-700 dark:text-gray-300">
-        <h2 id="billing-sync-result" className="text-lg font-semibold text-gray-800 dark:text-white/90">Último resultado exitoso</h2>
-        {!schedule.ultimo_resultado && <p className="text-xs text-gray-500 dark:text-gray-400">Aún no hay resultados de una ejecución exitosa.</p>}
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          {resultCounters.map(([field, label]) => (
-            <div key={field} className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-800 dark:bg-white/5">
-              <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</dt>
-              <dd className="mt-1 text-xl font-semibold text-gray-800 dark:text-white/90">{schedule.ultimo_resultado?.[field] ?? "—"}</dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
-    )}
     </div>
   );
 }

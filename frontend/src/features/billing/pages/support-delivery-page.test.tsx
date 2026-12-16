@@ -213,17 +213,14 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
 });
 
-it("shows the selected record as context of the upload and binds files to it", async () => {
+it("binds files to the selected record without repeating admission and patient in the upload", async () => {
   const user = userEvent.setup();
   vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s1", nombre_archivo: "HEV_79307.pdf" });
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
   await search(user);
   await screen.findByRole("heading", { name: "Admisión 79307" });
-  const context = within(screen.getByLabelText("Contexto de la carga"));
-  expect(context.getByText("Admisión:")).toBeVisible();
-  expect(context.getByText("79307")).toBeVisible();
-  expect(context.getByText("Sari Alegria")).toBeVisible();
+  expect(screen.queryByLabelText("Contexto de la carga")).not.toBeInTheDocument();
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
@@ -329,4 +326,27 @@ it("does not allow sending until every mandatory support is attached", async () 
   expect(screen.getByText(/Falta adjuntar los documentos obligatorios: CRC/)).toBeVisible();
   await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeEnabled();
+});
+
+it("adds up to two independent OTROS cards, all titled OTROS, and sends each file as OTROS", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s", nombre_archivo: "x.pdf" });
+  vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: "Agregar otro documento" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/OTRO \d/)).not.toBeInTheDocument();
+  const inputs = screen.getAllByLabelText("Seleccionar PDF para OTROS");
+  await user.upload(inputs[0], pdf("1", "a.pdf"));
+  await user.upload(inputs[1], pdf("2", "b.pdf"));
+  await user.upload(inputs[2], pdf("3", "c.pdf"));
+  await attachMandatory(user);
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(vi.mocked(api.uploadSupport).mock.calls.filter((call) => call[2] === "OTROS")).toHaveLength(3));
 });
