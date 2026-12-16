@@ -2,6 +2,7 @@ import ThemeToggleButton from "@/components/shared/header/theme-toggler";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
 import { env } from "@/config/env";
+import { NotificationsBell } from "@/features/billing/components/notifications-bell";
 import { UserMenu } from "@/features/auth/components/user-menu";
 import { MenuTwoIcon, XIcon } from "@/icons";
 import { Link } from "react-router";
@@ -16,6 +17,7 @@ export default function AppHeader() {
         </Button>
         <Link to="/" className="text-title-sm font-semibold text-gray-800 xl:hidden dark:text-white/90">{env.appName}</Link>
         <div className="ms-auto flex items-center gap-2">
+          <NotificationsBell />
           <ThemeToggleButton />
           <UserMenu />
         </div>
