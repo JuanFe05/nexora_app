@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from nexora.billing.application.ports import Catalog
+from nexora.billing.application.queries import presented_record
 from nexora.billing.application.supports import SupportError, SupportService, eligibility
 from nexora.billing.infrastructure.repositories.storage import SqlAlchemyStorageRepository
 from nexora.billing.infrastructure.repositories.supports import KINDS, Kind, SupportRepository
@@ -88,10 +90,13 @@ async def _build(
 ) -> dict[str, object]:
     supports = await repo.list_supports(kind, record["id"])  # type: ignore[arg-type]
     reason = eligibility(record, kind.slug)
+    shown = presented_record(
+        record, Catalog.TRANSACTIONS if kind.slug == "transaccion" else Catalog.ADMISSIONS
+    )
     iso = lambda value: value.isoformat() if value else None  # noqa: E731
     return {
         **{
-            k: record[k]
+            k: shown[k]
             for k in (
                 "id",
                 "numero",
@@ -180,7 +185,12 @@ async def upload(
         content.extend(block)
     try:
         result = await service.upload(
-            kind, record_id, soporte.upper(), nombre, bytes(content), principal.user.id,
+            kind,
+            record_id,
+            soporte.upper(),
+            nombre,
+            bytes(content),
+            principal.user.id,
             deliver=entregar,
         )
         await session.commit()

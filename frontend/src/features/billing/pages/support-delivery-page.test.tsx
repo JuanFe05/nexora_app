@@ -323,7 +323,7 @@ it("does not allow sending until every mandatory support is attached", async () 
   await screen.findByRole("heading", { name: "Admisión 79307" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
-  expect(screen.getByText(/Falta adjuntar los documentos obligatorios: CRC/)).toBeVisible();
+  expect(screen.queryByText(/Falta adjuntar/)).not.toBeInTheDocument();
   await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeEnabled();
 });
@@ -349,4 +349,28 @@ it("adds up to two independent OTROS cards, all titled OTROS, and sends each fil
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(vi.mocked(api.uploadSupport).mock.calls.filter((call) => call[2] === "OTROS")).toHaveLength(3));
+});
+
+it("states format and size once and cancels extra OTROS cards (empty at once, with a file after confirming)", async () => {
+  const user = userEvent.setup();
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  expect(screen.getByText(/^Formato aceptado: PDF, máximo .* por archivo\.$/)).toBeVisible();
+  expect(screen.queryByText(/·\s*Máximo/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Eliminar categoría/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  expect(screen.queryByRole("button", { name: "Agregar otro documento" })).not.toBeInTheDocument();
+  const inputs = screen.getAllByLabelText("Seleccionar PDF para OTROS");
+  await user.upload(inputs[1], pdf("1", "a.pdf"));
+  await user.click(screen.getAllByRole("button", { name: "Eliminar categoría OTROS" })[0]);
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Eliminar categoría" }));
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(3);
+  await user.click(screen.getAllByRole("button", { name: "Eliminar categoría OTROS" })[0]);
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(2);
 });

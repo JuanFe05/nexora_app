@@ -3,6 +3,7 @@ import { FileUp, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/utils";
+import { FileImportAddCard, type FileImportAddCardProps } from "./add-card";
 import { FileImportCard } from "./file-import-card";
 import type { FileImportItem, FileImportSlot } from "./types";
 import { isPending } from "./validation";
@@ -17,6 +18,8 @@ export type FileImportProps = {
   items: readonly FileImportItem[];
   onAdd: (slotId: string, files: File[]) => void;
   onRemove: (id: string) => void;
+  /** Removes a whole card flagged `removable` (distinct from `onRemove`, which only drops one file). */
+  onRemoveSlot?: (slotId: string) => void;
   /** Replaces one file of a multi-file slot with a newly picked one (validated like any selection). */
   onReplace?: (id: string, file: File) => void;
   /** Processes only that failed item again. Omit to hide «Reintentar». */
@@ -30,6 +33,10 @@ export type FileImportProps = {
   /** Shown above the cards (eligibility notices, instructions). */
   notice?: ReactNode;
   footerNote?: ReactNode;
+  /** Hides the "missing required documents" hint (the submit rule is unchanged). */
+  hideMissingHint?: boolean;
+  /** «Add another» tile rendered as one more cell of the card grid, after the last card. Omit to hide it. */
+  addCard?: FileImportAddCardProps;
   /** Rendered right after the cards (for example an «add another» action). */
   afterCards?: ReactNode;
   submitLabel?: string;
@@ -47,7 +54,7 @@ const columnClasses = { 1: "", 2: "md:grid-cols-2", 3: "md:grid-cols-2 xl:grid-c
 /** Global file import panel: cards per document field, per-file states and one pair of actions. */
 export function FileImport({
   title = "Importar archivos", description = "Selecciona los archivos que deseas importar. Cada archivo se procesa por separado.", icon, context, slots, items,
-  onAdd, onRemove, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote, afterCards,
+  onAdd, onRemove, onRemoveSlot, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote, hideMissingHint = false, addCard, afterCards,
   submitLabel = "Importar archivos", pendingLabel = "Importando…", cancelLabel = "Cancelar", columns, headingComponents, className,
 }: FileImportProps) {
   const { Title, Description } = headingComponents ?? { Title: "h2", Description: "p" };
@@ -78,14 +85,15 @@ export function FileImport({
       {notice}
       <div className={cn("grid items-stretch gap-4", columnClasses[cols])}>
         {slots.map((slot) => (
-          <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} onReplace={onReplace} />
+          <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} onReplace={onReplace} onRemoveSlot={onRemoveSlot} />
         ))}
+        {addCard && <FileImportAddCard {...addCard} disabled={addCard.disabled || locked} />}
       </div>
       {afterCards && <div className="flex">{afterCards}</div>}
       {footerNote && <div className="text-xs leading-5 text-gray-500 dark:text-gray-400">{footerNote}</div>}
       <footer className="flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
         <p role="status" className={cn("text-xs", invalid > 0 ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400")}>
-          {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : missing.length > 0 ? `Falta adjuntar los documentos obligatorios: ${missing.map((slot) => slot.title).join(", ")}.` : summary || "Aún no hay archivos válidos para importar."}
+          {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : missing.length > 0 && !hideMissingHint ? `Falta adjuntar los documentos obligatorios: ${missing.map((slot) => slot.title).join(", ")}.` : summary || "Aún no hay archivos válidos para importar."}
         </p>
         <div className="flex flex-col-reverse gap-3 sm:flex-row">
           {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}

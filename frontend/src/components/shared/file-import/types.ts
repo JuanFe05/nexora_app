@@ -38,6 +38,10 @@ export type FileImportSlot = {
   maxBytes?: number;
   /** Overrides the automatic hint ("Formatos aceptados: PDF · Máximo 20 MB"). */
   hint?: string;
+  /** Hides the per-card format/size hint (the owner states it once, for example in the panel description). */
+  hideHint?: boolean;
+  /** Shows «Eliminar categoría» on the card; the owner decides what removing the whole card means. */
+  removable?: boolean;
   icon?: ReactNode;
   /** Accessible name of the section (defaults to `title`). */
   ariaLabel?: string;

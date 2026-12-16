@@ -5,13 +5,13 @@ from datetime import date
 from uuid import UUID
 
 from nexora.billing.application.ports import BillingReadRepository, Catalog, ReadPage
-from nexora.billing.domain.management_status import displayed_management_status
+from nexora.billing.domain.management_status import displayed_management_status, has_invoice
 
 OPERATIONAL = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}
 EXPORT_BLOCK = 1000
 
 
-def _presented(row: Mapping[str, object]) -> dict[str, object]:
+def presented_record(row: Mapping[str, object], catalog: Catalog) -> dict[str, object]:
     """Applies the invoice → Entregado display rule; the stored status stays untouched."""
     data = dict(row)
     code = str(data.pop("estado_gestion_codigo"))
@@ -20,7 +20,15 @@ def _presented(row: Mapping[str, object]) -> dict[str, object]:
         code, invoice if isinstance(invoice, str) else None
     )
     source = data.get("estado_origen")
-    if isinstance(source, str) and source.strip().upper() == "CERRADO":
+    normalized = source.strip().upper() if isinstance(source, str) else ""
+    if catalog == Catalog.TRANSACTIONS and has_invoice(
+        invoice if isinstance(invoice, str) else None
+    ):
+        data["estado_gestion"] = "Entregado"  # An invoice number always wins for transactions.
+    elif catalog == Catalog.TRANSACTIONS and normalized in {"ANULADO", "CERRADO"}:
+        # Without invoice, transactions mirror the source: ANULADO -> Anulado, CERRADO -> Pendiente.
+        data["estado_gestion"] = "Anulado" if normalized == "ANULADO" else "Pendiente"
+    elif normalized == "CERRADO":
         data["estado_gestion"] = "No facturable"
     return data
 
@@ -51,7 +59,9 @@ class BillingQueries:
             date_to=date_to if ranged else None,
         )
         if catalog in OPERATIONAL:
-            return ReadPage([_presented(row) for row in page.items], page.total, limit, offset)
+            return ReadPage(
+                [presented_record(row, catalog) for row in page.items], page.total, limit, offset
+            )
         return page
 
     async def export_catalog(

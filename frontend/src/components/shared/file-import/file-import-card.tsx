@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FileText, Upload } from "lucide-react";
+import { FileText, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils";
@@ -17,6 +17,8 @@ export type FileImportCardProps = {
   onRetry?: (item: FileImportItem) => void;
   /** Replaces one file of a multi-file slot (single-file slots replace through `onAdd`). */
   onReplace?: (id: string, file: File) => void;
+  /** Removes the whole card (only offered when `slot.removable`). */
+  onRemoveSlot?: (slotId: string) => void;
 };
 
 const states = {
@@ -37,7 +39,7 @@ function cardState(items: readonly FileImportItem[]): keyof typeof states {
 }
 
 /** One upload area: dashed drop zone while empty, informative file tiles once files are selected. */
-export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, onReplace }: FileImportCardProps) {
+export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, onReplace, onRemoveSlot }: FileImportCardProps) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const maxFiles = slot.maxFiles ?? 1;
@@ -46,7 +48,7 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
   const disabled = locked || Boolean(slot.disabled);
   const full = items.filter((item) => item.status !== "invalid").length >= maxFiles;
   const showZone = single ? items.length === 0 : !full;
-  const hintId = `file-import-${slot.id}-hint`;
+  const hintId = slot.hideHint ? undefined : `file-import-${slot.id}-hint`;
   const accept = slot.accept.join(",");
   const inputLabel = slot.inputLabel ?? `Archivo de ${slot.title}`;
   const selectLabel = slot.selectLabel ?? `Seleccionar archivo para ${slot.title}`;
@@ -65,9 +67,12 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{slot.title}{slot.required !== undefined && <span className="ms-2 text-xs font-normal text-gray-500 dark:text-gray-400">({slot.required ? "Obligatorio" : "Opcional"})</span>}</h3>
           {slot.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{slot.subtitle}</p>}
-          <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>
+          {!slot.hideHint && <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>}
         </div>
         {items.length === 0 && <Badge variant={state.variant} className="shrink-0">{state.text}</Badge>}
+        {slot.removable && onRemoveSlot && (
+          <Button type="button" variant="ghost" size="icon-sm" className="-mt-1 -me-1 shrink-0 rounded-full text-gray-400 hover:text-red-600 dark:hover:text-red-400" disabled={locked} aria-label={`Eliminar categoría ${slot.title}`} title="Eliminar categoría" onClick={() => onRemoveSlot(slot.id)}><Trash2 aria-hidden="true" /></Button>
+        )}
       </header>
       <input ref={input} type="file" accept={accept} multiple={!single} aria-label={inputLabel} aria-describedby={hintId} disabled={disabled} tabIndex={-1} className="sr-only" onChange={(event) => pick(event.target.files)} />
       {showZone && (

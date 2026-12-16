@@ -17,7 +17,7 @@ from nexora.billing.application.storage import (
     support_file_name,
     validate_pdf,
 )
-from nexora.billing.domain.management_status import ManagementStatus
+from nexora.billing.domain.management_status import ManagementStatus, has_invoice
 from nexora.document_storage.domain.location import InvalidLocationError, StorageLocation
 from nexora.document_storage.domain.ports import DocumentExistsError, StorageUnavailableError
 
@@ -54,6 +54,8 @@ class SupportError(Exception):
 
 def eligibility(record: Mapping[str, object], kind_slug: str = "admision") -> str | None:
     """Reason the record cannot receive supports, or None when it is eligible."""
+    if has_invoice(record.get("numero_factura")):  # type: ignore[arg-type]
+        return "El registro está facturado en el sistema de origen."
     code = str(record["estado_gestion_codigo"])
     if code not in ELIGIBLE:
         return _BLOCKED.get(code, "El estado de gestión del registro no permite cargar soportes.")
