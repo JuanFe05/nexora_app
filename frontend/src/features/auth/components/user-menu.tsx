@@ -10,8 +10,8 @@ export function UserMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`Menú de usuario: ${user.nombre_usuario}`} className="group flex min-h-11 min-w-0 items-center gap-3 rounded-full pe-2 text-sm text-gray-700 outline-none hover:bg-gray-100 focus-visible:ring-3 focus-visible:ring-brand-400 dark:text-gray-300 dark:hover:bg-gray-800">
-        <UserAvatar firstName={user.primer_nombre} lastName={user.primer_apellido} fallback={user.nombre_usuario} className="size-10 text-sm" />
+      <DropdownMenuTrigger aria-label={`Menú de usuario: ${user.nombre_usuario}`} className="group flex min-h-11 min-w-0 items-center gap-3 rounded-[10px] pe-2 text-sm text-gray-700 outline-none hover:bg-gray-100 focus-visible:ring-3 focus-visible:ring-brand-400 dark:text-gray-300 dark:hover:bg-gray-800">
+        <UserAvatar firstName={user.primer_nombre} lastName={user.primer_apellido} fallback={user.nombre_usuario} className="size-11 rounded-[10px] border-gray-300 text-sm shadow-theme-xs dark:border-gray-700" />
         <span className="hidden max-w-40 truncate font-medium sm:block">{user.nombre_usuario}</span>
         <ChevronDownIcon aria-hidden="true" data-menu-chevron className="-ms-2 size-5 shrink-0 transition-transform group-data-popup-open:rotate-180" />
       </DropdownMenuTrigger>

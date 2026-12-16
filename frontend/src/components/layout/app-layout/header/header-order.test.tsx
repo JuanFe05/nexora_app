@@ -20,5 +20,5 @@ it("ordena los controles apariencia → notificaciones → perfil y la campana m
   const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   expect(follows(theme, bell)).toBe(true);
   expect(follows(bell, menu)).toBe(true);
-  for (const cls of ["size-11", "rounded-[10px]"]) { expect(bell).toHaveClass(cls); expect(theme).toHaveClass(cls); }
+  for (const cls of ["size-11", "rounded-[10px]"]) { expect(bell).toHaveClass(cls); expect(theme).toHaveClass(cls); expect(menu.querySelector('[data-slot="user-avatar"]')).toHaveClass(cls); }
 });

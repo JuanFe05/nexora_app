@@ -31,7 +31,8 @@ describe("menú de usuario", () => {
     const avatar = trigger.querySelector('[data-slot="user-avatar"]') as HTMLElement;
     expect(avatar).toHaveTextContent("AG");
     expect(avatar).toHaveAttribute("aria-hidden", "true");
-    expect(avatar).toHaveClass("size-10", "rounded-full", "bg-brand-50", "text-brand-700", "dark:bg-brand-500/15", "dark:text-brand-300", "border-gray-200", "dark:border-gray-800");
+    expect(avatar).toHaveClass("size-11", "rounded-[10px]", "border-gray-300", "dark:border-gray-700", "bg-brand-50", "text-brand-700", "dark:bg-brand-500/15", "dark:text-brand-300");
+    expect(avatar).not.toHaveClass("rounded-full", "size-10");
     expect(trigger).toHaveTextContent("ana");
     expect(trigger.querySelector("svg[data-menu-chevron]")).toHaveClass("group-data-popup-open:rotate-180");
     await user.click(trigger);
