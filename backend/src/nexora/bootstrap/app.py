@@ -10,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from nexora.billing.presentation.http.v1.notifications_router import notifications_router
+from nexora.billing.presentation.http.v1.returns_router import returns_router
 from nexora.billing.presentation.http.v1.router import MANUAL_SYNC_ROUTE, billing_router
 from nexora.billing.presentation.http.v1.storage_router import storage_router
 from nexora.billing.presentation.http.v1.supports_router import supports_router
@@ -208,6 +210,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(billing_router, prefix=settings.api_prefix)
     app.include_router(storage_router, prefix=settings.api_prefix)
     app.include_router(supports_router, prefix=settings.api_prefix)
+    app.include_router(returns_router, prefix=settings.api_prefix)
+    app.include_router(notifications_router, prefix=settings.api_prefix)
     app.include_router(statistics_router, prefix=settings.api_prefix)
     app.include_router(vital_signs_router, prefix=settings.api_prefix)
     app.include_router(admissions_router, prefix=settings.api_prefix)

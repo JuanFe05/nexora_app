@@ -118,8 +118,8 @@ def test_empty_page(http, path, params):
 def test_openapi_lists_protected_operations_with_typed_responses(http):
     client, _, _ = http
     schema = client.get("/openapi.json").json()
-    # Storage and supports have their own routers and integration tests.
-    own = ("/billing/storage", "/billing/supports")
+    # Storage, supports and returns have their own routers and integration tests.
+    own = ("/billing/storage", "/billing/supports", "/billing/returns")
     paths = {
         path: operations
         for path, operations in schema["paths"].items()
