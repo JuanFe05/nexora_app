@@ -45,7 +45,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("auxiliar sees the created returns table and marks the resent ones pending review", async () => {
   mountAux();
-  const table = await screen.findByRole("table", { name: "Devoluciones creadas" });
+  const [table] = await screen.findAllByRole("table", { name: "Resultados" });
   expect(within(table).getByText("Número de factura")).toBeVisible();
   expect(within(table).getByText("Asignado a")).toBeVisible();
   expect(within(table).getByText("Pendiente de revisión")).toBeVisible();
@@ -61,7 +61,7 @@ it("auxiliar cannot confirm a return while a selected document has no observatio
   await user.click(await screen.findByRole("button", { name: "Crear devolución" }));
   await user.click(screen.getByRole("combobox", { name: "Tipo de registro" }));
   await user.click(await screen.findByRole("option", { name: "Admisión" }));
-  await user.type(screen.getByLabelText("Número de admisión o transacción"), "79308");
+  await user.type(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción"), "79308");
   await user.click(screen.getByRole("button", { name: "Consultar" }));
   await user.click(await screen.findByRole("checkbox", { name: "Devolver HEV" }));
   await user.click(screen.getByRole("checkbox", { name: "Devolver CRC" }));
@@ -104,7 +104,7 @@ it("advisor lists only the compact columns and sees only returned documents", as
   vi.mocked(api.listReturns).mockResolvedValue(page([{ ...row, estado: "PENDIENTE" }]));
   vi.mocked(api.getReturn).mockResolvedValue(detail("PENDIENTE"));
   render(<ToastProvider><AdvisorReturns openId={null} /></ToastProvider>);
-  const table = await screen.findByRole("table", { name: "Mis devoluciones" });
+  const [table] = await screen.findAllByRole("table", { name: "Resultados" });
   expect(within(table).queryByText("Asignado a")).not.toBeInTheDocument();
   await user.click(within(table).getByRole("button", { name: /Gestionar admisión 79308/ }));
   const list = await screen.findByRole("list", { name: "Documentos devueltos" });

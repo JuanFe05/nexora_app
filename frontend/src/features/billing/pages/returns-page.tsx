@@ -51,13 +51,13 @@ export default function ReturnsPage() {
       .catch(() => { if (!controller.signal.aborted) setError("No se pudieron cargar los asesores."); });
     return () => controller.abort();
   }, [auxiliar]);
-  return <>
+  return <div className="min-w-0 space-y-6">
     <PageMeta description={description} />
     <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
     {error && <InlineAlert variant="error">{error}</InlineAlert>}
     {visible.length > 0 && <Tabs defaultValue={visible[0].view}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
-      {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted>
+      {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
         <ReturnsList {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
           onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} refreshKey={revision}
           advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
@@ -67,5 +67,5 @@ export default function ReturnsPage() {
     {auxiliar && <><AuxiliarCreateDialog open={creating} onOpenChange={setCreating} onCreated={refresh} />
       <AuxiliarDetailDialog id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
     {advisor && <AdvisorDetailDialog id={selectedAdvisor} onClose={() => setSelectedAdvisor(null)} onChanged={refresh} />}
-  </>;
+  </div>;
 }

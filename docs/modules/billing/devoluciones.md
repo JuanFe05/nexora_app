@@ -18,6 +18,13 @@ El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaci
 La pantalla utiliza pestañas de línea: el permiso crear muestra **Devoluciones creadas** y
 **Historial**; corregir muestra **Mis devoluciones** y **Gestionadas**; ambos muestran las cuatro.
 Cada panel conserva filtros borrador/aplicados, resultados y página al cambiar de pestaña.
+Cada pestaña muestra una tarjeta **Filtros de consulta** y una tabla **Resultados**, con el mismo
+formulario y cuadrícula adaptable de Informes → Facturas Detalladas. Los campos tienen etiquetas
+visibles: Tipo de registro, Número de admisión o transacción, Estado, Fecha inicial y Fecha final;
+Devoluciones creadas e Historial incluyen Empresa / EPS. Asesor responsable se muestra en Historial
+y, para supervisores con ambos permisos, en Mis devoluciones y Gestionadas. Consultar y Limpiar
+pertenecen al formulario; **Crear devolución** aparece solo en el encabezado de Resultados de
+Devoluciones creadas, junto a los controles globales de la tabla.
 Consultar aplica los filtros; Limpiar los reinicia. Las tablas usan paginación global con 10
 registros inicialmente y tamaños 10/25/50/100.
 

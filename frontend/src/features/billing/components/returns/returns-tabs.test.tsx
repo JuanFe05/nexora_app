@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -47,17 +47,48 @@ it.each(["REENVIADA", "ACEPTADA"] as const)("refreshes counters and all lists af
 it("keeps draft and applied filters independently without fetching on tab switches; admin filters by advisor", async () => {
   permissions = [create, correct]; const user = userEvent.setup(); mount();
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
-  await user.type(screen.getByLabelText("Devoluciones creadas: Número"), "123");
+  await user.type(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción"), "123");
   await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", numero: "123" }), expect.any(AbortSignal)));
   const calls = vi.mocked(api.listReturns).mock.calls.length;
   await user.click(screen.getByRole("tab", { name: /Mis devoluciones/ }));
-  expect(screen.getByLabelText("Mis devoluciones: Número")).toHaveValue("");
-  await user.click(screen.getByRole("combobox", { name: "Mis devoluciones: Asesor responsable" }));
+  expect(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción")).toHaveValue("");
+  await user.click(screen.getByRole("combobox", { name: "Asesor responsable" }));
   await user.click(await screen.findByRole("option", { name: "Advisor One" }));
   await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "mias", asesor: "a1" }), expect.any(AbortSignal)));
   await user.click(screen.getByRole("tab", { name: /Devoluciones creadas/ }));
-  expect(screen.getByLabelText("Devoluciones creadas: Número")).toHaveValue("123");
+  expect(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción")).toHaveValue("123");
   expect(api.listReturns).toHaveBeenCalledTimes(calls + 1);
+});
+
+it("uses separate query filters and results in every mounted tab", async () => {
+  permissions = [create, correct]; const user = userEvent.setup(); mount();
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
+  for (const name of [/Devoluciones creadas/, /Historial/, /Mis devoluciones/, /Gestionadas/]) {
+    await user.click(screen.getByRole("tab", { name }));
+    const panel = within(screen.getByRole("tabpanel"));
+    const filters = panel.getByRole("form", { name: "Filtros de consulta" });
+    expect(within(filters).getByLabelText("Fecha inicial")).toBeVisible();
+    expect(within(filters).getByLabelText("Fecha final")).toBeVisible();
+    expect(within(filters).getByLabelText("Tipo de registro")).toBeVisible();
+    expect(within(filters).getByLabelText("Número de admisión o transacción")).toBeVisible();
+    expect(within(filters).getByLabelText("Estado")).toBeVisible();
+    expect(within(filters).queryByLabelText("Empresa / EPS") !== null).toBe(name.source.includes("creadas") || name.source.includes("Historial"));
+    expect(within(filters).queryByLabelText("Asesor responsable") !== null).toBe(!name.source.includes("creadas"));
+    expect(within(filters).getByRole("button", { name: /^Consultar$/ })).toBeVisible();
+    expect(within(filters).getByRole("button", { name: "Limpiar" })).toBeVisible();
+    expect(panel.getAllByRole("heading", { level: 2 }).map(h => h.textContent)).toEqual(["Filtros de consulta", "Resultados"]);
+    expect(panel.getByRole("heading", { name: "Filtros de consulta" })).toBeVisible();
+    expect(panel.getByRole("heading", { name: "Resultados" })).toBeVisible();
+    expect(panel.getByRole("table", { name: "Resultados" })).toBeVisible();
+    expect(within(filters).queryByRole("table")).toBeNull();
+    expect(panel.queryByText(/Desde|Hasta/)).toBeNull();
+    expect(panel.getByRole("combobox", { name: "Registros por página" })).toHaveTextContent("10 registros");
+    if (name.source.includes("creadas")) {
+      expect(within(filters).queryByRole("button", { name: "Crear devolución" })).toBeNull();
+      expect(panel.getByRole("button", { name: "Crear devolución" })).toBeVisible();
+    }
+  }
+  expect(api.listReturns).toHaveBeenCalledTimes(4);
 });
