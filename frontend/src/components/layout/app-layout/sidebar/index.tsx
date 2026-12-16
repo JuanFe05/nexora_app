@@ -13,8 +13,9 @@ export default function AppSidebar() {
   const { pathname } = useLocation();
   const showContent = open || isHovered || isMobile;
   // Denegación por defecto: solo se muestra lo que el usuario autenticado tiene permitido de forma explícita.
-  const allowed = (item: { requiredPermission?: PermissionCode; requiredRole?: string; public?: boolean }) =>
-    (!item.requiredRole || roles?.includes(item.requiredRole) === true) && (item.requiredPermission ? hasPermission(item.requiredPermission) : item.public === true);
+  const allowed = (item: { requiredPermission?: PermissionCode; anyPermission?: readonly PermissionCode[]; requiredRole?: string; public?: boolean }) =>
+    (!item.requiredRole || roles?.includes(item.requiredRole) === true) &&
+    (item.anyPermission ? item.anyPermission.some(hasPermission) : item.requiredPermission ? hasPermission(item.requiredPermission) : item.public === true);
   const sections = navigation.map((section) => {
     const groups = (section.groups ?? [])
       .map((group) => ({ ...group, items: group.items.filter(allowed) }))

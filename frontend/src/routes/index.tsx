@@ -5,13 +5,15 @@ import AuthLayout from "@/pages/others/auth/layout";
 import {
   ProtectedRoute,
   PublicOnlyRoute,
+  RequireAnyPermission,
   RequirePermission,
   RequireRole,
 } from "@/features/auth/components/route-guards";
 import { PERMISSIONS } from "@/features/auth/permissions";
-import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
+import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingReturns, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
 
 const SupportDeliveryPage = lazy(() => import("@/features/billing/pages/support-delivery-page"));
+const ReturnsPage = lazy(() => import("@/features/billing/pages/returns-page"));
 const StorageSettingsPage = lazy(() => import("@/features/billing/pages/storage-settings-page"));
 const BillingPage = lazy(() => import("@/features/billing/pages/billing-page"));
 
@@ -98,6 +100,14 @@ export const routes: RouteObject[] = [
                 children: [{ path: billingSync.path, element: <BillingPage key="sync" /> }],
               },
             ],
+          },
+          {
+            element: (
+              <RequireAnyPermission
+                permissions={[PERMISSIONS.facturacionDevolucionesCrear, PERMISSIONS.facturacionDevolucionesCorregir]}
+              />
+            ),
+            children: [{ path: billingReturns.path, element: <ReturnsPage /> }],
           },
           {
             element: <RequirePermission permission={PERMISSIONS.facturacionAlmacenamientoVer} />,

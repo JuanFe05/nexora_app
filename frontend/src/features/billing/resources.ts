@@ -31,6 +31,11 @@ export const billingSync = {
 /** Own NEXORA catalogs (not synchronized): users can create, edit and delete their records. */
 export const isEditable = (catalog: BillingCatalog) => "editable" in catalog;
 
+export const billingReturns = {
+  title: "Devoluciones",
+  path: "/operaciones/devoluciones",
+} as const;
+
 export const billingSupports = {
   title: "Envío de Soportes",
   path: "/facturacion/envio-soportes",

@@ -1,0 +1,99 @@
+import { env } from "@/config/env";
+import { createHttpClient, httpClient } from "@/lib/http/http-client";
+import type { RecordKind } from "../support-types";
+import type {
+  AppNotification, NewReturnDocument, ReturnDetail, ReturnFilters, ReturnLookup, ReturnPage, ReturnReason,
+} from "../return-types";
+
+const base = "/billing/returns";
+
+export function lookupReturnRecord(kind: RecordKind, number: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ tipo: kind, numero: number.trim() });
+  return httpClient.get<ReturnLookup>(`${base}/lookup?${params}`, { signal });
+}
+
+export function listReturnReasons(signal?: AbortSignal) {
+  return httpClient.get<ReturnReason[]>(`${base}/reasons`, { signal });
+}
+
+export function createReturn(body: {
+  tipo: RecordKind; id_registro: string; motivo_general: string; id_motivo?: string; documentos: NewReturnDocument[];
+}) {
+  return httpClient.post<{ id: string }>(base, { body });
+}
+
+export function listReturns(filters: ReturnFilters, signal?: AbortSignal) {
+  const params = new URLSearchParams({ vista: filters.vista });
+  (["tipo", "numero", "estado", "asesor", "empresa", "desde", "hasta"] as const).forEach((key) => {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  });
+  params.set("limit", String(filters.limit ?? 10));
+  params.set("offset", String(filters.offset ?? 0));
+  return httpClient.get<ReturnPage>(`${base}?${params}`, { signal });
+}
+
+export function getReturn(id: string, signal?: AbortSignal) {
+  return httpClient.get<ReturnDetail>(`${base}/${id}`, { signal });
+}
+
+export function getReturnHistory(id: string, signal?: AbortSignal) {
+  return httpClient.get<ReturnDetail[]>(`${base}/${id}/history`, { signal });
+}
+
+export function downloadReturnFile(returnId: string, versionId: string) {
+  return httpClient.getBlob(`${base}/${returnId}/files/${versionId}`);
+}
+
+/** Raw PDF body (no multipart), like the support delivery upload; keeps auth, refresh and errors. */
+export async function uploadCorrection(returnId: string, documentId: string, file: File, signal?: AbortSignal) {
+  const [{ authSession }, { tokenStore }] = await Promise.all([
+    import("@/features/auth/session/session"),
+    import("@/features/auth/session/token-store"),
+  ]);
+  const client = createHttpClient({
+    baseUrl: env.apiBaseUrl,
+    getAccessToken: tokenStore.getAccessToken,
+    refreshSession: authSession.refresh,
+    onForbidden: authSession.onForbidden,
+    onActivity: authSession.onActivity,
+    onServerActivity: authSession.onServerActivity,
+    fetchImpl: (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Content-Type", "application/pdf");
+      return globalThis.fetch(url, { ...init, headers, body: file });
+    },
+  });
+  const params = new URLSearchParams({ nombre: file.name });
+  return client.post<{ id: string; version: number }>(`${base}/${returnId}/documents/${documentId}/file?${params}`, { signal });
+}
+
+export function resendReturn(id: string) {
+  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/resend`);
+}
+
+export function acceptReturn(id: string) {
+  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/accept`);
+}
+
+export function closeReturn(id: string) {
+  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/close`);
+}
+
+export function newReturn(id: string, body: {
+  motivo_general: string; id_motivo?: string; documentos: { id_documento: string; id_motivo?: string; observacion: string }[];
+}) {
+  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/new-return`, { body });
+}
+
+export function listNotifications(signal?: AbortSignal) {
+  return httpClient.get<{ no_leidas: number; items: AppNotification[] }>("/notifications", { signal });
+}
+
+export function markNotificationRead(id: string) {
+  return httpClient.post<void>(`/notifications/${id}/read`);
+}
+
+export function markAllNotificationsRead() {
+  return httpClient.post<void>("/notifications/read-all");
+}

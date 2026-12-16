@@ -20,6 +20,11 @@ export function RequirePermission({ permission }: { permission: string }) {
   return hasPermission(permission) ? <Outlet /> : <Navigate to="/" replace />;
 }
 
+export function RequireAnyPermission({ permissions }: { permissions: readonly string[] }) {
+  const { hasPermission } = useAuth();
+  return permissions.some(hasPermission) ? <Outlet /> : <Navigate to="/" replace />;
+}
+
 export function PublicOnlyRoute() {
   const { status } = useAuth();
   if (status === "loading") return <SessionLoading />;
