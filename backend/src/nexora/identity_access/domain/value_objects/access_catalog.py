@@ -120,6 +120,8 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("almacenamiento.gestionar", "Administrar la ruta de almacenamiento de soportes"),
     _facturacion("devoluciones.gestionar", "Gestionar devoluciones"),
     _facturacion("devoluciones.reasignar", "Reasignar devoluciones"),
+    _facturacion("devoluciones.crear", "Crear y revisar devoluciones documentales"),
+    _facturacion("devoluciones.corregir", "Corregir y reenviar devoluciones asignadas"),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
     _facturacion("catalogos.ver", "Consultar catalogos de facturacion"),
     _facturacion("catalogos.gestionar", "Administrar catalogos propios de facturacion"),
@@ -132,4 +134,7 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
 #: NO se modelan con roles nuevos: se otorgan en `permiso_usuario`.
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     SystemRole.COOR_FACTURACION: ("facturacion.sync.manual",),
+    SystemRole.AUX_FACTURACION: ("facturacion.devoluciones.crear",),
+    SystemRole.COOR_ASESORES: ("facturacion.devoluciones.corregir",),
+    SystemRole.AUX_ASESORES: ("facturacion.devoluciones.corregir",),
 }

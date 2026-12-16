@@ -390,6 +390,148 @@ class TransactionReturnModel(_ReturnBase, Base):
     )
 
 
+# ----------------------------------------------------------------- devoluciones documentales
+
+
+class ReturnModel(_Audit, Base):
+    """Un ciclo de devolucion sobre una admision o transaccion (estado propio de NEXORA)."""
+
+    __tablename__ = "devoluciones"
+    __table_args__ = (
+        CheckConstraint("tipo_registro IN ('ADMISION','TRANSACCION')", name="tipo_registro"),
+        CheckConstraint(
+            "estado IN ('PENDIENTE','EN_GESTION','REENVIADA','ACEPTADA','CERRADA')", name="estado"
+        ),
+        CheckConstraint("ciclo >= 1", name="ciclo"),
+        UniqueConstraint("tipo_registro", "id_registro", "ciclo", name="registro_ciclo"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_devolucion")
+    record_type: Mapped[str] = mapped_column("tipo_registro", String(15), nullable=False)
+    record_id: Mapped[UUID] = mapped_column("id_registro", PG_UUID(as_uuid=True), nullable=False)
+    cycle: Mapped[int] = mapped_column("ciclo", SmallInteger, nullable=False, server_default="1")
+    previous_id: Mapped[UUID | None] = mapped_column(
+        "id_devolucion_anterior",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.devoluciones.id_devolucion", ondelete="RESTRICT"),
+    )
+    reason_id: Mapped[UUID | None] = mapped_column(
+        "id_motivo_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
+    )
+    general_reason: Mapped[str] = mapped_column("motivo_general", Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        "estado", String(15), nullable=False, server_default="PENDIENTE"
+    )
+    created_by: Mapped[UUID] = mapped_column("id_usuario_crea", PG_UUID(as_uuid=True))
+    assigned_to: Mapped[UUID] = mapped_column("id_usuario_asignado", PG_UUID(as_uuid=True))
+    resent_at: Mapped[datetime | None] = mapped_column("fecha_reenvio", _TS)
+    resent_by: Mapped[UUID | None] = mapped_column("id_usuario_reenvia", PG_UUID(as_uuid=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column("fecha_revision", _TS)
+    reviewed_by: Mapped[UUID | None] = mapped_column("id_usuario_revisa", PG_UUID(as_uuid=True))
+    review_result: Mapped[str | None] = mapped_column("resultado_revision", String(20))
+    closed_at: Mapped[datetime | None] = mapped_column("fecha_cierre", _TS)
+    closed_by: Mapped[UUID | None] = mapped_column("id_usuario_cierra", PG_UUID(as_uuid=True))
+
+
+class ReturnDocumentModel(_Audit, Base):
+    __tablename__ = "devoluciones_documentos"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('PENDIENTE','CORREGIDO','ACEPTADO','RECHAZADO')", name="estado"
+        ),
+        CheckConstraint("faltante OR id_soporte IS NOT NULL", name="origen"),
+        UniqueConstraint("id_devolucion", "tipo_soporte", "id_soporte", name="soporte"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_devolucion_documento")
+    return_id: Mapped[UUID] = mapped_column(
+        "id_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.devoluciones.id_devolucion", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    support_type: Mapped[str] = mapped_column("tipo_soporte", String(10), nullable=False)
+    support_id: Mapped[UUID | None] = mapped_column("id_soporte", PG_UUID(as_uuid=True))
+    missing: Mapped[bool] = mapped_column(
+        "faltante", Boolean, nullable=False, server_default=text("false")
+    )
+    reason_id: Mapped[UUID | None] = mapped_column(
+        "id_motivo_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
+    )
+    observation: Mapped[str] = mapped_column("observacion", Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        "estado", String(10), nullable=False, server_default="PENDIENTE"
+    )
+
+
+class ReturnVersionModel(Base):
+    """Cada version de archivo de un documento devuelto. Nunca se elimina ni se sobrescribe."""
+
+    __tablename__ = "devoluciones_versiones"
+    __table_args__ = (
+        CheckConstraint("origen IN ('ORIGINAL','CORRECCION')", name="origen"),
+        CheckConstraint("version >= 1", name="version"),
+        UniqueConstraint("id_devolucion_documento", "version", name="version_unica"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_version")
+    document_id: Mapped[UUID] = mapped_column(
+        "id_devolucion_documento",
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            f"{SCHEMA}.devoluciones_documentos.id_devolucion_documento", ondelete="RESTRICT"
+        ),
+        nullable=False,
+    )
+    version: Mapped[int] = mapped_column("version", SmallInteger, nullable=False)
+    origin: Mapped[str] = mapped_column("origen", String(10), nullable=False)
+    file_name: Mapped[str] = mapped_column("nombre_archivo", String(255), nullable=False)
+    original_name: Mapped[str] = mapped_column("nombre_original", String(255), nullable=False)
+    relative_path: Mapped[str] = mapped_column("ruta_relativa", Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column("tamano_bytes", BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column("hash_sha256", String(64), nullable=False)
+    user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
+    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.now())
+
+
+class ReturnEventModel(Base):
+    __tablename__ = "devoluciones_eventos"
+    __table_args__ = ({"schema": SCHEMA},)
+    id: Mapped[UUID] = _id("id_evento")
+    return_id: Mapped[UUID] = mapped_column(
+        "id_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.devoluciones.id_devolucion", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    action: Mapped[str] = mapped_column("accion", String(30), nullable=False)
+    detail: Mapped[str | None] = mapped_column("detalle", Text)
+    user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
+    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.clock_timestamp())
+
+
+class NotificationModel(Base):
+    """Aviso interno de NEXORA dirigido a un usuario; `ruta` lleva al detalle relacionado."""
+
+    __tablename__ = "notificaciones"
+    __table_args__ = ({"schema": SCHEMA},)
+    id: Mapped[UUID] = _id("id_notificacion")
+    user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column("tipo", String(40), nullable=False)
+    title: Mapped[str] = mapped_column("titulo", String(200), nullable=False)
+    message: Mapped[str] = mapped_column("mensaje", Text, nullable=False)
+    route: Mapped[str | None] = mapped_column("ruta", String(300))
+    read: Mapped[bool] = mapped_column(
+        "leida", Boolean, nullable=False, server_default=text("false")
+    )
+    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.clock_timestamp())
+
+
 # -------------------------------------------------------------------------------- monitoreo
 
 
