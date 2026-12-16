@@ -261,3 +261,43 @@ async def test_new_return_keeps_full_history(client, world):
     assert [c["ciclo"] for c in chain] == [1, 2]
     assert chain[1]["documentos"][0]["versiones"][0]["version"] == 1
     assert chain[0]["documentos"][0]["versiones"]  # earlier versions survive
+
+
+async def test_admin_supervises_all_advisors_and_counts_follow_visibility(client, world, admin):
+    return_id = await create(client, world)
+    adv, other, aux = world["adv"], world["other"], world["aux"]
+    # Administrator sees every advisor's returns; other advisors still see only their own.
+    everyone = (await client.get(RETURNS, headers=admin, params={"vista": "mias"})).json()
+    assert everyone["total"] == 1 and everyone["items"][0]["id"] == return_id
+    advisor_id = everyone["items"][0]["id_asignado"]
+    filtered = await client.get(RETURNS, headers=admin, params={"vista": "mias", "asesor": advisor_id})
+    assert filtered.json()["total"] == 1
+    nobody = await client.get(
+        RETURNS, headers=admin, params={"vista": "mias", "asesor": "00000000-0000-0000-0000-000000000001"}
+    )
+    assert nobody.json()["total"] == 0
+    assert (await client.get(RETURNS, headers=other, params={"vista": "mias"})).json()["total"] == 0
+    assert (await client.get(RETURNS, headers=adv, params={"vista": "mias", "asesor": advisor_id})).json()["total"] == 1
+    # Counters: real, per visible view only.
+    assert (await client.get(f"{RETURNS}/counts", headers=admin)).json() == {
+        "creadas": 1, "historial": 0, "mias": 1, "gestionadas": 0,
+    }
+    me = (await client.get("/api/v1/auth/me", headers=aux)).json()
+    assert (await client.get(f"{RETURNS}/counts", headers=aux)).json() == {"creadas": 1, "historial": 0}
+    assert (await client.get(f"{RETURNS}/counts", headers=adv)).json() == {"mias": 1, "gestionadas": 0}
+    assert (await client.get(f"{RETURNS}/counts", headers=other)).json() == {"mias": 0, "gestionadas": 0}
+    assert (await client.get(f"{RETURNS}/counts")).status_code == 401
+    # Advisor options: supervisors and auxiliares only.
+    options = (await client.get(f"{RETURNS}/advisors", headers=admin)).json()
+    assert [o["id"] for o in options] == [advisor_id]
+    assert (await client.get(f"{RETURNS}/advisors", headers=aux)).status_code == 200
+    assert (await client.get(f"{RETURNS}/advisors", headers=adv)).status_code == 403
+    # An out-of-range offset still reports the real total.
+    page = (await client.get(RETURNS, headers=admin, params={"vista": "creadas", "offset": 50})).json()
+    assert page["items"] == [] and page["total"] == 1
+
+
+async def test_advisor_views_never_leak_to_auxiliar_after_other_requests(client, world, admin):
+    await client.get(RETURNS, headers=admin, params={"vista": "mias"})
+    await client.get(RETURNS, headers=world["adv"], params={"vista": "mias"})
+    assert (await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})).status_code == 403

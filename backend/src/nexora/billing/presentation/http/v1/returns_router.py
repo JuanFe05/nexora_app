@@ -100,6 +100,11 @@ def _is_advisor(principal: AuthenticatedPrincipal) -> bool:
     return not principal.has_permission(CREATE)
 
 
+def _is_supervisor(principal: AuthenticatedPrincipal) -> bool:
+    """The administrator supervises every advisor's returns instead of only their own."""
+    return "ADMINISTRADOR" in principal.roles
+
+
 def _iso(value: Any) -> Any:
     return value.isoformat() if hasattr(value, "isoformat") else value
 
@@ -197,11 +202,12 @@ async def list_returns(
 ) -> dict[str, Any]:
     if vista not in VIEWS:
         raise HTTPException(422, "Vista no válida.")
-    allowed = _AUXILIAR_VIEWS if principal.has_permission(CREATE) else set()
+    allowed = set(_AUXILIAR_VIEWS) if principal.has_permission(CREATE) else set()
     if principal.has_permission(CORRECT):
         allowed |= _ADVISOR_VIEWS
     if vista not in allowed:
         raise HTTPException(403, "No tiene permiso para esta vista.")
+    supervisor = _is_supervisor(principal)
     record_type = None
     if tipo:
         record_type = _kind(tipo).record_type
@@ -211,8 +217,10 @@ async def list_returns(
             record_type=record_type,
             number=numero.strip() if numero else None,
             status=estado,
-            assigned_to=asesor if vista in _AUXILIAR_VIEWS else None,
-            only_assigned_to=principal.user.id if vista in _ADVISOR_VIEWS else None,
+            assigned_to=asesor if (vista in _AUXILIAR_VIEWS or supervisor) else None,
+            only_assigned_to=(
+                principal.user.id if vista in _ADVISOR_VIEWS and not supervisor else None
+            ),
             company=empresa,
             date_from=desde,
             date_to=hasta,
@@ -221,6 +229,30 @@ async def list_returns(
         offset=offset,
     )
     return {"items": _plain(items), "total": total, "limit": limit, "offset": offset}
+
+
+@returns_router.get("/counts", summary="Contadores de cada vista visible para el usuario")
+async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
+    repository = ReturnRepository(session)
+    supervisor = _is_supervisor(principal)
+    own = None if supervisor else principal.user.id
+    result: dict[str, int] = {}
+    if principal.has_permission(CREATE):
+        result |= {k: v for k, v in (await repository.counts()).items() if k in _AUXILIAR_VIEWS}
+    if principal.has_permission(CORRECT):
+        result |= {
+            k: v
+            for k, v in (await repository.counts(only_assigned_to=own)).items()
+            if k in _ADVISOR_VIEWS
+        }
+    return result
+
+
+@returns_router.get("/advisors", summary="Asesores responsables para filtrar")
+async def advisors(principal: Anyone, session: SessionDep) -> list[dict[str, Any]]:
+    if not (principal.has_permission(CREATE) or _is_supervisor(principal)):
+        raise HTTPException(403, "No tiene permiso para esta consulta.")
+    return _plain(await ReturnRepository(session).advisors())
 
 
 @returns_router.get("/{return_id}", summary="Detalle de una devolución")

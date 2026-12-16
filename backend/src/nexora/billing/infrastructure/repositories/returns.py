@@ -226,10 +226,37 @@ class ReturnRepository:
             query = query.where(ReturnModel.created_at < end)
         query = query.order_by(ReturnModel.created_at.desc(), ReturnModel.id).limit(limit)
         rows = [dict(r) for r in (await self._session.execute(query.offset(offset))).mappings()]
-        total = rows[0]["_total"] if rows else 0
+        if rows:
+            total = rows[0]["_total"]
+        elif offset > 0:
+            # The window count is lost on an empty page; recount so an out-of-range offset is honest.
+            probe = await self._session.execute(query.offset(0).limit(1))
+            first = probe.mappings().first()
+            total = first["_total"] if first else 0
+        else:
+            total = 0
         for row in rows:
             row.pop("_total")
         return rows, total
+
+    async def counts(self, *, only_assigned_to: UUID | None = None) -> dict[str, int]:
+        """Unfiltered workload per view (a view is a fixed set of statuses)."""
+        query = select(ReturnModel.status, func.count()).group_by(ReturnModel.status)
+        if only_assigned_to:
+            query = query.where(ReturnModel.assigned_to == only_assigned_to)
+        by_status = {s: n for s, n in (await self._session.execute(query)).all()}
+        return {view: sum(by_status.get(s, 0) for s in statuses) for view, statuses in VIEWS.items()}
+
+    async def advisors(self) -> list[dict[str, Any]]:
+        """Distinct responsible users of existing returns, for the supervisor filter."""
+        name = user_display_name(ReturnModel.assigned_to)
+        query = (
+            select(ReturnModel.assigned_to.label("id"), name.label("nombre"))
+            .where(ReturnModel.assigned_to.is_not(None))
+            .distinct()
+            .order_by(name)
+        )
+        return [dict(r) for r in (await self._session.execute(query)).mappings()]
 
     async def detail(self, return_id: UUID) -> dict[str, Any] | None:
         query, _ = self._joined()
