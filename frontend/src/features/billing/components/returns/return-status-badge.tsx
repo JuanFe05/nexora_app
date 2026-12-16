@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { RETURN_STATUS_LABELS, type ReturnStatus } from "../../return-types";
 
 const TONES: Record<ReturnStatus, string> = {
@@ -10,5 +11,5 @@ const TONES: Record<ReturnStatus, string> = {
 
 /** Status of a return; independent from the record's management and source statuses. */
 export function ReturnStatusBadge({ status }: { status: ReturnStatus }) {
-  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${TONES[status]}`}>{RETURN_STATUS_LABELS[status]}</span>;
+  return <Badge className={TONES[status]}>{RETURN_STATUS_LABELS[status]}</Badge>;
 }

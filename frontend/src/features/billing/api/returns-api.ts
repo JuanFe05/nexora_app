@@ -7,6 +7,14 @@ import type {
 
 const base = "/billing/returns";
 
+export function getReturnCounts(signal?: AbortSignal) {
+  return httpClient.get<import("../return-types").ReturnCounts>(`${base}/counts`, { signal });
+}
+
+export function listReturnAdvisors(signal?: AbortSignal) {
+  return httpClient.get<import("../return-types").ReturnAdvisor[]>(`${base}/advisors`, { signal });
+}
+
 export function lookupReturnRecord(kind: RecordKind, number: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ tipo: kind, numero: number.trim() });
   return httpClient.get<ReturnLookup>(`${base}/lookup?${params}`, { signal });

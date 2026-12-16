@@ -49,8 +49,8 @@ it("auxiliar sees the created returns table and marks the resent ones pending re
   expect(within(table).getByText("Número de factura")).toBeVisible();
   expect(within(table).getByText("Asignado a")).toBeVisible();
   expect(within(table).getByText("Pendiente de revisión")).toBeVisible();
-  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas" }));
-  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "historial" }));
+  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", limit: 10 }), expect.any(AbortSignal));
+  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "historial", limit: 10 }), expect.any(AbortSignal));
 });
 
 it("auxiliar cannot confirm a return while a selected document has no observation", async () => {
@@ -65,12 +65,15 @@ it("auxiliar cannot confirm a return while a selected document has no observatio
   await user.click(screen.getByRole("button", { name: "Consultar" }));
   await user.click(await screen.findByRole("checkbox", { name: "Devolver HEV" }));
   await user.click(screen.getByRole("checkbox", { name: "Devolver CRC" }));
-  await user.type(screen.getByLabelText("Observación de HEV"), "Ilegible");
-  await user.type(screen.getByLabelText("Motivo general de la devolución"), "Soportes ilegibles");
+  await user.click(screen.getByLabelText("Observación de HEV"));
+  await user.paste("Ilegible");
+  await user.click(screen.getByLabelText("Motivo general de la devolución"));
+  await user.paste("Soportes ilegibles");
   await user.click(screen.getByRole("button", { name: "Revisar y confirmar" }));
   expect(screen.getByText(/registre la observación de cada uno/)).toBeVisible();
   expect(api.createReturn).not.toHaveBeenCalled();
-  await user.type(screen.getByLabelText("Observación de CRC"), "Falta firma");
+  await user.click(screen.getByLabelText("Observación de CRC"));
+  await user.paste("Falta firma");
   await user.click(screen.getByRole("button", { name: "Revisar y confirmar" }));
   await user.click(await screen.findByRole("button", { name: "Confirmar devolución" }));
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));

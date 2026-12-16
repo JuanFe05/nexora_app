@@ -2,6 +2,8 @@ import type { RecordKind, SupportTypeCode } from "./support-types";
 
 export type ReturnStatus = "PENDIENTE" | "EN_GESTION" | "REENVIADA" | "ACEPTADA" | "CERRADA";
 export type ReturnView = "creadas" | "historial" | "mias" | "gestionadas";
+export type ReturnCounts = Partial<Record<ReturnView, number>>;
+export type ReturnAdvisor = { id: string; nombre: string };
 export type DocumentStatus = "PENDIENTE" | "CORREGIDO" | "ACEPTADO" | "RECHAZADO";
 
 export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {

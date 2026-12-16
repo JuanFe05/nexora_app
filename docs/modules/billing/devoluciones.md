@@ -13,6 +13,22 @@ usuario; el backend repite todas las validaciones.
 Los usuarios sin el rol por defecto reciben el permiso como excepción individual (`permiso_usuario`).
 El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaciones originales.
 
+## Pestañas y consultas
+
+La pantalla utiliza pestañas de línea: el permiso crear muestra **Devoluciones creadas** y
+**Historial**; corregir muestra **Mis devoluciones** y **Gestionadas**; ambos muestran las cuatro.
+Cada panel conserva filtros borrador/aplicados, resultados y página al cambiar de pestaña.
+Consultar aplica los filtros; Limpiar los reinicia. Las tablas usan paginación global con 10
+registros inicialmente y tamaños 10/25/50/100.
+
+Los contadores reales provienen de `GET /billing/returns/counts` y se actualizan junto con las
+listas tras crear, reenviar, aceptar, cerrar o registrar una nueva devolución. Historial permite
+filtrar por asesor (`GET /billing/returns/advisors`); quienes tienen ambos permisos también pueden
+hacerlo en Mis devoluciones y Gestionadas. El administrador consulta todos los responsables;
+los asesores siguen restringidos a sus asignaciones. Gestionadas consulta el detalle existente
+para mostrar correcciones, autor del reenvío y resultado de revisión; el diálogo conserva
+documentos, versiones y acceso al historial completo.
+
 ## Flujo
 
 1. El auxiliar consulta una admisión o transacción (`GET /billing/returns/lookup`). Solo se admiten

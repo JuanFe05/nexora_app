@@ -1,30 +1,71 @@
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
+import { InlineAlert } from "@/components/shared/inline-alert";
+import { Tabs, TabsList, TabsTrigger, TabsPanel } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { DocumentTextIcon } from "@/icons";
 import { useAuth } from "@/features/auth/use-auth";
-import { AdvisorReturns } from "../components/returns/advisor-returns";
-import { AuxiliarReturns } from "../components/returns/auxiliar-returns";
+import { ReturnsList } from "../components/returns/returns-list";
+import { AuxiliarCreateDialog } from "../components/returns/auxiliar-create-dialog";
+import { AuxiliarDetailDialog } from "../components/returns/auxiliar-detail-dialog";
+import { AdvisorDetailDialog } from "../components/returns/advisor-detail-dialog";
+import { getReturnCounts, listReturnAdvisors } from "../api/returns-api";
+import type { ReturnAdvisor, ReturnCounts, ReturnStatus, ReturnView } from "../return-types";
 
 const description = "Cree, corrija, reenvíe y revise las devoluciones documentales de admisiones y transacciones.";
+const views: { view: ReturnView; title: string; detailed: boolean; statuses: ReturnStatus[] }[] = [
+  { view: "creadas", title: "Devoluciones creadas", detailed: true, statuses: ["PENDIENTE", "EN_GESTION", "REENVIADA"] },
+  { view: "historial", title: "Historial", detailed: true, statuses: ["ACEPTADA", "CERRADA"] },
+  { view: "mias", title: "Mis devoluciones", detailed: false, statuses: ["PENDIENTE", "EN_GESTION"] },
+  { view: "gestionadas", title: "Gestionadas", detailed: false, statuses: ["REENVIADA", "ACEPTADA", "CERRADA"] },
+];
 
-/** Operaciones → Devoluciones: one module whose view and actions depend on the user's permissions. */
 export default function ReturnsPage() {
   const { hasPermission } = useAuth();
   const [params] = useSearchParams();
-  const openId = params.get("detalle");
   const auxiliar = hasPermission(PERMISSIONS.facturacionDevolucionesCrear);
   const advisor = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
-
-  return (
-    <>
-      <PageMeta description={description} />
-      <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
-      <div className="space-y-8">
-        {auxiliar && <AuxiliarReturns openId={openId} />}
-        {advisor && <AdvisorReturns openId={openId} />}
-      </div>
-    </>
-  );
+  const visible = views.filter(v => v.detailed ? auxiliar : advisor);
+  const [counts, setCounts] = useState<ReturnCounts>({});
+  const [advisors, setAdvisors] = useState<ReturnAdvisor[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [selectedAux, setSelectedAux] = useState<string | null>(auxiliar ? params.get("detalle") : null);
+  const [selectedAdvisor, setSelectedAdvisor] = useState<string | null>(!auxiliar && advisor ? params.get("detalle") : null);
+  const refresh = () => setRevision(r => r + 1);
+  useEffect(() => {
+    const controller = new AbortController();
+    getReturnCounts(controller.signal).then(data => { if (!controller.signal.aborted) { setCounts(data); setError(null); } })
+      .catch(() => { if (!controller.signal.aborted) setError("No se pudieron cargar los contadores."); });
+    return () => controller.abort();
+  }, [revision, auxiliar, advisor]);
+  useEffect(() => {
+    if (!auxiliar) return;
+    const controller = new AbortController();
+    listReturnAdvisors(controller.signal).then(data => { if (!controller.signal.aborted) setAdvisors(data); })
+      .catch(() => { if (!controller.signal.aborted) setError("No se pudieron cargar los asesores."); });
+    return () => controller.abort();
+  }, [auxiliar]);
+  return <>
+    <PageMeta description={description} />
+    <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
+    {error && <InlineAlert variant="error">{error}</InlineAlert>}
+    {visible.length > 0 && <Tabs defaultValue={visible[0].view}>
+      <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
+      {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted>
+        <ReturnsList {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
+          onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} refreshKey={revision}
+          advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
+          actions={v.view === "creadas" ? <Button onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
+      </TabsPanel>)}
+    </Tabs>}
+    {auxiliar && <><AuxiliarCreateDialog open={creating} onOpenChange={setCreating} onCreated={refresh} />
+      <AuxiliarDetailDialog id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
+    {advisor && <AdvisorDetailDialog id={selectedAdvisor} onClose={() => setSelectedAdvisor(null)} onChanged={refresh} />}
+  </>;
 }
