@@ -37,3 +37,23 @@ it("shows the unread count and opens the related detail marking the notice as re
   await waitFor(() => expect(api.markNotificationRead).toHaveBeenCalledWith("n1"));
   expect(await screen.findByText("Pantalla de devoluciones")).toBeVisible();
 });
+
+it("shows a TailAdmin-style panel: header with close, read/unread rows, footer link, and closes on outside click", async () => {
+  const user = userEvent.setup();
+  hasPermission.mockReturnValue(true);
+  vi.mocked(api.listNotifications).mockResolvedValue({ no_leidas: 1, items: [notice, { ...notice, id: "n2", titulo: "Ya vista", leida: true }] });
+  render(<MemoryRouter><button type="button">Fuera</button><NotificationsBell /></MemoryRouter>);
+  const bell = await screen.findByRole("button", { name: "Notificaciones, 1 sin leer" });
+  expect(bell).toHaveClass("size-11", "rounded-[10px]");
+  await user.click(bell);
+  const panel = await screen.findByRole("dialog", { name: "Notificaciones" });
+  expect(panel.querySelector('[data-read="false"] [data-unread-dot]')).not.toBeNull();
+  expect(panel.querySelector('[data-read="true"] [data-unread-dot]')).toBeNull();
+  expect(screen.getByRole("link", { name: "Ver todas las notificaciones" })).toHaveAttribute("href", "/operaciones/devoluciones");
+  await user.click(screen.getByRole("button", { name: "Cerrar notificaciones" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await user.click(bell);
+  await screen.findByRole("dialog", { name: "Notificaciones" });
+  await user.click(screen.getByRole("button", { name: "Fuera" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});

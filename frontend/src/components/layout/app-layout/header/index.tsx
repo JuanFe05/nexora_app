@@ -17,8 +17,8 @@ export default function AppHeader() {
         </Button>
         <Link to="/" className="text-title-sm font-semibold text-gray-800 xl:hidden dark:text-white/90">{env.appName}</Link>
         <div className="ms-auto flex items-center gap-2">
-          <NotificationsBell />
           <ThemeToggleButton />
+          <NotificationsBell />
           <UserMenu />
         </div>
       </div>
