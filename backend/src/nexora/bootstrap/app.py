@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from nexora.billing.infrastructure.realtime.broker import Broker
+from nexora.billing.infrastructure.realtime.listener import listen
+from nexora.billing.presentation.http.v1.events_router import events_router
 from nexora.billing.presentation.http.v1.notifications_router import notifications_router
 from nexora.billing.presentation.http.v1.returns_router import returns_router
 from nexora.billing.presentation.http.v1.router import MANUAL_SYNC_ROUTE, billing_router
@@ -77,7 +81,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     container: Container = app.state.container
     try:
         await initialize_access(container)
-        yield
+        listener = asyncio.create_task(
+            listen(app.state.realtime_broker, container.database.engine.url)
+        )
+        try:
+            yield
+        finally:
+            listener.cancel()
+            with suppress(asyncio.CancelledError):
+                await listener
     finally:
         try:
             source: GeneralBillingSource | None = getattr(app.state, "general_billing_source", None)
@@ -187,6 +199,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=_lifespan,
     )
     app.state.container = build_container(settings)
+    app.state.realtime_broker = Broker(app.state.container.database)
     app.state.general_billing_source = GeneralBillingSource(app.state.container.sqlserver)
     app.state.general_consumption_report = GeneralConsumptionReport(
         SqlServerConsumptionInvoicesSource(app.state.container.sqlserver),
@@ -212,6 +225,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(supports_router, prefix=settings.api_prefix)
     app.include_router(returns_router, prefix=settings.api_prefix)
     app.include_router(notifications_router, prefix=settings.api_prefix)
+    app.include_router(events_router, prefix=settings.api_prefix)
     app.include_router(statistics_router, prefix=settings.api_prefix)
     app.include_router(vital_signs_router, prefix=settings.api_prefix)
     app.include_router(admissions_router, prefix=settings.api_prefix)

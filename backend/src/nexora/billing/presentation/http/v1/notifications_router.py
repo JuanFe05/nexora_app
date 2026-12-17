@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import func, select, update
 
 from nexora.billing.infrastructure.persistence.models import NotificationModel
+from nexora.billing.infrastructure.realtime.outbox import append, payload
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     PrincipalDep,
     SessionDep,
@@ -47,6 +48,7 @@ async def list_notifications(
                 "titulo": n.title,
                 "mensaje": n.message,
                 "ruta": n.route,
+                "datos": n.data,
                 "leida": n.read,
                 "fecha": n.at.isoformat(),
             }
@@ -57,22 +59,30 @@ async def list_notifications(
 
 @notifications_router.post("/read-all", status_code=204, summary="Marcar todas como leídas")
 async def read_all(principal: PrincipalDep, session: SessionDep) -> None:
-    await session.execute(
+    ids = (await session.execute(
         update(NotificationModel)
         .where(NotificationModel.user_id == principal.user.id, NotificationModel.read.is_(False))
-        .values(read=True)
-    )
+        .values(read=True).returning(NotificationModel.id)
+    )).scalars().all()
+    await append(session, "notification.read",
+                 payload("notification.read", ids=[str(i) for i in ids], todas=True),
+                 user_id=principal.user.id)
     await session.commit()
 
 
 @notifications_router.post("/{notification_id}/read", status_code=204, summary="Marcar como leída")
 async def read_one(notification_id: UUID, principal: PrincipalDep, session: SessionDep) -> None:
-    await session.execute(
+    ids = (await session.execute(
         update(NotificationModel)
         .where(
             NotificationModel.id == notification_id,
             NotificationModel.user_id == principal.user.id,
         )
-        .values(read=True)
-    )
+        .values(read=True).returning(NotificationModel.id)
+    )).scalars().all()
+    if ids:
+        await append(session, "notification.read",
+                     payload("notification.read", id_notificacion=str(notification_id),
+                             ids=[str(i) for i in ids], todas=False),
+                     user_id=principal.user.id)
     await session.commit()

@@ -1,3 +1,4 @@
+import { RealtimeProvider } from "@/features/realtime/realtime-provider";
 import AppHeader from "@/components/layout/app-layout/header";
 import AppSidebar from "@/components/layout/app-layout/sidebar";
 import { ViewportFillContext } from "@/components/layout/app-layout/viewport-fill";
@@ -17,7 +18,7 @@ export default function AppLayout() {
   const [fill, setFill] = useState(false);
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [pathname]);
   return (
-    <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
+    <RealtimeProvider><SidebarProvider className="h-dvh min-h-0 overflow-hidden">
       <AppSidebar />
       <SidebarInset className="h-dvh min-h-0 overflow-hidden">
         <AppHeader />
@@ -27,6 +28,6 @@ export default function AppLayout() {
           </div>
         </div>
       </SidebarInset>
-    </SidebarProvider>
+    </SidebarProvider></RealtimeProvider>
   );
 }

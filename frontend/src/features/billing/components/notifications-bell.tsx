@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useRealtime } from "@/features/realtime/use-realtime";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Link, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { listNotifications, markAllNotificationsRead, markNotificationRead } fro
 import { formatDateTime } from "../format-datetime";
 import type { AppNotification } from "../return-types";
 
-const POLL_MS = 60_000;
+const POLL_MS = 300_000;
 
 /** Internal NEXORA notices (returns). Shown only to users who take part in the returns process. */
 export function NotificationsBell() {
@@ -20,22 +21,44 @@ export function NotificationsBell() {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unread, setUnread] = useState(0);
 
+  const { subscribe, status } = useRealtime();
+  const inFlight = useRef(false);
+  const pending = useRef(false);
   const load = useCallback(async () => {
+    if (inFlight.current) { pending.current = true; return; }
+    inFlight.current = true;
     try {
+      do {
+      pending.current = false;
       const result = await listNotifications();
       setItems(result.items);
       setUnread(result.no_leidas);
+      } while (pending.current);
     } catch {
       // The bell is informative: a failed refresh keeps the last known state.
-    }
+    } finally { inFlight.current = false; }
   }, []);
 
   useEffect(() => {
     if (!allowed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribe(["notification.created", "notification.read", "resync"], () => {
+      clearTimeout(timer); timer = setTimeout(() => void load(), 300);
+    });
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [allowed, subscribe, load]);
+
+  useEffect(() => {
+    if (!allowed) return;
     const first = setTimeout(() => void load(), 0);
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => { clearTimeout(first); clearInterval(timer); };
+    return () => clearTimeout(first);
   }, [allowed, load]);
+
+  useEffect(() => {
+    if (!allowed || status === "online") return;
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [allowed, load, status]);
 
   if (!allowed) return null;
 
@@ -81,6 +104,12 @@ export function NotificationsBell() {
                     <span className="min-w-0 flex-1">
                       <span className={`block text-sm ${notice.leida ? "text-gray-600 dark:text-gray-400" : "font-semibold text-gray-800 dark:text-white/90"}`}>{notice.titulo}</span>
                       <span className="mt-0.5 block text-sm font-normal text-gray-500 dark:text-gray-400">{notice.mensaje}</span>
+                      {notice.datos && <span className="mt-1 block text-xs text-gray-500">
+                        <span className="block">{notice.datos.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"} {notice.datos.numero}</span>
+                        <span className="block">Paciente: {notice.datos.paciente}</span>
+                        <span className="block">Empresa / EPS: {notice.datos.empresa}</span>
+                        <span className="block">Creada por: {notice.datos.creada_por ?? "—"}</span>
+                      </span>}
                       <span className="mt-1 block text-xs font-normal text-gray-400">{formatDateTime(notice.fecha)}</span>
                     </span>
                   </button>
