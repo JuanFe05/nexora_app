@@ -4,10 +4,10 @@ import { assignUserRole, revokeUserRole } from "../api/users-api";
 import { setException, removeException, type UserException } from "../api/user-access-api";
 import type { PermissionOption } from "@/features/roles/types";
 
-type AccessRole = Pick<Role, "codigo" | "nombre" | "permisos">;
+type AccessRole = Pick<Role, "codigo" | "nombre" | "permisos" | "estado">;
 export function computeEffectivePermissions(selected: string[], roles: AccessRole[], exceptions: UserException[]) {
  const inherited = new Map<string, string[]>();
- for (const role of roles.filter(r => selected.includes(r.codigo))) for (const code of role.permisos ?? []) inherited.set(code, [...(inherited.get(code) ?? []), `Rol ${role.nombre}`]);
+ for (const role of roles.filter(r => r.estado === "activo" && selected.includes(r.codigo))) for (const code of role.permisos ?? []) inherited.set(code, [...(inherited.get(code) ?? []), `Rol ${role.nombre}`]);
  const codes = new Set([...inherited.keys(), ...exceptions.map(e => e.permiso)]);
  return [...codes].sort().map(codigo => {
  const individual = exceptions.filter(e => e.permiso === codigo);

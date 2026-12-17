@@ -1,13 +1,16 @@
-import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { InlineAlert } from "@/components/shared/inline-alert";
-import type { PermissionOption } from "@/features/roles/types";
+import type { Role, PermissionOption } from "@/features/roles/types";
 import type { UserException, ExceptionType } from "../api/user-access-api";
-export function AccessExceptionsTab({ exceptions, catalog, disabled, onChange }: { exceptions: UserException[]; catalog: PermissionOption[]; disabled: boolean; onChange: (code: string, tipo: ExceptionType | null) => void }) {
- const [search, setSearch] = useState("");
- const match = (code: string) => { const p = catalog.find(p => p.codigo === code); return `${p?.nombre ?? ""} ${code} ${p?.modulo ?? ""}`.toLowerCase().includes(search.toLowerCase()); };
- const row = (code: string, exception?: UserException) => { const p = catalog.find(p => p.codigo === code); return <li key={code} className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700"><div className="mr-auto"><p>{p?.nombre ?? code}</p><p className="text-xs text-gray-500">{code}</p></div>{exception && <Badge variant={exception.tipo === "otorgado" ? "warning" : "error"}>{exception.tipo === "otorgado" ? "Otorgado" : "Revocado"}</Badge>}{(["otorgado", "revocado"] as const).map(tipo => <Button key={tipo} variant="outline" disabled={disabled || !p} aria-label={`${tipo === "otorgado" ? "Otorgar" : "Revocar"} ${p?.nombre ?? code}`} onClick={() => onChange(code, tipo)}>{tipo === "otorgado" ? "Otorgar" : "Revocar"}</Button>)}{exception && <Button variant="ghost" disabled={disabled || !p} aria-label={`Quitar excepción ${p?.nombre ?? code}`} onClick={() => onChange(code, null)}>Quitar excepción</Button>}</li>; };
- return <div className="space-y-4"><p>Las excepciones individuales modifican los permisos heredados de los roles y afectan únicamente a este usuario</p>{disabled && <InlineAlert>Solo lectura: necesitas identity.users.assign_permissions e identity.permissions.view para editar excepciones.</InlineAlert>}<Input type="search" aria-label="Buscar permisos" placeholder="Buscar por nombre, código o módulo" value={search} onChange={e => setSearch(e.target.value)} /><h3 className="font-semibold">Excepciones vigentes</h3><ul className="space-y-2">{exceptions.filter(e => match(e.permiso)).map(e => row(e.permiso, e))}</ul>{!exceptions.length && <p>Sin excepciones individuales.</p>}<h3 className="font-semibold">Catálogo de permisos</h3><ul className="space-y-2">{catalog.filter(p => !exceptions.some(e => e.permiso === p.codigo) && match(p.codigo)).map(p => row(p.codigo))}</ul></div>;
+import { buildPermissionRows, type PermissionRow } from "./user-access-permission-model";
+import { PermissionGroups, PermissionTable } from "./user-access-permission-groups";
+export function AccessExceptionsTab({ roles, selected, exceptions, catalog, disabled, onChange }: { roles: Role[]; selected: string[]; exceptions: UserException[]; catalog: PermissionOption[]; disabled: boolean; onChange: (code: string, tipo: ExceptionType | null) => void }) {
+ const rows = buildPermissionRows(selected, roles, catalog, exceptions);
+ const configured = buildPermissionRows(selected, roles, [...catalog, ...exceptions.filter(e => !catalog.some(p => p.codigo === e.permiso)).map(e => ({ id: e.permiso, codigo: e.permiso, nombre: e.permiso, modulo: "", descripcion: null }))], exceptions).filter(r => r.exception);
+ const action = (row: PermissionRow) => {
+ const label = row.exception ? "Quitar excepción" : row.estado === "permitido" ? "Revocar mediante excepción" : "Otorgar mediante excepción";
+ return <Button variant="outline" disabled={disabled || !catalog.some(p => p.codigo === row.codigo)} aria-label={label + " " + row.nombre} onClick={() => onChange(row.codigo, row.exception ? null : row.estado === "permitido" ? "revocado" : "otorgado")}>{label}</Button>;
+ };
+ return <div className="min-w-0 space-y-4"><p>Las excepciones individuales modifican los permisos heredados de los roles y afectan únicamente a este usuario</p>{disabled && <InlineAlert>Solo lectura: necesitas identity.users.assign_permissions e identity.permissions.view para editar excepciones.</InlineAlert>}<Card className="min-w-0"><h3 className="font-semibold">Excepciones configuradas</h3>{configured.length ? <PermissionTable rows={configured} configured action={action} /> : <p>Este usuario no tiene modificaciones individuales.</p>}</Card><Card className="min-w-0"><h3 className="font-semibold">Catálogo de permisos</h3><PermissionGroups rows={rows} action={action} searchModule /></Card></div>;
 }

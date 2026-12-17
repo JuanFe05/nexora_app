@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.mocked(api.createUser).mockResolvedValue(ana);
   vi.mocked(api.updateUser).mockResolvedValue(ana);
   vi.mocked(api.assignUserRole).mockResolvedValue(ana);
-  vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "billing", codigo: "FACTURACION", nombre: "Facturación" }]);
+  vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "billing", codigo: "FACTURACION", nombre: "Facturación" }] as never);
 });
 afterEach(cleanup);
 const matrix = [
@@ -164,7 +164,7 @@ describe("independent user permissions", () => {
 });
 describe("user FormDialog", () => {
   it("keeps the form in the constrained scrolling body", async () => {
-    vi.mocked(loadRoleOptions).mockResolvedValue(Array.from({ length: 100 }, (_, i) => ({ id: String(i), codigo: `R${i}`, nombre: `Rol ${i}` })));
+    vi.mocked(loadRoleOptions).mockResolvedValue(Array.from({ length: 100 }, (_, i) => ({ id: String(i), codigo: `R${i}`, nombre: `Rol ${i}` })) as never);
     render(<ToastProvider><MemoryRouter><UsersPage /></MemoryRouter></ToastProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
     expect(loadRoleOptions).not.toHaveBeenCalled();

@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.mocked(api.assignUserRole).mockResolvedValue(ana);
   vi.mocked(api.deleteUser).mockResolvedValue(undefined);
   vi.mocked(api.revokeUserRole).mockResolvedValue(undefined);
-  vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "admin", codigo: "ADMINISTRADOR", nombre: "Administrador" }, { id: "billing", codigo: "FACTURACION", nombre: "Facturación" }]);
+  vi.mocked(loadRoleOptions).mockResolvedValue([{ id: "admin", codigo: "ADMINISTRADOR", nombre: "Administrador" }, { id: "billing", codigo: "FACTURACION", nombre: "Facturación" }] as never);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); document.documentElement.classList.remove("dark"); });
 async function openEdit() {

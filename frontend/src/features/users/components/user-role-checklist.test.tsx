@@ -41,3 +41,14 @@ it("preserves the permission notice instead of offering unauthorized selection",
   expect(screen.getByText("Necesitas el permiso identity.roles.view para consultar el catálogo y asignar roles.")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "ADMINISTRADOR" })).toHaveAttribute("aria-disabled", "true");
 });
+
+it("searches role names without losing selected catalog entries and deduplicates cards", () => {
+ render(<UserRoleChecklist {...props} catalog={[props.catalog[0], props.catalog[0]]} selected={["ADMIN"]} search="missing" />);
+ expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+ expect(screen.queryByText(/Roles fuera del catálogo/)).not.toBeInTheDocument();
+});
+it("shows a role description and one card per code", () => {
+ render(<UserRoleChecklist {...props} catalog={[props.catalog[0], { ...props.catalog[0], descripcion: "Acceso de administración" }]} />);
+ expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+ expect(screen.getByText("Acceso de administración")).toBeVisible();
+});

@@ -97,9 +97,10 @@ jsdom no demuestra apariencia, dimensiones reales ni conectividad.
 El escudo **Gestionar accesos** abre un modal sobre la tabla sin navegación; el usuario es texto y no existe ruta de detalle. Las acciones tienen nombres accesibles, tooltips, estados hover/focus y área de 40 px. Editar y Eliminar conservan sus permisos y la confirmación de eliminación.
 El modal centrado tiene encabezado, tres pestañas y pie fijo con cuerpo desplazable. Dialog controla foco, Escape y bloqueo del scroll del fondo. Cerrar, Cancelar o Escape con cambios pendientes pide **Descartar cambios**.
 
-- **Roles**: tarjetas seleccionables y badges. Editar requiere users.assign_roles y roles.view.
-- **Permisos efectivos**: cálculo local en vivo (roles + otorgados − revocados), agrupado por módulo, con nombre, código, origen y estado. Una revocación siempre gana.
-- **Excepciones**: buscador por nombre/código/módulo, vigentes primero y catálogo después; Otorgado warning, Revocado error. La confirmación aclara que afecta solo al usuario. Sin users.assign_permissions y permissions.view es solo lectura.
+- **Roles**: tarjetas con descripción, icono, contador y búsqueda por nombre. Editar requiere users.assign_roles y roles.view.
+- **Permisos efectivos**: vista previa local en vivo (solo roles activos + otorgados − revocados); el backend sigue siendo la autoridad. Accordion y tablas por módulo con cantidades reales, origen y estado, incluidos los denegados. Filtros por nombre/código, módulo y estado.
+- **Excepciones**: bloques independientes de configuradas y catálogo; Otorgado success, Revocado error. Cada permiso del catálogo ofrece solo una acción contextual: otorgar, revocar mediante excepción o quitar excepción para restaurar la herencia. Filtros por nombre/código/módulo, módulo y estado efectivo. Toda modificación requiere confirmación. Sin users.assign_permissions y permissions.view es solo lectura.
+- El encabezado muestra datos de la cuenta cargada y sus roles asignados; encabezado, pestañas y pie permanecen accesibles mientras se desplaza el panel. Las pestañas conservan búsquedas, filtros, expansión y cambios pendientes.
 
 Usuario, roles, catálogo y excepciones cargan con estados/reintentos independientes. Cambiar pestaña no persiste. **Guardar cambios** envía solo diferencias por ids, secuencialmente, avanzando checkpoints después de cada éxito. Un fallo mantiene el borrador y muestra InlineAlert; reintentar no repite los pasos completados. Cancelar no revierte mutaciones ya aplicadas. Éxito notifica y recarga la tabla.
 Iconos de `lucide-react` (Pencil, ShieldCheck, KeyRound, Trash2, TriangleAlert, Save).
