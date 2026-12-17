@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { createRealtimeBus } from "@/features/realtime/realtime-bus";
+import { RealtimeContext } from "@/features/realtime/use-realtime";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import ReturnsPage from "../../pages/returns-page";
@@ -11,13 +13,73 @@ import * as api from "../../api/returns-api";
 let permissions: string[] = [];
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission: (p: string) => permissions.includes(p) }) }));
 vi.mock("../../api/returns-api", async (importOriginal) => ({ ...await importOriginal<typeof api>(), listReturns: vi.fn(), getReturnCounts: vi.fn(), listReturnAdvisors: vi.fn(), getReturn: vi.fn(), acceptReturn: vi.fn(), closeReturn: vi.fn() }));
+vi.mock("../returns/auxiliar-create-dialog", () => ({ AuxiliarCreateDialog: ({ open, onCreated }: { open: boolean; onCreated: () => void }) => open ? <button onClick={onCreated}>Confirmar creación simulada</button> : null }));
 const create = "facturacion.devoluciones.crear", correct = "facturacion.devoluciones.corregir";
 beforeEach(() => {
+  sessionStorage.clear();
   vi.mocked(api.listReturns).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
   vi.mocked(api.getReturnCounts).mockResolvedValue({ creadas: 12, historial: 3, mias: 7, gestionadas: 4 });
   vi.mocked(api.listReturnAdvisors).mockResolvedValue([{ id: "a1", nombre: "Advisor One" }]);
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
+it("coalesces return events into one refresh of counts and every mounted list", async () => {
+  vi.useFakeTimers(); permissions = [create]; const bus = createRealtimeBus();
+  render(<MemoryRouter><RealtimeContext.Provider value={{ status: "online", subscribe: bus.subscribe }}><ToastProvider><ReturnsPage /></ToastProvider></RealtimeContext.Provider></MemoryRouter>);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  const lists = vi.mocked(api.listReturns).mock.calls.length;
+  const counts = vi.mocked(api.getReturnCounts).mock.calls.length;
+  act(() => { bus.emit({ type: "return.created", data: {} }); bus.emit({ type: "return.updated", data: {} }); });
+  await act(() => vi.advanceTimersByTimeAsync(299)); expect(api.getReturnCounts).toHaveBeenCalledTimes(counts);
+  await act(() => vi.advanceTimersByTimeAsync(501));
+  expect(api.getReturnCounts).toHaveBeenCalledTimes(counts + 1);
+  expect(api.listReturns).toHaveBeenCalledTimes(lists + 2);
+});
+it("resets the created list from page two to page one after successful creation", async () => {
+  permissions = [create]; const user = userEvent.setup();
+  vi.mocked(api.listReturns).mockResolvedValue({ items: [], total: 25, limit: 10, offset: 0 });
+  mount();
+  await user.click(await screen.findByRole("button", { name: "Página 2" }));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", offset: 10 }), expect.any(AbortSignal)));
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  const before = vi.mocked(api.listReturns).mock.calls.length;
+  await user.click(screen.getByRole("button", { name: "Confirmar creación simulada" }));
+  await waitFor(() => expect(vi.mocked(api.listReturns).mock.calls.slice(before).some(([filter]) => filter.vista === "creadas" && filter.offset === 0)).toBe(true));
+  expect(screen.getByRole("button", { name: "Página 1" })).toHaveAttribute("aria-current", "page");
+});
+it("refreshes edits without resetting the applied filter or page", async () => {
+  permissions = [create]; const user = userEvent.setup();
+  const row = {id:"d1",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"PENDIENTE" as const,motivo_general:"Original",fecha_creacion:"2026-12-01",fecha_reenvio:null,numero:"123",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:"Advisor",creada_por:"Aux"};
+  vi.mocked(api.listReturns).mockResolvedValue({items:[row],total:25,limit:10,offset:0});
+  mount();
+  await user.type(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción"), "123");
+  await user.click(screen.getByRole("button", {name:/^Consultar$/}));
+  await user.click(await screen.findByRole("button", {name:"Página 2"}));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({vista:"creadas",numero:"123",offset:10}),expect.any(AbortSignal)));
+  await user.click(await screen.findByRole("button", {name:"Editar devolución admisión 123"}));
+  vi.mocked(api.listReturns).mockResolvedValue({items:[{...row,motivo_general:"Actualizado",asignado_a:"Otra asesora"}],total:25,limit:10,offset:10});
+  const calls = vi.mocked(api.listReturns).mock.calls.length;
+  await user.click(screen.getByRole("button", {name:"Confirmar creación simulada"}));
+  await waitFor(() => expect(vi.mocked(api.listReturns).mock.calls.slice(calls).filter(([f]) => f.vista === "creadas")).toEqual([[expect.objectContaining({numero:"123",offset:10}),expect.any(AbortSignal)]]));
+  expect(await within(screen.getByRole("tabpanel")).findByText("Actualizado")).toBeVisible();
+  expect(within(screen.getByRole("tabpanel")).getByText("Otra asesora")).toBeVisible();
+  expect(screen.getByRole("button", {name:"Página 2"})).toHaveAttribute("aria-current","page");
+  expect(api.getReturnCounts).toHaveBeenCalledTimes(2);
+});
+
+it("reacts to detail search changes while mounted and selects the advisor tab", async () => {
+  permissions = [correct]; const user = userEvent.setup();
+  vi.mocked(api.getReturn).mockImplementation(() => new Promise(() => {}));
+  function Navigation() { const navigate = useNavigate(); return <><button onClick={() => void navigate("?detalle=first")}>Primera</button><button onClick={() => void navigate("?detalle=second")}>Segunda</button></>; }
+  render(<MemoryRouter><ToastProvider><Navigation /><ReturnsPage /></ToastProvider></MemoryRouter>);
+  await user.click(screen.getByRole("tab", { name: /Gestionadas/ }));
+  await user.click(screen.getByRole("button", { name: "Primera" }));
+  await waitFor(() => expect(api.getReturn).toHaveBeenCalledWith("first"));
+  expect(screen.getByRole("tab", { name: /Mis devoluciones/, hidden: true })).toHaveAttribute("aria-selected", "true");
+  // Close the loading detail before emulating the next bell navigation.
+  await user.click(screen.getByRole("button", { name: /Cerrar/ }));
+  await user.click(screen.getByRole("button", { name: "Segunda" }));
+  await waitFor(() => expect(api.getReturn).toHaveBeenCalledWith("second"));
+});
 function mount() { render(<MemoryRouter><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>); }
 it.each([[[create]], [[correct]], [[create, correct]]])("shows only authorized tabs for %j", async (grants) => {
   permissions = grants;
@@ -35,11 +97,13 @@ it.each(["REENVIADA", "ACEPTADA"] as const)("refreshes counters and all lists af
   permissions = [create]; const user = userEvent.setup();
   const row = { id: "d1", tipo_registro: "ADMISION" as const, id_registro: "r1", ciclo: 1, estado, motivo_general: "Unreadable", fecha_creacion: "2026-12-01", fecha_reenvio: null, numero: "123", numero_factura: null, empresa: "EPS", paciente: "Patient", numero_documento: "1", asignado_a: "Advisor", creada_por: "Aux" };
   vi.mocked(api.listReturns).mockResolvedValue({ items: [row], total: 1, limit: 10, offset: 0 });
-  vi.mocked(api.getReturn).mockResolvedValue({ ...row, motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [] });
+  vi.mocked(api.getReturn).mockResolvedValue({ ...row, motivos: [{ id: "m1", nombre: "Documento ilegible" }], observacion: "Revisar el registro", soportes: [], tipos_faltantes: [], motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [] });
   vi.mocked(api.acceptReturn).mockResolvedValue({ id: "d1", estado: "ACEPTADA" });
   vi.mocked(api.closeReturn).mockResolvedValue({ id: "d1", estado: "CERRADA" });
   mount();
-  await user.click(await screen.findByRole("button", { name: "Consultar admisión 123" }));
+  await user.click(await screen.findByRole("button", { name: "Consultar detalle admisión 123" }));
+  expect(await screen.findByText("Revisar el registro")).toBeVisible();
+  expect(screen.getByText("Documento ilegible")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: estado === "REENVIADA" ? "Aceptar corrección" : "Cerrar devolución" }));
   await waitFor(() => expect(api.getReturnCounts).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));

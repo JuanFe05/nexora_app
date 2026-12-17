@@ -35,7 +35,13 @@ export type SelectedFileCardProps = {
   /** Extension without the dot, for example `xlsx`. */
   extension: string;
   /** Size in bytes. */
-  size: number;
+  size?: number;
+  /** Read-only metadata for an existing stored file; omits unknown size and processing summary. */
+  storedMetadata?: string;
+  /** Optional module-specific indicator; defaults to the generic import state. */
+  statusLabel?: string;
+  /** Allows replacing a stored file without offering removal. */
+  replacementOnly?: boolean;
   /** Document type description; defaults to the known format of the extension. */
   description?: string;
   status: FileImportStatus;
@@ -63,7 +69,7 @@ export type SelectedFileCardProps = {
  * the replace / remove actions. It knows nothing about the module that owns the file.
  */
 export function SelectedFileCard({
-  name, extension, size, description, status, message, detail, progress, accept, onReplace, onRemove, onRetry,
+  name, extension, size, storedMetadata, statusLabel, replacementOnly = false, description, status, message, detail, progress, accept, onReplace, onRemove, onRetry,
   replaceLabel = `Reemplazar ${name}`, removeLabel = `Quitar ${name}`, retryLabel = `Reintentar ${name}`, locked = false,
 }: SelectedFileCardProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -72,7 +78,7 @@ export function SelectedFileCard({
   const kind = kinds[extension.toLowerCase()] ?? "file";
   const { Icon, tone } = kindVisual[kind];
   const indicator = indicators[status];
-  const editable = status !== "success";
+  const editable = status !== "success" || replacementOnly;
   const disabled = locked || busy;
 
   return (
@@ -82,14 +88,14 @@ export function SelectedFileCard({
         <p className="max-w-full break-all text-sm font-semibold leading-5 text-gray-800 dark:text-white/90" title={name}>{name}</p>
         <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
           <Badge variant="neutral" className="uppercase">{extension || "—"}</Badge>
-          <span className="font-medium text-gray-700 dark:text-gray-300">{formatFileSize(size)}</span>
-          <span aria-hidden="true">·</span>
+          {size !== undefined && <><span className="font-medium text-gray-700 dark:text-gray-300">{formatFileSize(size)}</span>
+          <span aria-hidden="true">·</span></>}
           <span>{description ?? fileFormat(name)}</span>
         </p>
       </div>
       <Badge variant={indicator.variant} className="gap-1.5">
         {busy ? <Spinner aria-label="Procesando" className="size-3.5 motion-reduce:animate-none" /> : failed ? <CircleAlert aria-hidden="true" className="size-3.5" /> : <CircleCheck aria-hidden="true" className="size-3.5" />}
-        {indicator.text}
+        {statusLabel ?? indicator.text}
       </Badge>
       {busy && (
         <div className="flex w-full flex-col gap-1.5">
@@ -99,9 +105,10 @@ export function SelectedFileCard({
           </div>
         </div>
       )}
-      {status === "success" && (
+      {storedMetadata !== undefined && <p className="max-w-full whitespace-pre-wrap break-words text-xs text-gray-500 dark:text-gray-400">{storedMetadata}</p>}
+      {status === "success" && storedMetadata === undefined && (
         <div role="status" className="max-w-full text-xs text-green-700 dark:text-green-400">
-          <p className="font-medium">{message ?? "Cargado correctamente."}</p>
+          <p className="font-medium">{message ?? statusLabel ?? "Cargado correctamente."}</p>
           {detail && detail.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-left">{detail.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
         </div>
       )}
@@ -124,7 +131,7 @@ export function SelectedFileCard({
               <Button type="button" variant="outline" size="sm" className={actionSize} disabled={disabled} aria-label={replaceLabel} onClick={() => input.current?.click()}><ArrowLeftRight aria-hidden="true" />Reemplazar</Button>
             </>
           )}
-          <Button type="button" variant="destructive" size="sm" className={actionSize} disabled={disabled} aria-label={removeLabel} onClick={onRemove}><Trash2 aria-hidden="true" />Quitar</Button>
+          {!replacementOnly && <Button type="button" variant="destructive" size="sm" className={actionSize} disabled={disabled} aria-label={removeLabel} onClick={onRemove}><Trash2 aria-hidden="true" />Quitar</Button>}
         </div>
       )}
     </li>

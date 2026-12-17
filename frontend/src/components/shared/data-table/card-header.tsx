@@ -89,7 +89,7 @@ export function CardHeader({
             items={sizeItems}
             onValueChange={(value) => { if (value) onPageSizeChange(Number(value)); }}
           >
-            <SelectTrigger id={`${id}-size`} aria-label="Registros por página" className="h-10 min-w-36">
+            <SelectTrigger id={`${id}-size`} aria-label="Registros por página" className="min-w-36">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

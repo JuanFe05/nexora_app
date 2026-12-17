@@ -9,6 +9,9 @@ import type { FileImportItem, FileImportSlot } from "./types";
 import { isPending } from "./validation";
 
 export type FileImportProps = {
+  /** Stored files are display-only and never enter the upload queue. */
+  existing?: Readonly<Record<string, { name: string; detail?: string }>>;
+  correctionLabels?: boolean;
   title?: string;
   description?: string;
   icon?: ReactNode;
@@ -53,6 +56,7 @@ const columnClasses = { 1: "", 2: "md:grid-cols-2", 3: "md:grid-cols-2 xl:grid-c
 
 /** Global file import panel: cards per document field, per-file states and one pair of actions. */
 export function FileImport({
+  existing, correctionLabels,
   title = "Importar archivos", description = "Selecciona los archivos que deseas importar. Cada archivo se procesa por separado.", icon, context, slots, items,
   onAdd, onRemove, onRemoveSlot, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote, hideMissingHint = false, addCard, afterCards,
   submitLabel = "Importar archivos", pendingLabel = "Importando…", cancelLabel = "Cancelar", columns, headingComponents, className,
@@ -85,7 +89,7 @@ export function FileImport({
       {notice}
       <div className={cn("grid items-stretch gap-4", columnClasses[cols])}>
         {slots.map((slot) => (
-          <FileImportCard key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} onReplace={onReplace} onRemoveSlot={onRemoveSlot} />
+          <FileImportCard existing={existing?.[slot.id]} correctionLabels={correctionLabels} key={slot.id} slot={slot} items={items.filter((item) => item.slotId === slot.id)} locked={locked} onAdd={onAdd} onRemove={onRemove} onRetry={onRetry} onReplace={onReplace} onRemoveSlot={onRemoveSlot} />
         ))}
         {addCard && <FileImportAddCard {...addCard} disabled={addCard.disabled || locked} />}
       </div>

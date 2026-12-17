@@ -8,6 +8,8 @@ import { SelectedFileCard } from "./selected-file-card";
 import { fileExtension, slotHint } from "./validation";
 
 export type FileImportCardProps = {
+  existing?: { name: string; detail?: string };
+  correctionLabels?: boolean;
   slot: FileImportSlot;
   items: readonly FileImportItem[];
   /** The whole component is busy or disabled. */
@@ -39,7 +41,7 @@ function cardState(items: readonly FileImportItem[]): keyof typeof states {
 }
 
 /** One upload area: dashed drop zone while empty, informative file tiles once files are selected. */
-export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, onReplace, onRemoveSlot }: FileImportCardProps) {
+export function FileImportCard({ existing, correctionLabels, slot, items, locked, onAdd, onRemove, onRetry, onReplace, onRemoveSlot }: FileImportCardProps) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const maxFiles = slot.maxFiles ?? 1;
@@ -47,7 +49,8 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
   const state = states[cardState(items)];
   const disabled = locked || Boolean(slot.disabled);
   const full = items.filter((item) => item.status !== "invalid").length >= maxFiles;
-  const showZone = single ? items.length === 0 : !full;
+  const showZone = single ? items.length === 0 && !existing : !full;
+  const correctionText = { selected: "Listo para enviar", success: "Reemplazado", failed: "Error de carga", uploading: "Cargando", invalid: "Error de validación" } as const;
   const hintId = slot.hideHint ? undefined : `file-import-${slot.id}-hint`;
   const accept = slot.accept.join(",");
   const inputLabel = slot.inputLabel ?? `Archivo de ${slot.title}`;
@@ -69,12 +72,19 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
           {slot.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{slot.subtitle}</p>}
           {!slot.hideHint && <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>}
         </div>
-        {items.length === 0 && <Badge variant={state.variant} className="shrink-0">{state.text}</Badge>}
+        {items.length === 0 && !existing && <Badge variant={state.variant} className="shrink-0">{state.text}</Badge>}
         {slot.removable && onRemoveSlot && (
           <Button type="button" variant="ghost" size="icon-sm" className="-mt-1 -me-1 shrink-0 rounded-full text-gray-400 hover:text-red-600 dark:hover:text-red-400" disabled={locked} aria-label={`Eliminar categoría ${slot.title}`} title="Eliminar categoría" onClick={() => onRemoveSlot(slot.id)}><Trash2 aria-hidden="true" /></Button>
         )}
       </header>
       <input ref={input} type="file" accept={accept} multiple={!single} aria-label={inputLabel} aria-describedby={hintId} disabled={disabled} tabIndex={-1} className="sr-only" onChange={(event) => pick(event.target.files)} />
+      {existing && items.length === 0 && <ul className="flex flex-col gap-2.5"
+        onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); pick(event.dataTransfer.files); }}>
+        <SelectedFileCard name={existing.name} extension={fileExtension(existing.name)} status="success"
+          storedMetadata={existing.detail ?? ""} statusLabel="Archivo recibido" replacementOnly
+          accept={slot.accept} locked={disabled} onRemove={() => undefined}
+          onReplace={file => pick([file])} replaceLabel={`Reemplazar archivo de ${slot.title}`} />
+      </ul>}
       {showZone && (
         <div
           role="group"
@@ -95,7 +105,7 @@ export function FileImportCard({ slot, items, locked, onAdd, onRemove, onRetry, 
       {items.length > 0 && (
         <ul className="flex flex-col gap-2.5">
           {items.map((item) => (
-            <SelectedFileCard key={item.id} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
+            <SelectedFileCard key={item.id} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : undefined} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
               accept={slot.accept} locked={locked} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
               onReplace={single ? (file) => onAdd(slot.id, [file]) : onReplace ? (file) => onReplace(item.id, file) : undefined}
               replaceLabel={single ? `Reemplazar archivo de ${slot.title}` : undefined} />

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { formatDateTime } from "../format-datetime";
 import { ManagementStatusBadge, SourceStatusBadge } from "../status-badges";
+import type { ReturnDetail } from "../return-types";
+import { ReturnStatusBadge } from "./returns/return-status-badge";
 import type { SupportRecord } from "../support-types";
 
 
@@ -19,7 +21,25 @@ function Item({ icon, label, children }: { icon: ReactNode; label: string; child
 }
 
 /** Section 2: main data of the selected admission or transaction, with status badges and eligibility. */
-export function SupportRecordCard({ record }: { record: SupportRecord }) {
+export function SupportRecordCard({ record, returnContext }: { record?: SupportRecord; returnContext?: ReturnDetail }) {
+  if (returnContext) {
+    const detail = returnContext;
+    const fields: [string, ReactNode][] = [
+      ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
+      ["Número", detail.numero], ["Paciente", detail.paciente],
+      ["Documento de identificación", detail.numero_documento], ["Empresa / EPS", detail.empresa],
+      ["Número de factura", detail.numero_factura],
+      ["Estado de origen", detail.estado_origen ? <SourceStatusBadge value={detail.estado_origen} /> : "—"],
+      ["Estado de devolución", <ReturnStatusBadge key="status" status={detail.estado} />],
+      ["Número de ciclo", detail.ciclo], ["Usuario que realizó la devolución", detail.creada_por],
+      ["Asesor asignado", detail.asignado_a], ["Fecha de devolución", formatDateTime(detail.fecha_creacion)],
+    ];
+    return <Card aria-label="Información del registro">
+      <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">{detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"} {detail.numero}</h2>
+      <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{fields.map(([label, value]) => <Item key={label} icon={<FileText />} label={label}>{value ?? "—"}</Item>)}</dl>
+    </Card>;
+  }
+  if (!record) return null;
   const admission = record.tipo === "admision";
   return (
     <Card aria-label="Información del registro">

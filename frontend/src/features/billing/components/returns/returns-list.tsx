@@ -1,16 +1,20 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Eye, FilePenLine, Pencil } from "lucide-react";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
+import { useNavigate } from "react-router";
+import { billingSupports } from "../../resources";
 import { Card } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DataTable, usePagedQuery, type DataTableColumn } from "@/components/shared/data-table";
+import { DataTable, type DataTableColumn } from "@/components/shared/data-table";
 import { ConsultButton, ClearButton } from "@/components/shared/query-actions";
 import { DateField } from "@/components/shared/date-field";
 import { getReturn, listReturns } from "../../api/returns-api";
 import { formatDateTime } from "../../format-datetime";
-import { RETURN_STATUS_LABELS, type ReturnDetail, type ReturnFilters, type ReturnRow, type ReturnStatus, type ReturnView } from "../../return-types";
+import { RETURN_STATUS_LABELS, type ReturnDetail, type ReturnRow, type ReturnStatus, type ReturnView } from "../../return-types";
 import { RECORD_KINDS, type RecordKind } from "../../support-types";
+import { useReturnsListState, useReturnsPagedQuery } from "./use-returns-list-state";
 import { ReturnStatusBadge } from "./return-status-badge";
 
 const ALL = "__all__";
@@ -23,6 +27,7 @@ export type ReturnsListProps = {
   statuses: readonly ReturnStatus[];
   actionLabel: string;
   onOpen: (id: string) => void;
+  onEdit?: (id: string) => void;
   /** Changing this value reloads the table (after a mutation). */
   refreshKey?: number;
   actions?: ReactNode;
@@ -30,14 +35,15 @@ export type ReturnsListProps = {
 };
 
 /** Filterable, server-paginated table of returns, shared by both profiles. */
-export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, refreshKey = 0, actions, advisors }: ReturnsListProps) {
-  const [kind, setKind] = useState<RecordKind | "">("");
-  const [number, setNumber] = useState("");
-  const [status, setStatus] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [advisor, setAdvisor] = useState("");
-  const [applied, setApplied] = useState<ReturnFilters>({ vista: view });
+export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onEdit, refreshKey = 0, actions, advisors }: ReturnsListProps) {
+  const navigate = useNavigate();
+  const { initial, applied, setApplied } = useReturnsListState(view);
+  const [kind, setKind] = useState<RecordKind | "">(initial.applied.tipo ?? "");
+  const [number, setNumber] = useState(initial.applied.numero ?? "");
+  const [status, setStatus] = useState(initial.applied.estado ?? "");
+  const [from, setFrom] = useState(initial.applied.desde ?? "");
+  const [to, setTo] = useState(initial.applied.hasta ?? "");
+  const [advisor, setAdvisor] = useState(initial.applied.asesor ?? "");
   const fetcher = useCallback(async ({ limit, offset, signal }: { limit: number; offset: number; signal: AbortSignal }) => {
     void refreshKey;
     const page = await listReturns({ ...applied, limit, offset }, signal);
@@ -45,7 +51,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
     const items = await Promise.all(page.items.map(row => getReturn(row.id, signal)));
     return { ...page, items };
   }, [applied, refreshKey, view]);
-  const query = usePagedQuery<ReturnRow>({ fetcher });
+  const query = useReturnsPagedQuery(view, applied, initial, fetcher);
 
   function apply(event: React.FormEvent) {
     event.preventDefault();
@@ -54,6 +60,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
   }
   function clear() {
     setKind(""); setNumber(""); setStatus(""); setFrom(""); setTo(""); setAdvisor(""); query.setPage(1);
+    if (view === "mias" || view === "gestionadas") query.setPageSize(10);
     setApplied({ vista: view });
   }
 
@@ -62,11 +69,11 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
 
   const columns: DataTableColumn<ReturnRow>[] = [
     { id: "kind", header: "Tipo de registro", cell: row => row.tipo_registro === "ADMISION" ? "Admisión" : "Transacción" },
-    { id: "number", header: "Número", cell: row => row.numero },
+    { id: "number", header: detailed ? "Número" : "Número de admisión o transacción", cell: row => row.numero },
     ...(detailed ? [{ id: "invoice", header: "Número de factura", cell: (row: ReturnRow) => row.numero_factura ?? "—" }] : []),
     { id: "patient", header: "Paciente", cell: row => row.paciente },
-    ...(detailed ? [{ id: "company", header: "Empresa / EPS", cell: (row: ReturnRow) => row.empresa }] : []),
-    { id: "reason", header: "Motivo de devolución", cell: row => <span title={row.motivo_general} className="inline-block max-w-64 truncate">{row.motivo_general}</span> },
+    ...(detailed ? [{ id: "company", header: "Empresa / EPS", cell: (row: ReturnRow) => row.empresa }] : [{ id: "company", header: "Empresa / EPS", cell: (row: ReturnRow) => row.empresa || "Sin empresa / EPS" }]),
+    { id: "reason", header: "Motivo de devolución", cell: row => <span title={row.motivo_general || row.motivos?.map(reason => reason.nombre).join(", ")} className="inline-block max-w-64 truncate">{row.motivo_general || row.motivos?.map(reason => reason.nombre).join(", ") || "—"}</span> },
     { id: "date", header: detailed ? "Fecha de creación" : "Fecha de devolución", cell: row => formatDateTime(row.fecha_creacion) },
     ...(detailed ? [{ id: "advisor", header: "Asignado a", cell: (row: ReturnRow) => row.asignado_a ?? "—" }] : []),
     ...(view === "gestionadas" ? [
@@ -78,18 +85,23 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
     { id: "status", header: "Estado", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
   ];
 
+  // Same pattern in every tab: values stay on one line, the table container scrolls when space runs out.
+  const widths: Record<string, string> = detailed
+    ? { patient: "min-w-48", company: "min-w-48", date: "min-w-44", advisor: "min-w-40", status: "min-w-36" }
+    : { kind: "min-w-32", number: "min-w-44", patient: "min-w-48", company: "min-w-48", date: "min-w-44", documents: "min-w-40", sender: "min-w-40", resent: "min-w-44", review: "min-w-40", status: "min-w-36" };
+  for (const column of columns) if (widths[column.id]) column.className = `whitespace-nowrap ${widths[column.id]}`;
+
   return (
     <>
       <Card>
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Filtros de consulta</h2>
         <form aria-label="Filtros de consulta" onSubmit={apply} className="space-y-5">
-          <div className="flex min-w-0 flex-col gap-5 lg:flex-row lg:items-end">
-          <div className={`grid min-w-0 flex-1 grid-cols-1 gap-5 sm:grid-cols-2 ${advisors ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
+          <div className={`grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 ${advisors ? "2xl:grid-cols-6" : "2xl:grid-cols-5"}`}>
             <Field controlId={`${view}-kind`} className="min-w-0"><FieldLabel>Tipo de registro</FieldLabel><Select value={kind || ALL} items={kindItems} onValueChange={(value) => setKind(value === ALL ? "" : (value as RecordKind))}>
               <SelectTrigger id={`${view}-kind`} className="h-11 w-full"><SelectValue placeholder="Tipo de registro" /></SelectTrigger>
               <SelectContent>{kindItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select></Field>
-            <Field controlId={`${view}-number`} className="min-w-0"><FieldLabel>Número de admisión o transacción</FieldLabel><Input id={`${view}-number`} autoComplete="off" placeholder="Número de admisión o transacción" value={number} maxLength={50} onChange={(event) => setNumber(event.target.value)} /></Field>
+            <Field controlId={`${view}-number`} className="min-w-0"><FieldLabel>Número de admisión o transacción</FieldLabel><Input id={`${view}-number`} name="numero_registro" type="text" autoComplete="off" inputMode="numeric" spellCheck={false} placeholder="Número de admisión o transacción" value={number} maxLength={50} onChange={(event) => setNumber(event.target.value)} /></Field>
             <Field controlId={`${view}-status`} className="min-w-0"><FieldLabel>Estado</FieldLabel><Select value={status || ALL} items={statusItems} onValueChange={(value) => setStatus(value === ALL ? "" : (value ?? ""))}>
               <SelectTrigger id={`${view}-status`} className="h-11 w-full"><SelectValue placeholder="Estado" /></SelectTrigger>
               <SelectContent>{statusItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
@@ -102,10 +114,9 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
               <SelectContent><SelectItem value={ALL}>Todos</SelectItem>{advisors.map(a => <SelectItem key={a.id} value={a.id}>{a.nombre}</SelectItem>)}</SelectContent>
             </Select></Field>}
           </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <ClearButton onClear={clear} />
             <ConsultButton className="min-w-36" busy={query.loading} />
-          </div>
           </div>
         </form>
       </Card>
@@ -113,9 +124,14 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, ref
         error={query.error ? { message: query.error.message, onRetry: query.reload } : null}
         total={query.total} page={query.page} onPageChange={query.setPage} pageSize={query.pageSize}
         onPageSizeChange={query.setPageSize} search="" onSearchChange={query.setSearch} showSearch={false}
-        getRowId={(row) => row.id} rowActions={(row) => <Button type="button" size="sm" variant="outline"
-          aria-label={`${actionLabel} ${row.tipo_registro === "ADMISION" ? "admisión" : "transacción"} ${row.numero}`}
-          onClick={() => onOpen(row.id)}>{actionLabel}</Button>} />
+        getRowId={(row) => row.id} actionsPosition="start" rowActions={(row) => {
+          const recordLabel = `${row.tipo_registro === "ADMISION" ? "admisión" : "transacción"} ${row.numero}`;
+          return <div className="flex items-center gap-2">
+            <ActionIconButton label={`Consultar detalle ${recordLabel}`} tooltip="Consultar detalle" onClick={() => onOpen(row.id)}><Eye aria-hidden="true" /></ActionIconButton>
+            {view === "mias" && <ActionIconButton label={`${actionLabel} ${recordLabel}`} tooltip={actionLabel} onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(row.id)}`)}><FilePenLine aria-hidden="true" /></ActionIconButton>}
+            {detailed && view === "creadas" && onEdit && (row.estado === "PENDIENTE" || row.estado === "EN_GESTION") && <ActionIconButton label={`Editar devolución ${recordLabel}`} tooltip="Editar devolución" onClick={() => onEdit(row.id)}><Pencil aria-hidden="true" /></ActionIconButton>}
+          </div>;
+        }} />
     </>
   );
 }

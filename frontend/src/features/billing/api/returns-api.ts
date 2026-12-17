@@ -2,7 +2,7 @@ import { env } from "@/config/env";
 import { createHttpClient, httpClient } from "@/lib/http/http-client";
 import type { RecordKind } from "../support-types";
 import type {
-  AppNotification, NewReturnDocument, ReturnDetail, ReturnFilters, ReturnLookup, ReturnPage, ReturnReason,
+  AppNotification, ReturnDetail, ReturnFilters, ReturnLookup, ReturnPage, ReturnReason,
 } from "../return-types";
 
 const base = "/billing/returns";
@@ -25,7 +25,7 @@ export function listReturnReasons(signal?: AbortSignal) {
 }
 
 export function createReturn(body: {
-  tipo: RecordKind; id_registro: string; motivo_general: string; id_motivo?: string; documentos: NewReturnDocument[];
+  tipo: RecordKind; id_registro: string; motivos: string[]; observacion: string;
 }) {
   return httpClient.post<{ id: string }>(base, { body });
 }
@@ -41,6 +41,14 @@ export function listReturns(filters: ReturnFilters, signal?: AbortSignal) {
   return httpClient.get<ReturnPage>(`${base}?${params}`, { signal });
 }
 
+export function listAssignableAdvisors(signal?: AbortSignal) {
+  return httpClient.get<import("../return-types").ReturnAdvisor[]>(`${base}/assignable-advisors`, { signal });
+}
+
+export function updateReturn(id: string, body: import("../return-types").UpdateReturnInput) {
+  return httpClient.patch<{id: string; estado: import("../return-types").ReturnStatus; ciclo: number}>(`${base}/${id}`, { body });
+}
+
 export function getReturn(id: string, signal?: AbortSignal) {
   return httpClient.get<ReturnDetail>(`${base}/${id}`, { signal });
 }
@@ -54,7 +62,17 @@ export function downloadReturnFile(returnId: string, versionId: string) {
 }
 
 /** Raw PDF body (no multipart), like the support delivery upload; keeps auth, refresh and errors. */
-export async function uploadCorrection(returnId: string, documentId: string, file: File, signal?: AbortSignal) {
+export function uploadCorrection(returnId: string, documentId: string, file: File, signal?: AbortSignal) {
+  return uploadPdf(`${base}/${returnId}/documents/${documentId}/file`, new URLSearchParams({nombre: file.name}), file, signal);
+}
+
+export function uploadReturnCorrection(returnId: string, supportType: string, file: File, consecutivo?: number, signal?: AbortSignal) {
+  const params = new URLSearchParams({ soporte: supportType, nombre: file.name });
+  if (supportType === "OTROS") params.set("consecutivo", String(consecutivo ?? 1));
+  return uploadPdf(`${base}/${returnId}/files`, params, file, signal);
+}
+
+async function uploadPdf(path: string, params: URLSearchParams, file: File, signal?: AbortSignal) {
   const [{ authSession }, { tokenStore }] = await Promise.all([
     import("@/features/auth/session/session"),
     import("@/features/auth/session/token-store"),
@@ -72,8 +90,7 @@ export async function uploadCorrection(returnId: string, documentId: string, fil
       return globalThis.fetch(url, { ...init, headers, body: file });
     },
   });
-  const params = new URLSearchParams({ nombre: file.name });
-  return client.post<{ id: string; version: number }>(`${base}/${returnId}/documents/${documentId}/file?${params}`, { signal });
+  return client.post<{ id: string; version: number }>(`${path}?${params}`, { signal });
 }
 
 export function resendReturn(id: string) {
@@ -89,7 +106,7 @@ export function closeReturn(id: string) {
 }
 
 export function newReturn(id: string, body: {
-  motivo_general: string; id_motivo?: string; documentos: { id_documento: string; id_motivo?: string; observacion: string }[];
+  motivos: string[]; observacion: string;
 }) {
   return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/new-return`, { body });
 }

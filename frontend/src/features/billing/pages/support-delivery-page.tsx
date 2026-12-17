@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { Navigate, useSearchParams } from "react-router";
+import { SupportReturnMode } from "./support-return-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FileImport, useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
 import { PageHeader } from "@/components/shared/page-header";
@@ -25,6 +27,14 @@ const description = "Consulte una admisión o transacción y gestione sus soport
 
 /** Envío de Soportes: search → record → upload tiles → summary and send. Reads only NEXORA's PostgreSQL. */
 export default function SupportDeliveryPage() {
+  const [params] = useSearchParams();
+  const { hasPermission } = useAuth();
+  if (params.has("devolucion")) return <SupportReturnMode key={params.get("devolucion")} id={params.get("devolucion") ?? ""} />;
+  if (!hasPermission(PERMISSIONS.facturacionSoportesVer)) return <Navigate to="/" replace />;
+  return <NormalSupportDeliveryPage />;
+}
+
+function NormalSupportDeliveryPage() {
   const toast = useToast();
   const { hasPermission } = useAuth();
   const [searching, setSearching] = useState(false);

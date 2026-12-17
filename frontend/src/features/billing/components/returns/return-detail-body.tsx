@@ -1,4 +1,8 @@
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Eye } from "lucide-react";
+import { ActionIconButton } from "@/components/shared/action-icon-button";
+import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "../../format-datetime";
 import { DOCUMENT_STATUS_LABELS, type ReturnDetail, type ReturnDocument } from "../../return-types";
 import { SUPPORT_TYPES, formatSize } from "../../support-types";
@@ -6,54 +10,83 @@ import { ReturnStatusBadge } from "./return-status-badge";
 
 export const supportLabel = (code: string) => SUPPORT_TYPES.find((type) => type.code === code)?.label ?? code;
 
-const EVENT_LABELS: Record<string, string> = {
-  CREADA: "Devolución creada",
-  EN_GESTION: "En gestión",
-  CORRECCION_CARGADA: "Corrección cargada",
-  REENVIADA: "Documentos reenviados",
-  ACEPTADA: "Corrección aceptada",
-  NUEVA_DEVOLUCION: "Nueva devolución registrada",
-  CERRADA: "Devolución cerrada",
-};
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
-      <dd className="text-sm text-gray-800 dark:text-white/90">{children}</dd>
-    </div>
-  );
+export { EventTimeline } from "./return-timeline";
+
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  return <Card size="sm" className="min-w-0 gap-1"><dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt><dd className="break-words text-sm font-medium text-gray-800 dark:text-white/90">{value || "Sin información"}</dd></Card>;
 }
 
 export function ReturnSummary({ detail }: { detail: ReturnDetail }) {
-  return (
-    <dl className="grid gap-3 sm:grid-cols-2">
-      <Field label="Registro">{detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"} {detail.numero}</Field>
-      <Field label="Estado"><ReturnStatusBadge status={detail.estado} /></Field>
-      <Field label="Paciente">{detail.paciente}</Field>
-      <Field label="Documento">{detail.numero_documento}</Field>
-      <Field label="Empresa / EPS">{detail.empresa}</Field>
-      <Field label="Número de factura">{detail.numero_factura ?? "—"}</Field>
-      <Field label="Fecha de devolución">{formatDateTime(detail.fecha_creacion)}</Field>
-      <Field label="Ciclo">{detail.ciclo}</Field>
-      <Field label="Devuelta por">{detail.creada_por ?? "—"}</Field>
-      <Field label="Asignada a">{detail.asignado_a ?? "—"}</Field>
-      <div className="sm:col-span-2"><Field label="Motivo general">{detail.motivo ? `${detail.motivo} — ` : ""}{detail.motivo_general}</Field></div>
-    </dl>
-  );
+  const kind = detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción";
+  return <div className="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 p-4 dark:bg-white/5" aria-label="Resumen de la devolución">
+    <strong className="break-all">{kind} {detail.numero || "Sin información"}</strong>
+    <span>Fecha de devolución: {detail.fecha_creacion ? formatDateTime(detail.fecha_creacion) : "Sin información"}</span>
+    <Badge variant="info">Ciclo {detail.ciclo}</Badge><ReturnStatusBadge status={detail.estado} />
+  </div>;
+}
+
+export function RecordInformation({ detail }: { detail: ReturnDetail }) {
+  const fields: [string, React.ReactNode][] = [
+    ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
+    ["Número", detail.numero], ["Ciclo", detail.ciclo], ["Paciente", detail.paciente],
+    ["Documento de identificación", detail.numero_documento], ["Empresa / EPS", detail.empresa],
+    ["Número de factura", detail.numero_factura || "Sin factura"],
+    ["Usuario que realizó la devolución", detail.creada_por], ["Asesor asignado", detail.asignado_a],
+    ["Fecha de devolución", detail.fecha_creacion ? formatDateTime(detail.fecha_creacion) : null],
+  ];
+  return <section className="space-y-3"><h3 className="font-semibold">Información del registro</h3>
+    <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{fields.map(([label, value]) => <Field key={label} label={label} value={value} />)}</dl>
+  </section>;
+}
+
+/** Reason badges (TailAdmin light-background Error). Shared by every view that shows a return. */
+/** Reason names as light-background Error badges in a wrapping container. */
+export function ReasonBadgeList({ names, tone = "error" }: { names: string[]; tone?: "error" | "neutral" }) {
+  return <div className="flex min-w-0 flex-wrap gap-2">{names.map(name => <Badge key={name} variant={tone} className="max-w-full whitespace-normal break-words text-center">{name}</Badge>)}</div>;
+}
+
+export function ReasonBadges({ detail, className }: { detail: ReturnDetail; className?: string }) {
+  return <div aria-label="Motivos de devolución" className={"flex flex-wrap gap-2 " + (className ?? "")}>{detail.motivos?.length ? detail.motivos.map(reason => <Badge key={reason.id} variant="error" title={reason.descripcion || undefined}>{reason.nombre}</Badge>) : <Badge variant="error">{detail.motivo || "Sin información"}</Badge>}</div>;
+}
+
+/** Observation with theme-aware tokens: muted label, high-contrast content on a soft surface. */
+export function ObservationText({ detail, fallback = "Sin información" }: { detail: ReturnDetail; fallback?: string }) {
+  return <div className="space-y-1.5 rounded-lg bg-gray-50 p-4 dark:bg-white/5">
+    <h4 className="text-sm font-medium text-gray-500 dark:text-gray-400">Observación</h4>
+    <p className="whitespace-pre-wrap break-words text-sm text-gray-800 dark:text-white/90">{detail.observacion || detail.motivo_general || detail.motivo || fallback}</p>
+  </div>;
+}
+
+export function ReturnReasons({ detail }: { detail: ReturnDetail }) {
+  return <section className="space-y-3"><h3 className="font-semibold text-gray-800 dark:text-white/90">Motivos y observación</h3>
+    <ReasonBadges detail={detail} />
+    <ObservationText detail={detail} />
+  </section>;
 }
 
 export function VersionLinks({ document, onView }: { document: ReturnDocument; onView: (versionId: string) => void }) {
   return (
-    <ul className="mt-2 space-y-1 text-xs text-gray-600 dark:text-gray-400" aria-label={`Versiones de ${document.tipo_soporte}`}>
-      {document.versiones.map((version) => (
-        <li key={version.id} className="flex flex-wrap items-center gap-2">
-          <span>v{version.version} · {version.origen === "ORIGINAL" ? "Original" : "Corrección"} · {version.nombre_archivo} · {formatSize(version.tamano_bytes)} · {formatDateTime(version.fecha)}</span>
-          <Button type="button" variant="link" size="xs" onClick={() => onView(version.id)} aria-label={`Ver ${version.nombre_archivo}`}>Ver</Button>
-        </li>
-      ))}
-      {document.versiones.length === 0 && <li>Soporte no enviado originalmente.</li>}
-    </ul>
+    <TableContainer>
+      <Table className="w-full table-fixed" aria-label={`Versiones de ${document.tipo_soporte}`}>
+        <TableHeader><TableRow>
+          {["Soporte", "Versión", "Origen", "Archivo", "Tamaño", "Fecha"].map(label => <TableCell isHeader className="whitespace-normal" key={label}>{label}</TableCell>)}
+        </TableRow></TableHeader>
+        <TableBody>
+          {document.versiones.map((version) => (
+            <TableRow key={version.id}>
+              <TableCell>{document.tipo_soporte}</TableCell>
+              <TableCell>v{version.version}</TableCell>
+              <TableCell>{version.origen === "ORIGINAL" ? "Original" : "Corrección"}</TableCell>
+              <TableCell className="break-all">{version.nombre_archivo} <ActionIconButton label={`Ver ${version.nombre_archivo}`} tooltip="Ver archivo" onClick={() => onView(version.id)}><Eye aria-hidden="true" /></ActionIconButton></TableCell>
+              <TableCell>{formatSize(version.tamano_bytes)}</TableCell>
+              <TableCell>{formatDateTime(version.fecha)}</TableCell>
+            </TableRow>
+          ))}
+          {document.versiones.length === 0 && <TableRow><TableCell colSpan={6}>Soporte no enviado originalmente.</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
@@ -63,22 +96,9 @@ export function DocumentHeading({ document }: { document: ReturnDocument }) {
     <div>
       <p className="font-medium text-gray-800 dark:text-white/90">{document.tipo_soporte} · {supportLabel(document.tipo_soporte)}</p>
       <p className="text-xs text-gray-500 dark:text-gray-400">Archivo original: {original?.nombre_archivo ?? "No enviado"}</p>
-      <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">Motivo: {document.motivo ?? "—"}</p>
-      <p className="text-sm text-gray-700 dark:text-gray-300">Observación: {document.observacion}</p>
+      {document.motivo && <p className="mt-1 text-sm">Motivo: {document.motivo}</p>}
+      {document.observacion && <p className="whitespace-pre-wrap break-words text-sm">Observación: {document.observacion}</p>}
       <p className="text-xs text-gray-500 dark:text-gray-400">Estado de la corrección: {DOCUMENT_STATUS_LABELS[document.estado]}</p>
     </div>
-  );
-}
-
-export function EventTimeline({ events }: { events: ReturnDetail["eventos"] }) {
-  return (
-    <ol className="space-y-2 border-s border-gray-200 ps-4 text-sm dark:border-gray-800" aria-label="Historial de la devolución">
-      {events.map((event) => (
-        <li key={event.id}>
-          <p className="text-gray-800 dark:text-white/90">{EVENT_LABELS[event.accion] ?? event.accion}</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{formatDateTime(event.fecha)} · {event.usuario ?? "—"}{event.detalle ? ` · ${event.detalle}` : ""}</p>
-        </li>
-      ))}
-    </ol>
   );
 }

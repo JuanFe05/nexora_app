@@ -6,13 +6,19 @@ import { HelmetProvider } from "react-helmet-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { ApiError } from "@/lib/http/api-error";
+import { MemoryRouter } from "react-router";
+import * as returnsApi from "../api/returns-api";
 import * as api from "../api/supports-api";
 import type { SupportRecord } from "../support-types";
+import { SupportRecordCard } from "../components/support-record-card";
+import type { ReturnDetail } from "../return-types";
+import { SupportSearchCard } from "../components/support-search-card";
 import SupportDeliveryPage from "./support-delivery-page";
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn() }));
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission }) }));
 vi.mock("../api/supports-api");
+vi.mock("../api/returns-api");
 
 const record: SupportRecord = {
   id: "r1", tipo: "admision", numero: "79307", fecha: "2026-12-01T13:00:00Z", numero_factura: null, empresa: "EPS Norte",
@@ -22,8 +28,8 @@ const record: SupportRecord = {
 };
 const pdf = (tag = "a", name = "hev.pdf") => new File([`%PDF-1.4 ${tag}\n%%EOF\n`], name, { type: "application/pdf" });
 
-function mount() {
-  return render(<HelmetProvider><ToastProvider><SupportDeliveryPage /></ToastProvider></HelmetProvider>);
+function mount(entry = "/facturacion/envio-soportes") {
+  return render(<MemoryRouter initialEntries={[entry]}><HelmetProvider><ToastProvider><SupportDeliveryPage /></ToastProvider></HelmetProvider></MemoryRouter>);
 }
 
 async function search(user: ReturnType<typeof userEvent.setup>) {
@@ -44,6 +50,48 @@ beforeEach(() => {
   vi.mocked(api.getSupportRecord).mockResolvedValue(record);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it("autoloads return context without manual search and requires the complete set again and shows no previous file as received", async () => {
+  hasPermission.mockImplementation(permission => permission === "facturacion.devoluciones.corregir");
+  vi.mocked(returnsApi.getReturn).mockResolvedValue({ ...record, id: "d1", tipo_registro: "ADMISION", ciclo: 2, estado: "PENDIENTE", fecha_creacion: "2026-12-01T13:00:00Z", creada_por: "Auxiliar", asignado_a: "Asesor", motivos: [{ id: "m1", nombre: "Ilegible" }], observacion: "Corregir únicamente HEV", documentos: [], eventos: [], soportes: ["LDP", "CRC"].map(tipo_soporte => ({ id: tipo_soporte, tipo_soporte, nombre_archivo: `${tipo_soporte}.pdf`, fecha_envio: null, usuario_envia: "Asesor", estado: "ENVIADO" })) } as unknown as Awaited<ReturnType<typeof returnsApi.getReturn>>);
+  mount("/facturacion/envio-soportes?devolucion=d1");
+  expect(await screen.findByText("Gestión de devolución")).toBeVisible();
+  expect(returnsApi.getReturn).toHaveBeenCalledWith("d1", expect.any(AbortSignal));
+  expect(screen.queryByRole("search")).not.toBeInTheDocument();
+  expect(screen.getByText("Corregir únicamente HEV")).toBeVisible();
+  expect(screen.getByText("Ilegible")).toHaveAttribute("data-slot", "badge");
+  expect(screen.getByLabelText("Seleccionar PDF para OTROS")).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Soportes actuales" })).not.toBeInTheDocument();
+  const information = screen.getByLabelText("Información del registro");
+  expect(information.querySelectorAll("dt")).toHaveLength(12);
+  expect(screen.queryByText("LDP.pdf")).toBeNull();
+  expect(screen.queryByText("Archivo recibido")).toBeNull();
+  expect(screen.getByText(/Cargue nuevamente todos los soportes/)).toBeVisible();
+  const user = userEvent.setup();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  expect(screen.getByRole("button", { name: "Enviar nuevamente" })).toBeDisabled();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  expect(screen.getByRole("button", { name: "Enviar nuevamente" })).toBeDisabled();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
+  expect(screen.getByRole("button", { name: "Enviar nuevamente" })).toBeEnabled();
+  expect(api.searchSupportRecord).not.toHaveBeenCalled();
+  expect(api.uploadSupport).not.toHaveBeenCalled();
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  expect(api.deleteSupport).not.toHaveBeenCalled();
+});
+
+it.each([
+  [403, "No tiene permiso para gestionar esta devolución."],
+  [404, "No se encontró la devolución."],
+  [409, "Esta devolución ya no admite cambios."],
+] as const)("shows the return error for HTTP %s without normal support controls", async (status, message) => {
+  vi.mocked(returnsApi.getReturn).mockRejectedValue(new ApiError(status, "Error", null));
+  mount("/facturacion/envio-soportes?devolucion=d1");
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByRole("search")).toBeNull();
+  expect(screen.queryByRole("button", {name:"Enviar nuevamente"})).toBeNull();
+  expect(api.getSupportRecord).not.toHaveBeenCalled();
+});
 
 it("validates type and number before searching", async () => {
   const user = userEvent.setup();
@@ -373,4 +421,118 @@ it("states format and size once and cancels extra OTROS cards (empty at once, wi
   await user.click(screen.getAllByRole("button", { name: "Eliminar categoría OTROS" })[0]);
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(2);
+});
+
+it("keeps default search actions enabled and validates only on submit", async () => {
+  const user = userEvent.setup();
+  const onSearch = vi.fn();
+  const onClear = vi.fn();
+  render(<SupportSearchCard searching={false} onSearch={onSearch} onClear={onClear} />);
+  expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Limpiar" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+  expect(screen.getByRole("button", { name: "Seleccione el tipo de registro." })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Ingrese el número de admisión o transacción." })).toBeVisible();
+  expect(onSearch).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Limpiar" }));
+  expect(onClear).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("the record number is a plain identifier field that Chrome cannot treat as a payment field", () => {
+  render(<SupportSearchCard searching={false} onSearch={() => undefined} onClear={() => undefined} />);
+  const field = screen.getByLabelText("Número de admisión o transacción");
+  expect(field).toHaveAttribute("type", "text");
+  expect(field).toHaveAttribute("name", "numero_registro");
+  expect(field).toHaveAttribute("autocomplete", "off");
+  expect(field).not.toHaveAttribute("pattern");
+});
+
+function returnDetail(overrides: Partial<ReturnDetail> = {}): ReturnDetail {
+  return { id: "d1", id_registro: "r1", numero: "79307", tipo_registro: "ADMISION", ciclo: 2, estado: "PENDIENTE",
+    fecha_creacion: "2026-12-01T13:00:00Z", fecha_reenvio: null, creada_por: "Auxiliar", asignado_a: "Asesor",
+    paciente: record.paciente, numero_documento: record.numero_documento, empresa: record.empresa, numero_factura: null,
+    motivo_general: "", motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [],
+    motivos: [{ id: "m", nombre: "Ilegible" }], observacion: "Corrija los documentos\nSin omitir páginas",
+    soportes_a_cargar: [{ tipo_soporte: "LDP", consecutivo: 1 }, { tipo_soporte: "CRC", consecutivo: 1 }],
+    soportes: ["LDP", "CRC"].map(type => ({ id: type, tipo_soporte: type as "LDP" | "CRC", consecutivo: 1,
+      nombre_archivo: type + ".pdf", fecha_envio: null, usuario_envia: "Ana", estado: "ENVIADO" })), ...overrides };
+}
+
+it("keeps normal record rendering identical when return context is omitted", () => {
+  const view = render(<SupportRecordCard record={record} />);
+  const before = view.container.innerHTML;
+  expect(Array.from(view.container.querySelectorAll("dt"), node => node.textContent)).toEqual([
+    "Número de admisión", "Paciente", "Documento", "Empresa / EPS", "Fecha de admisión", "Estado de origen", "Estado de gestión", "Número de factura",
+  ]);
+  view.rerender(<SupportRecordCard record={record} returnContext={undefined} />);
+  expect(view.container.innerHTML).toBe(before);
+});
+
+it("uploads the complete set, keeps confirmed files on failure, and retries individually before resending", async () => {
+  const user = userEvent.setup();
+  vi.mocked(returnsApi.getReturn).mockResolvedValue(returnDetail());
+  vi.mocked(returnsApi.uploadReturnCorrection).mockImplementation(async (_id, type) => {
+    if (type === "CRC") throw new Error("Almacenamiento no disponible");
+    return { id: type, version: 1 };
+  });
+  vi.mocked(returnsApi.resendReturn).mockResolvedValue({ id: "d1", estado: "REENVIADA" });
+  mount("/facturacion/envio-soportes?devolucion=d1");
+  await screen.findByText("Gestión de devolución");
+  expect(screen.getByRole("button", { name: "Enviar nuevamente" })).toBeDisabled();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "new-ldp.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf("h", "new-hev.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "new-crc.pdf"));
+  expect(screen.getAllByText("Listo para enviar")).toHaveLength(3);
+  expect(screen.queryByText("Reemplazado")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Enviar nuevamente" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar nuevamente" }));
+  expect(await screen.findByText("Error de carga")).toBeVisible();
+  expect(screen.getAllByText("Reemplazado")).toHaveLength(2);
+  expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledTimes(3);
+  expect(returnsApi.resendReturn).not.toHaveBeenCalled();
+  vi.mocked(returnsApi.uploadReturnCorrection).mockResolvedValue({ id: "CRC", version: 1 });
+  await user.click(screen.getByRole("button", { name: "Reintentar new-crc.pdf" }));
+  await waitFor(() => expect(returnsApi.resendReturn).toHaveBeenCalledTimes(1));
+  expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledTimes(4);
+  expect(returnsApi.uploadReturnCorrection).toHaveBeenLastCalledWith("d1", "CRC", expect.any(File), undefined);
+  expect(api.uploadSupport).not.toHaveBeenCalled();
+  expect(api.deleteSupport).not.toHaveBeenCalled();
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Volver a Mis devoluciones" })).toBeVisible();
+});
+
+it("keeps the original OTROS ordinal as a required slot and assigns the next free ordinal up to three", async () => {
+  const user = userEvent.setup();
+  const detail = returnDetail();
+  detail.soportes_a_cargar!.push({ tipo_soporte: "OTROS", consecutivo: 2 });
+  vi.mocked(returnsApi.getReturn).mockResolvedValue(detail);
+  vi.mocked(returnsApi.uploadReturnCorrection).mockResolvedValue({ id: "o", version: 2 });
+  mount("/facturacion/envio-soportes?devolucion=d1");
+  await screen.findByText("Gestión de devolución");
+  expect(screen.queryByText("old-other.pdf")).toBeNull();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
+  expect(screen.getByRole("button", { name: "Enviar nuevamente" })).toBeDisabled();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para OTROS"), pdf("2", "replace-other.pdf"));
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  await user.upload(screen.getAllByLabelText("Seleccionar PDF para OTROS")[1], pdf("1", "new-other.pdf"));
+  await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
+  expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: "Agregar otro documento" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Enviar nuevamente" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar nuevamente" }));
+  await waitFor(() => expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledTimes(4));
+  expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledWith("d1", "OTROS", expect.objectContaining({ name: "replace-other.pdf" }), 2);
+  expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledWith("d1", "OTROS", expect.objectContaining({ name: "new-other.pdf" }), 1);
+});
+
+it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("shows read-only record and reasons for %s", async estado => {
+  vi.mocked(returnsApi.getReturn).mockResolvedValue(returnDetail({ estado, estado_origen: null }));
+  mount("/facturacion/envio-soportes?devolucion=d1");
+  expect(await screen.findByText(/Esta devolución ya no admite cambios/)).toBeVisible();
+  expect(screen.getByLabelText("Información del registro").querySelectorAll("dt")).toHaveLength(12);
+  expect(screen.getByText("Ilegible")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Enviar nuevamente" })).toBeNull();
+  expect(screen.queryByRole("table", { name: "Soportes actuales" })).toBeNull();
 });

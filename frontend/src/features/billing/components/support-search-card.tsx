@@ -9,6 +9,10 @@ import { RECORD_KINDS, type RecordKind } from "../support-types";
 
 type Props = {
   searching: boolean;
+  /** Opt-in progressive actions; default preserves submit-time validation. */
+  progressive?: boolean;
+  hasResults?: boolean;
+  disabled?: boolean;
   onSearch: (kind: RecordKind, number: string) => void;
   onClear: () => void;
 };
@@ -47,14 +51,14 @@ function FieldHeader({ htmlFor, label, errorId, message }: { htmlFor: string; la
  * controls and a reserved error slot in each label row (icon + tooltip): validation never moves
  * anything. No icons in the buttons or fields and no absolute positioning.
  */
-export function SupportSearchCard({ searching, onSearch, onClear }: Props) {
+export function SupportSearchCard({ searching, onSearch, onClear, progressive = false, hasResults = false, disabled = false }: Props) {
   const [kind, setKind] = useState<RecordKind | "">("");
   const [number, setNumber] = useState("");
   const [errors, setErrors] = useState<{ kind?: string; number?: string }>({});
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (searching) return;
+    if (searching || disabled) return;
     const next = {
       kind: kind ? undefined : "Seleccione el tipo de registro.",
       number: number.trim() ? undefined : "Ingrese el número de admisión o transacción.",
@@ -74,10 +78,12 @@ export function SupportSearchCard({ searching, onSearch, onClear }: Props) {
   return (
     <Card>
       <form role="search" aria-label="Consultar registro" onSubmit={submit} noValidate
-        className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end lg:flex-nowrap">
-        <div className="flex w-full flex-col gap-1.5 md:w-[260px] md:shrink-0">
+        className={progressive
+          ? "grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto_auto] sm:items-end"
+          : "flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end lg:flex-nowrap"}>
+        <div className={`flex w-full min-w-0 flex-col gap-1.5 ${progressive ? "" : "md:w-[260px] md:shrink-0"}`}>
           <FieldHeader htmlFor="support-kind" label="Tipo de registro" errorId="support-kind-error" message={errors.kind} />
-          <Select value={kind} items={RECORD_KINDS} disabled={searching}
+          <Select value={kind} items={RECORD_KINDS} disabled={searching || disabled}
             onValueChange={(value) => { setKind((value as RecordKind) ?? ""); setErrors((current) => ({ ...current, kind: undefined })); }}>
             <SelectTrigger id="support-kind" aria-invalid={Boolean(errors.kind)} aria-describedby="support-kind-error" className="h-11 w-full">
               <SelectValue placeholder="Seleccione..." />
@@ -87,15 +93,15 @@ export function SupportSearchCard({ searching, onSearch, onClear }: Props) {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex w-full min-w-0 flex-col gap-1.5 md:min-w-64 md:flex-1">
+        <div className={`flex w-full min-w-0 flex-col gap-1.5 ${progressive ? "" : "md:min-w-64 md:flex-1"}`}>
           <FieldHeader htmlFor="support-number" label="Número de admisión o transacción" errorId="support-number-error" message={errors.number} />
-          <Input id="support-number" value={number} disabled={searching} inputMode="numeric" pattern="[0-9]*" maxLength={50}
+          <Input id="support-number" name="numero_registro" type="text" autoComplete="off" spellCheck={false} value={number} disabled={searching || disabled} inputMode="numeric" maxLength={50}
             aria-invalid={Boolean(errors.number)} aria-describedby="support-number-error" placeholder="Ej: 79964"
             onChange={(event) => { setNumber(event.target.value.replace(/\D/g, "")); setErrors((current) => ({ ...current, number: undefined })); }} />
         </div>
-        <ConsultButton size="lg" busy={searching} className="w-full justify-center md:w-[170px] md:shrink-0" />
-        <ClearButton size="lg" disabled={searching} onClear={clear} tooltip="Limpiar consulta"
-          wrapperClassName="block w-full md:w-[165px] md:shrink-0" className="w-full justify-center" />
+        <ConsultButton size="lg" disabled={disabled || (progressive && (!kind || !number.trim()))} busy={searching} className={progressive ? "w-full justify-center sm:w-auto sm:min-w-32" : "w-full justify-center md:w-[170px] md:shrink-0"} />
+        <ClearButton size="lg" disabled={searching || disabled || (progressive && !kind && !number && !hasResults && !errors.kind && !errors.number)} onClear={clear} tooltip="Limpiar consulta"
+          wrapperClassName={progressive ? "block w-full sm:w-auto" : "block w-full md:w-[165px] md:shrink-0"} className={progressive ? "w-full justify-center sm:w-auto sm:min-w-32" : "w-full justify-center"} />
       </form>
     </Card>
   );

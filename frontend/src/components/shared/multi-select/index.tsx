@@ -35,6 +35,8 @@ export type MultiSelectProps = {
   placeholder?: string;
   /** Adds a text search inside the popup (TailAdmin combobox) for long catalogs. */
   searchable?: boolean;
+  /** Shows every selected option as a removable chip (the trigger grows in height) instead of the first chip plus «+N». */
+  showAllChips?: boolean;
   disabled?: boolean;
   loading?: boolean;
   error?: string;
@@ -42,6 +44,7 @@ export type MultiSelectProps = {
 };
 
 const triggerClassName = "cursor-pointer py-1 ps-3 pe-3.5";
+const growingTriggerClassName = "data-[size=default]:h-auto data-[size=default]:min-h-11";
 const itemClassName =
   "gap-3 pe-3 [&_[data-slot=select-item-indicator]]:hidden [&_[data-slot=combobox-item-indicator]]:hidden";
 const popupClassName = "min-w-56";
@@ -62,6 +65,7 @@ export function MultiSelect({
   onChange,
   placeholder = "Seleccionar opciones",
   searchable = false,
+  showAllChips = false,
   disabled = false,
   loading = false,
   error,
@@ -91,6 +95,35 @@ export function MultiSelect({
   const nameOf = (item: MultiSelectValue) => labels.get(item) ?? String(item);
   const ariaLabel = `${label}: ${value.length} seleccionadas`;
 
+  function chip(item: MultiSelectValue): ReactNode {
+    return (
+      <span key={String(item)} className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 py-1 ps-2.5 pe-1.5 text-sm font-normal text-gray-800 dark:border-gray-800 dark:bg-white/5 dark:text-white/90">
+        <span className="truncate" title={nameOf(item)}>
+          {nameOf(item)}
+        </span>
+        <button
+          type="button"
+          aria-label={`Quitar ${nameOf(item)}`}
+          disabled={unavailable}
+          onClick={(event) => {
+            event.stopPropagation();
+            onChange(value.filter((entry) => entry !== item));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ")
+              event.stopPropagation();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onMouseUp={(event) => event.stopPropagation()}
+          className="inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+        >
+          <XIcon className="size-3" />
+        </button>
+      </span>
+    );
+  }
+
   function summary(values: MultiSelectValue[]): ReactNode {
     if (!values.length)
       return (
@@ -98,33 +131,11 @@ export function MultiSelect({
           {loading ? "Cargando opciones…" : placeholder}
         </span>
       );
+    if (showAllChips) return <div className="flex min-w-0 flex-wrap items-center gap-2 py-0.5">{values.map(chip)}</div>;
     const [first, ...rest] = values;
     return (
       <div className="flex min-w-0 flex-nowrap items-center gap-2">
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 py-1 ps-2.5 pe-1.5 text-sm font-normal text-gray-800 dark:border-gray-800 dark:bg-white/5 dark:text-white/90">
-          <span className="truncate" title={nameOf(first)}>
-            {nameOf(first)}
-          </span>
-          <button
-            type="button"
-            aria-label={`Quitar ${nameOf(first)}`}
-            disabled={unavailable}
-            onClick={(event) => {
-              event.stopPropagation();
-              onChange(value.filter((item) => item !== first));
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ")
-                event.stopPropagation();
-            }}
-            onPointerDown={(event) => event.stopPropagation()}
-            onMouseDown={(event) => event.stopPropagation()}
-            onMouseUp={(event) => event.stopPropagation()}
-            className="inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          >
-            <XIcon className="size-3" />
-          </button>
-        </span>
+        {chip(first)}
         {rest.length > 0 && (
           <span
             title={rest.map(nameOf).join(", ")}
@@ -180,9 +191,9 @@ export function MultiSelect({
             data-slot="select-trigger"
             data-size="default"
             aria-label={ariaLabel}
-            className={cn(selectTriggerClassName, triggerClassName)}
+            className={cn(selectTriggerClassName, triggerClassName, showAllChips && growingTriggerClassName)}
           >
-            <span className="flex min-w-0 flex-1 items-center truncate text-start">
+            <span className={cn("flex min-w-0 flex-1 items-center text-start", !showAllChips && "truncate")}>
               {summary(value)}
             </span>
             <ChevronDownIcon className={selectTriggerChevronClassName} />
@@ -220,7 +231,7 @@ export function MultiSelect({
             render={<div />}
             nativeButton={false}
             aria-label={ariaLabel}
-            className={triggerClassName}
+            className={cn(triggerClassName, showAllChips && growingTriggerClassName)}
           >
             <SelectValue>{(values: MultiSelectValue[]) => summary(values ?? [])}</SelectValue>
           </SelectTrigger>

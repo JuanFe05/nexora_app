@@ -1,3 +1,4 @@
+import { useRealtime } from "@/features/realtime/use-realtime";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PageHeader } from "@/components/shared/page-header";
@@ -35,8 +36,26 @@ export default function ReturnsPage() {
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | undefined>();
   const [selectedAux, setSelectedAux] = useState<string | null>(auxiliar ? params.get("detalle") : null);
   const [selectedAdvisor, setSelectedAdvisor] = useState<string | null>(!auxiliar && advisor ? params.get("detalle") : null);
+  const [createdRevision, setCreatedRevision] = useState(0);
+  const [tab, setTab] = useState<string>(visible[0]?.view ?? "creadas");
+  const detail = params.get("detalle");
+  const { subscribe } = useRealtime();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribe("*", event => {
+      if (event.type !== "resync" && !event.type.startsWith("return.")) return;
+      clearTimeout(timer); timer = setTimeout(() => setRevision(r => r + 1), 300);
+    });
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [subscribe]);
+  useEffect(() => {
+    if (!detail) return;
+    if (auxiliar) { setSelectedAux(detail); setTab("creadas"); }
+    else if (advisor) { setSelectedAdvisor(detail); setTab("mias"); }
+  }, [detail, auxiliar, advisor]);
   const refresh = () => setRevision(r => r + 1);
   useEffect(() => {
     const controller = new AbortController();
@@ -55,16 +74,16 @@ export default function ReturnsPage() {
     <PageMeta description={description} />
     <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
     {error && <InlineAlert variant="error">{error}</InlineAlert>}
-    {visible.length > 0 && <Tabs defaultValue={visible[0].view}>
+    {visible.length > 0 && <Tabs value={tab} onValueChange={value => { if (typeof value === "string") setTab(value); }}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
       {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
-        <ReturnsList {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
-          onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} refreshKey={revision}
+        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
+          onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} onEdit={v.view === "creadas" ? setEditing : undefined} refreshKey={revision}
           advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
           actions={v.view === "creadas" ? <Button onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}
-    {auxiliar && <><AuxiliarCreateDialog open={creating} onOpenChange={setCreating} onCreated={refresh} />
+    {auxiliar && <><AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={() => { refresh(); if (!editing) { setCreatedRevision(r => r + 1); setTab("creadas"); } }} />
       <AuxiliarDetailDialog id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
     {advisor && <AdvisorDetailDialog id={selectedAdvisor} onClose={() => setSelectedAdvisor(null)} onChanged={refresh} />}
   </div>;

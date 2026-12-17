@@ -21,6 +21,9 @@ export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
   RECHAZADO: "Rechazado",
 };
 
+export type ReturnReasonLink = { id: string; nombre: string; descripcion?: string | null };
+export type ReturnSupport = Omit<LookupSupport, "consecutivo"> & { consecutivo?: number };
+
 export type ReturnReason = { id: string; codigo: string; nombre: string };
 
 export type LookupSupport = {
@@ -44,6 +47,7 @@ export type ReturnLookup = {
   numero_documento: string;
   paciente: string;
   usuario_envia: string | null;
+  estado_origen?: string | null;
   fecha_entrega_soportes: string | null;
   soportes: LookupSupport[];
   tipos_faltantes: SupportTypeCode[];
@@ -57,6 +61,7 @@ export type ReturnRow = {
   ciclo: number;
   estado: ReturnStatus;
   motivo_general: string;
+  motivos?: ReturnReasonLink[];
   fecha_creacion: string;
   fecha_reenvio: string | null;
   numero: string;
@@ -80,18 +85,31 @@ export type ReturnVersion = {
 };
 
 export type ReturnDocument = {
+  consecutivo?: number;
   id: string;
   tipo_soporte: SupportTypeCode;
   faltante: boolean;
-  motivo: string | null;
-  observacion: string;
+  motivo?: string | null;
+  observacion?: string;
   estado: DocumentStatus;
   versiones: ReturnVersion[];
 };
 
 export type ReturnEvent = { id: string; accion: string; detalle: string | null; fecha: string; usuario: string | null };
 
+export type UpdateReturnInput = { motivos?: string[]; observacion?: string; id_asesor?: string };
+
 export type ReturnDetail = ReturnRow & {
+  estado_origen?: string | null;
+  limite_bytes?: number;
+  id_asignado?: string;
+  puede_editar?: boolean;
+  puede_reasignar?: boolean;
+  observacion?: string;
+  soportes?: ReturnSupport[];
+  /** Supports that must be uploaded again in this cycle (mandatory ones plus those of the original delivery). */
+  soportes_a_cargar?: { tipo_soporte: SupportTypeCode; consecutivo: number }[];
+  tipos_faltantes?: SupportTypeCode[];
   motivo: string | null;
   id_anterior: string | null;
   resultado_revision: string | null;
@@ -115,6 +133,7 @@ export type ReturnFilters = {
 };
 
 export type AppNotification = {
+  datos?: { tipo_registro: "ADMISION" | "TRANSACCION"; numero: string; paciente: string; empresa: string; creada_por: string | null; id_devolucion: string; ciclo: number } | null;
   id: string;
   tipo: string;
   titulo: string;

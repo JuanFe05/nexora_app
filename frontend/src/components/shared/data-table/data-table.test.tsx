@@ -15,6 +15,20 @@ function props(overrides: Partial<DataTableProps<Row>> = {}): DataTableProps<Row
   return { title: "Usuarios", description: "Administración", columns: [{ id: "name", header: "Nombre", cell: row => row.name }], rows: [{ id: "1", name: "Ana" }], getRowId: row => row.id, loading: false, total: 95, page: 1, pageSize: 10, pageSizeOptions: [10, 25, 50], onPageChange: vi.fn(), onPageSizeChange: vi.fn(), search: "", onSearchChange: vi.fn(), searchPlaceholder: "Buscar usuarios", ...overrides };
 }
 describe("DataTable", () => {
+  it("keeps default cells unchanged and applies optional column classes to headers and cells", () => {
+    const input = props();
+    const {rerender} = render(<DataTable {...input} />);
+    const headerClass = screen.getByRole("columnheader").className;
+    const cellClass = screen.getByRole("cell").className;
+    expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+    expect(screen.getByRole("table")).not.toHaveClass("table-fixed");
+    rerender(<DataTable {...input} columns={[{...input.columns[0], className:"whitespace-nowrap min-w-48"}]} />);
+    expect(screen.getByRole("columnheader")).toHaveClass("whitespace-nowrap", "min-w-48");
+    expect(screen.getByRole("cell")).toHaveClass("whitespace-nowrap", "min-w-48");
+    rerender(<DataTable {...input} />);
+    expect(screen.getByRole("columnheader").className).toBe(headerClass);
+    expect(screen.getByRole("cell").className).toBe(cellClass);
+  });
   it("adds an optional decorative icon without changing controls or title names", async () => {
     const input = props({ icon: <svg data-testid="header-icon"><title>Decoración</title></svg>, headerAction: <button>Nuevo</button> });
     const { rerender } = render(<DataTable {...input} />);

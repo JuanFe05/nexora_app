@@ -27,6 +27,8 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   page: number;
   onPageChange: (page: number) => void;
   rowActions?: (row: TRow) => ReactNode;
+  /** Places the actions column before the data columns (visible header) instead of after them. */
+  actionsPosition?: "start" | "end";
   getRowId: (row: TRow) => Key;
   emptyState?: EmptyStateText;
   /** Shows the report query status in the header and excludes stale totals after an error. */
@@ -35,7 +37,8 @@ export type DataTableProps<TRow> = Omit<DataTableHeaderProps, "pageSizeOptions">
   fillHeight?: boolean;
 };
 
-export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = PAGE_SIZE_OPTIONS, stableQueryLayout = false, fillHeight = false, ...header }: DataTableProps<TRow>) {
+export function DataTable<TRow>({ columns, rows, loading, error, total, page, onPageChange, rowActions, actionsPosition = "end", getRowId, emptyState = { title: "No hay registros", description: "Los registros aparecerán aquí." }, pageSizeOptions = PAGE_SIZE_OPTIONS, stableQueryLayout = false, fillHeight = false, ...header }: DataTableProps<TRow>) {
+  const actionsFirst = actionsPosition === "start";
   const colSpan = columns.length + (rowActions ? 1 : 0);
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);
@@ -46,8 +49,9 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
         <Table aria-label={header.title} aria-busy={loading}>
           <TableHeader className={cn(fillHeight && "sticky top-0 z-10 bg-white dark:bg-gray-900")}>
             <TableRow>
+              {rowActions && actionsFirst && <TableCell isHeader className="w-px whitespace-nowrap">Acciones</TableCell>}
               {columns.map(column => <TableCell key={column.id} isHeader className={column.className}><span className={column.srOnlyHeader ? "sr-only" : undefined}>{column.header}</span></TableCell>)}
-              {rowActions && <TableCell isHeader><span className="sr-only">Acciones</span></TableCell>}
+              {rowActions && !actionsFirst && <TableCell isHeader><span className="sr-only">Acciones</span></TableCell>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -55,8 +59,9 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
               : error ? <TableRow><TableCell colSpan={colSpan} className="h-auto py-12 text-center"><div className="flex items-center justify-center"><Button type="button" variant="outline" size="icon-sm" aria-label="Reintentar" title="Reintentar" onClick={error.onRetry}><RefreshCwIcon aria-hidden="true" className="size-4" /></Button></div></TableCell></TableRow>
               : rows.length === 0 ? <EmptyState colSpan={colSpan} {...(header.search.trim() ? { title: "No se encontraron resultados", description: "Prueba con otra búsqueda." } : emptyState)} />
               : rows.map(row => <TableRow key={getRowId(row)}>
+                {rowActions && actionsFirst && <TableCell className="w-px whitespace-nowrap"><div className="flex items-center justify-start gap-1">{rowActions(row)}</div></TableCell>}
                 {columns.map(column => <TableCell key={column.id} className={column.className}>{column.cell(row)}</TableCell>)}
-                {rowActions && <TableCell><div className="flex items-center justify-end gap-1">{rowActions(row)}</div></TableCell>}
+                {rowActions && !actionsFirst && <TableCell><div className="flex items-center justify-end gap-1">{rowActions(row)}</div></TableCell>}
               </TableRow>)}
           </TableBody>
         </Table>

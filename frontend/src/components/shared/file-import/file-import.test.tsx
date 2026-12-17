@@ -330,3 +330,35 @@ it.each([
   for (const token of ["size-11", "rounded-lg", "ring-1", "justify-center", "items-center"]) expect(box.className).toContain(token);
   expect(box.querySelector("svg")?.getAttribute("class")).toContain("size-5");
 });
+
+it("keeps default rendering unchanged with optional stored-file features absent", () => {
+  const view = render(<Harness />);
+  const before = view.container.innerHTML;
+  view.rerender(<Harness existing={undefined} correctionLabels={false} />);
+  expect(view.container.innerHTML).toBe(before);
+  expect(screen.queryByText("Archivo recibido")).toBeNull();
+});
+
+it("renders stored files through the shared tile with metadata and replacement-only controls", async () => {
+  const view = render(<Harness existing={{ ser: { name: "stored.csv", detail: "Fecha: ayer\nUsuario: Ana" } }} correctionLabels />);
+  const tile = screen.getByText("stored.csv").closest("li");
+  expect(tile).not.toBeNull();
+  expect(within(tile!).getByText("Archivo recibido")).toBeVisible();
+  expect(within(tile!).getByText(/Usuario: Ana/)).toBeVisible();
+  expect(within(tile!).queryByRole("button", { name: /Quitar/ })).toBeNull();
+  expect(within(tile!).getByRole("button", { name: /Reemplazar/ })).toBeEnabled();
+  await userEvent.setup().upload(screen.getByLabelText("Archivo de reemplazo para stored.csv"), file("replacement.csv"));
+  expect(screen.getByText("Listo para enviar")).toBeVisible();
+  expect(screen.queryByText("Archivo seleccionado")).toBeNull();
+  view.rerender(<Harness correctionLabels initial={[item({ status: "success" })]} />);
+  expect(screen.getByText("Reemplazado", { selector: "[data-slot=badge]" })).toBeVisible();
+  expect(screen.queryByText("Cargado correctamente")).toBeNull();
+});
+
+it("keeps SelectedFileCard defaults byte-identical with optional props absent", () => {
+  const props = { name: "default.csv", extension: "csv", size: 10, status: "selected" as const, onRemove: vi.fn() };
+  const view = render(<ul><SelectedFileCard {...props} /></ul>);
+  const before = view.container.innerHTML;
+  view.rerender(<ul><SelectedFileCard {...props} storedMetadata={undefined} statusLabel={undefined} replacementOnly={false} /></ul>);
+  expect(view.container.innerHTML).toBe(before);
+});

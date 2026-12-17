@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ReturnReasonsPicker } from "./auxiliar-create-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { useToast } from "@/components/shared/toast/use-toast";
-import { acceptReturn, closeReturn, newReturn } from "../../api/returns-api";
+import { acceptReturn, closeReturn, listReturnReasons, newReturn } from "../../api/returns-api";
 import { errorMessage } from "../../sync-format";
-import { DocumentHeading, EventTimeline, ReturnSummary, VersionLinks } from "./return-detail-body";
+import { EventTimeline, ReturnSummary, RecordInformation, ReturnReasons } from "./return-detail-body";
+import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
 
 type Props = { id: string | null; onClose: () => void; onChanged: () => void };
@@ -15,11 +16,14 @@ type Props = { id: string | null; onClose: () => void; onChanged: () => void };
 /** Auxiliar view of one return: documents, versions, trace, and the review actions. */
 export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
   const toast = useToast();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const closeAll = () => { setHistoryOpen(false); onClose(); };
   const { detail, cycles, error, loading, reload, loadHistory, view } = useReturnDetail(id);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
-  /** Document id → new observation, for the documents rejected in a new return. */
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<import("../../return-types").ReturnReason[]>([]);
+  useEffect(() => { if (rejecting) listReturnReasons().then(setReasons).catch(cause => setActionError(errorMessage(cause, "No se pudieron cargar los motivos."))); }, [rejecting]);
   const [general, setGeneral] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -31,7 +35,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
       await action();
       toast.success(success);
       setRejecting(false);
-      setPicked({});
+      setPicked([]);
       setGeneral("");
       onChanged();
       await reload();
@@ -42,62 +46,32 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
     }
   }
 
-  const pickedIds = Object.keys(picked);
-  const canReject = pickedIds.length > 0 && pickedIds.every((documentId) => picked[documentId].trim()) && general.trim().length > 0;
+  const canReject = picked.length > 0 && general.trim().length > 0;
 
   return (
-    <Dialog open={Boolean(id)} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+    <>
+    <Dialog open={Boolean(id) && !historyOpen} onOpenChange={(open) => { if (!open) closeAll(); }}>
+      <DialogContent className="flex max-h-[90vh] min-w-0 flex-col overflow-hidden sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Detalle de la devolución</DialogTitle>
-          <DialogDescription>Documentos devueltos, versiones recibidas y trazabilidad.</DialogDescription>
+          <DialogDescription>Consulta los documentos devueltos, versiones recibidas y trazabilidad del proceso</DialogDescription>
         </DialogHeader>
         {loading && !detail && <p>Cargando…</p>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         {detail && (
-          <div className="space-y-5">
+          <div className="min-h-0 min-w-0 space-y-6 overflow-y-auto overflow-x-hidden pr-4">
             <ReturnSummary detail={detail} />
-            <ul className="space-y-3" aria-label="Documentos devueltos">
-              {detail.documentos.map((document) => (
-                <li key={document.id} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
-                  {rejecting && detail.estado === "REENVIADA" && (
-                    <label className="mb-2 flex items-center gap-2 text-sm">
-                      <Checkbox checked={document.id in picked} aria-label={`Devolver de nuevo ${document.tipo_soporte}`}
-                        onCheckedChange={(checked) => setPicked((current) => {
-                          const next = { ...current };
-                          if (checked === true) next[document.id] = ""; else delete next[document.id];
-                          return next;
-                        })} />
-                      Devolver de nuevo
-                    </label>
-                  )}
-                  <DocumentHeading document={document} />
-                  <VersionLinks document={document} onView={view} />
-                  {document.id in picked && (
-                    <Textarea className="mt-2 min-h-20" aria-label={`Nueva observación de ${document.tipo_soporte}`} placeholder="Nueva observación obligatoria" value={picked[document.id]}
-                      onChange={(event) => setPicked((current) => ({ ...current, [document.id]: event.target.value }))} />
-                  )}
-                </li>
-              ))}
-            </ul>
+            <RecordInformation detail={detail} />
+            <ReturnReasons detail={detail} />
+            <section className="space-y-3"><h3 className="font-semibold">Trazabilidad del proceso</h3><EventTimeline events={detail.eventos} /></section>
+            <div className="flex flex-wrap items-center gap-4"><Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}>Historial completo</Button></div>
             {rejecting && (
-              <Textarea aria-label="Motivo general de la nueva devolución" placeholder="Motivo general obligatorio" value={general} onChange={(event) => setGeneral(event.target.value)} />
+              <section className="space-y-3"><h3>Motivos de devolución</h3>
+                <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} />
+                <label>Observación de la devolución<Textarea required maxLength={2000} aria-label="Observación de la devolución" value={general} onChange={event => setGeneral(event.target.value)} /></label>
+              </section>
             )}
             {actionError && <InlineAlert variant="error">{actionError}</InlineAlert>}
-            <div>
-              <h3 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">Trazabilidad</h3>
-              <EventTimeline events={detail.eventos} />
-            </div>
-            <div>
-              <Button type="button" variant="outline" size="sm" onClick={loadHistory}>Historial completo</Button>
-              {cycles && (
-                <ol className="mt-2 space-y-1 text-sm" aria-label="Ciclos de la devolución">
-                  {cycles.map((cycle) => (
-                    <li key={cycle.id}>Ciclo {cycle.ciclo} · {cycle.estado} · {cycle.motivo_general} · {cycle.documentos.map((entry) => entry.tipo_soporte).join(", ")}</li>
-                  ))}
-                </ol>
-              )}
-            </div>
             <DialogFooter>
               {detail.estado === "REENVIADA" && !rejecting && (
                 <>
@@ -109,7 +83,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
                 <>
                   <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(false)}>Cancelar</Button>
                   <Button type="button" disabled={busy || !canReject}
-                    onClick={() => run(() => newReturn(detail.id, { motivo_general: general.trim(), documentos: pickedIds.map((documentId) => ({ id_documento: documentId, observacion: picked[documentId].trim() })) }), "Se registró la nueva devolución.")}>
+                    onClick={() => run(() => newReturn(detail.id, { motivos: picked, observacion: general.trim() }), "Se registró la nueva devolución.")}>
                     Registrar nueva devolución
                   </Button>
                 </>
@@ -122,5 +96,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
         )}
       </DialogContent>
     </Dialog>
+    <ReturnHistoryDialog cycles={cycles} open={Boolean(id) && historyOpen} onClose={closeAll} onBack={() => setHistoryOpen(false)} onView={view} />
+    </>
   );
 }
