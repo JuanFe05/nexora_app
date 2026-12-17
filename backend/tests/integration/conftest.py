@@ -95,6 +95,13 @@ async def clean_tables(settings: Settings) -> AsyncIterator[None]:
     yield
     engine = create_async_engine(settings.database_url)
     async with engine.begin() as connection:
+        # Committed realtime/concurrency tests must not leave returns or delivery rows.
+        # List every related table explicitly; preserve the seeded reasons catalog.
+        await connection.execute(text(
+            "TRUNCATE billing.eventos_tiempo_real, billing.notificaciones, "
+            "billing.devoluciones_versiones, billing.devoluciones_documentos, "
+            "billing.devoluciones_eventos, billing.devoluciones_motivos, billing.devoluciones"
+        ))
         await connection.execute(
             text("TRUNCATE statistics.cuota_moderadora, iam.sesion, iam.asignacion_rol, "
                  "iam.permiso_usuario, iam.rol_permiso, iam.rol, iam.usuario")
@@ -104,7 +111,6 @@ async def clean_tables(settings: Settings) -> AsyncIterator[None]:
         await connection.execute(
             text("TRUNCATE billing.ejecuciones_sincronizacion_detalle, "
                  "billing.ejecuciones_sincronizacion, billing.sincronizacion_worker_estado, "
-                 "billing.devoluciones_admisiones, billing.devoluciones_transacciones, "
                  "billing.soportes_admisiones, billing.soportes_transacciones, "
                  "billing.historial_envios_soportes, billing.configuracion_almacenamiento, "
                  "billing.configuracion_almacenamiento_auditoria, "

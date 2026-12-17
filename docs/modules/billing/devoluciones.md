@@ -8,6 +8,7 @@ usuario; el backend repite todas las validaciones.
 | Permiso | Quién | Qué permite |
 |---|---|---|
 | `facturacion.devoluciones.crear` | Auxiliar de facturación (`AUX_FACTURACION`) | Consultar registros, crear devoluciones, revisar, aceptar, registrar nueva devolución, cerrar, ver historial. |
+| `facturacion.devoluciones.reasignar` | Administradores o autorización explícita | Consultar asesores elegibles y reasignar devoluciones editables (requiere también crear para editar). |
 | `facturacion.devoluciones.corregir` | Asesores (`COOR_ASESORES`, `AUX_ASESORES`) | Ver solo las devoluciones asignadas, reemplazar los soportes devueltos y reenviarlos. |
 
 Los usuarios sin el rol por defecto reciben el permiso como excepción individual (`permiso_usuario`).
@@ -38,30 +39,68 @@ documentos, versiones y acceso al historial completo.
 
 ## Flujo
 
+La devolución es **general**: pertenece a la admisión o transacción completa, no a soportes individuales.
+
 1. El auxiliar consulta una admisión o transacción (`GET /billing/returns/lookup`). Solo se admiten
    registros con soportes enviados y sin una devolución en curso.
-2. Selecciona soportes individuales; cada uno exige observación (motivo del catálogo opcional) y se
-   exige un motivo general. Un soporte obligatorio nunca adjuntado se reporta solo con observación.
-3. `POST /billing/returns` crea el ciclo, asigna al asesor que hizo el envío original (`id_usuario_envia`)
-   y le genera una notificación.
-4. El asesor carga la corrección de cada documento devuelto
-   (`POST /billing/returns/{id}/documents/{doc}/file`, PDF crudo) y llama a `.../resend`. Las correcciones
-   se guardan junto al soporte original con un nombre versionado (`HEV_<número>_v2.pdf`); nunca se
-   sobrescribe una versión anterior. Reintentar un archivo ya almacenado no duplica.
-5. Al reenviar, el soporte vigente del registro apunta a la nueva versión (se registra en el historial de
-   envíos) y el auxiliar recibe una notificación.
-6. El auxiliar acepta (`/accept`, luego `/close`) o registra una nueva devolución (`/new-return`), que
-   cierra el ciclo actual y abre el siguiente con los documentos rechazados.
+2. El formulario «Crear devolución» tiene cuatro secciones: Consultar registro, Información del registro,
+   Motivos de devolución y Confirmación de la devolución. Se eligen uno o varios motivos del catálogo
+   (sin repetir) y se escribe la «Observación de la devolución» (obligatoria, sin texto en blanco).
+3. `POST /billing/returns` con `{tipo, id_registro, motivos[], observacion}` crea un único ciclo, asigna al
+   asesor del último envío (`id_usuario_envia`), lo deja en `PENDIENTE` y le genera una notificación.
+   FastAPI repite todas las validaciones (422 sin motivos, motivos repetidos o inválidos, observación vacía).
+4. El asesor abre la devolución, revisa motivos, observación y los soportes actuales del registro, y
+   reemplaza solo los que necesite (`POST /billing/returns/{id}/files?soporte=<TIPO>&nombre=<archivo>`,
+   PDF crudo). Cada corrección se guarda junto al soporte original con nombre versionado
+   (`HEV_<número>_v2.pdf`); nunca se sobrescribe. Reintentar un archivo ya almacenado no duplica.
+   La ruta anterior por documento (`/documents/{doc}/file`) se mantiene para devoluciones históricas.
+5. `/resend` exige al menos un documento corregido y reenvía solo los corregidos; el soporte vigente del
+   registro apunta a la nueva versión (queda en el historial de envíos) y el auxiliar recibe una notificación.
+6. El auxiliar acepta (`/accept`, luego `/close`) o registra una nueva devolución general (`/new-return`
+   con `{motivos[], observacion}`), que cierra el ciclo actual y abre el siguiente conservando el historial.
+
+## Additional documents and detail fields
+
+`POST /billing/returns/{id}/files?soporte=OTROS&nombre=extra.pdf&consecutivo=2`
+accepts an independent additional document slot (1–3, default 1). Existing supports in that
+slot keep an ORIGINAL snapshot and versioned CORRECCION files; an empty slot creates a
+`faltante` document until resend. Retries with the same bytes are idempotent. Non-OTROS
+supports only accept sequence 1. Invalid additional sequences return 422:
+«Solo se permiten hasta tres documentos adicionales.» No record can exceed three OTROS.
+Resend creates new supports with their document sequence and logs ENVIO; existing supports
+are updated and log REEMPLAZO. Only corrected documents are sent; files are never overwritten.
+
+Detail includes `estado_origen` (the current source catalog status, or null), `limite_bytes`
+(the PDF validation upload limit), and `consecutivo` on documents and supports. Migration
+`0021_billing_return_document_sequence` persists sequences with range and uniqueness constraints.
+Permissions and editable statuses are unchanged.
+
+## Edición
+
+El auxiliar con `facturacion.devoluciones.crear` puede editar una devolución mediante
+`PATCH /billing/returns/{id}` únicamente en `PENDIENTE` o `EN_GESTION`. Puede cambiar los motivos
+(activos, sin duplicados) y la observación (obligatoria, hasta 2000 caracteres). Reasignar exige además
+`facturacion.devoluciones.reasignar`; `GET /billing/returns/assignable-advisors` consulta usuarios
+activos con permiso efectivo de corregir. Todos los campos son opcionales, pero debe existir un cambio
+real; se rechazan campos desconocidos. El detalle expone `id_asignado`, `puede_editar` y `puede_reasignar`.
+
+La edición conserva identificador, ciclo, estado, soportes y versiones. Registra un único evento
+`EDITADA` con valores anteriores y nuevos; las observaciones del evento se limitan a 500 caracteres
+cada una (el valor almacenado no se recorta). Cambiar motivos u observación notifica al asesor actual
+(`DEVOLUCION_EDITADA`); reasignar notifica al nuevo y al anterior (`DEVOLUCION_REASIGNADA`).
+La misma transacción publica `return.updated` para creador, asesor actual, anterior y alcance
+`AUXILIAR`, `return.assigned` para el nuevo asesor y `notification.created` por cada aviso.
 
 ## Estados
 
 `PENDIENTE` → `EN_GESTION` (primera corrección) → `REENVIADA` → `ACEPTADA` → `CERRADA`. Son propios de la
 devolución: no modifican el estado de gestión del registro ni los estados de origen de SQL Server.
 
-## Persistencia (migración `0016_billing_returns`)
+## Persistencia (migraciones `0016_billing_returns` y `0018_billing_general_returns`)
 
 `devoluciones` (un ciclo por registro, enlazado al anterior), `devoluciones_documentos`,
-`devoluciones_versiones` (original y correcciones, nunca se eliminan), `devoluciones_eventos` (trazabilidad)
+`devoluciones_motivos` (motivos generales de cada ciclo, únicos por devolución; la migración 0018 conserva y
+migra el histórico por documento), `devoluciones_versiones` (original y correcciones, nunca se eliminan), `devoluciones_eventos` (trazabilidad)
 y `notificaciones` (avisos internos por usuario). Sin FK física hacia `iam.usuario` (otro contexto).
 
 ## Notificaciones
@@ -69,3 +108,98 @@ y `notificaciones` (avisos internos por usuario). Sin FK física hacia `iam.usua
 `GET /notifications`, `POST /notifications/{id}/read` y `POST /notifications/read-all`. El frontend muestra
 una campana en el encabezado solo a los usuarios que participan del proceso; cada aviso enlaza a
 `/operaciones/devoluciones?detalle=<id>`.
+
+## Tiempo real
+
+### Conexión y recuperación
+
+`GET /api/v1/events/stream` requiere `Authorization: Bearer <token>` y devuelve
+`Content-Type: text/event-stream`, `Cache-Control: no-cache` y `X-Accel-Buffering: no`.
+El cliente utiliza lectura incremental mediante `fetch`, no `EventSource`, para enviar el
+encabezado de autorización. La primera trama no tiene identificador:
+
+```text
+event: ready
+data: {}
+
+```
+
+Después se envía una trama por evento persistido:
+
+```text
+id: <bigint>
+event: <tipo>
+data: <JSON>
+
+```
+
+Cada trama termina en una línea en blanco. Mientras no haya eventos, el servidor envía el
+comentario `: ping\n\n` cada **15 segundos**. Al reconectar, el cliente puede enviar
+`Last-Event-ID: <id>` o `?after=<id>`; el encabezado tiene prioridad. Se recuperan hasta **200**
+eventos visibles con identificador mayor, del más antiguo al más reciente. Sin cursor no se
+reproducen eventos anteriores. La suscripción se registra antes de la recuperación y se descartan
+duplicados por identificador. Cada conexión tiene una cola limitada; si se satura, debe reconectar
+con su último identificador procesado.
+
+Los eventos invalidan los datos de las vistas: el frontend vuelve a consultar listas, contadores,
+detalles y notificaciones afectados. La resincronización al conectar/reconectar y el sondeo periódico
+de respaldo siguen siendo necesarios si se interrumpe el flujo o el historial supera la ventana de
+recuperación; SSE no sustituye las consultas HTTP como fuente del estado actual.
+
+### Eventos y destinatarios
+
+`AUXILIAR` significa todo usuario conectado con el permiso
+`facturacion.devoluciones.crear`, incluidos los administradores con supervisión. Un asesor no
+recibe eventos destinados a otro usuario ni eventos de ese alcance si no tiene dicho permiso.
+
+| Operación | Eventos y destinatarios |
+|---|---|
+| Crear | Asesor asignado: `notification.created`, `return.created`, `return.assigned`. Alcance `AUXILIAR`: `return.created`. |
+| Primera corrección (`PENDIENTE` → `EN_GESTION`) | Creador, asesor y alcance `AUXILIAR`: `return.updated`. No crea otra notificación. |
+| Reenviar | Creador: `notification.created`, `return.resent`. Asesor y alcance `AUXILIAR`: `return.resent`. |
+| Aceptar | Asesor: `notification.created`, `return.accepted`. Creador y alcance `AUXILIAR`: `return.accepted`. |
+| Nueva devolución tras revisión | Ciclo nuevo: asesor recibe `notification.created` y `return.created`; creador y alcance `AUXILIAR` reciben `return.created`. Ciclo anterior: asesor y alcance `AUXILIAR` reciben `return.closed`. |
+| Cerrar | Asesor, creador y alcance `AUXILIAR`: `return.closed`. |
+| Marcar aviso como leído o todos como leídos | Solo ese usuario: `notification.read`, para sincronizar sus demás sesiones. |
+
+El JSON de todos los eventos contiene `tipo`, `id_devolucion`, `ciclo`, `tipo_registro`
+(`ADMISION`, `TRANSACCION` o `null`), `numero`, `estado` e `id_notificacion`; los campos no
+aplicables son `null`. `notification.read` añade `ids` (avisos afectados) y `todas` (booleano).
+Los eventos solo transportan identificadores y datos mínimos: **nunca nombres de pacientes**.
+
+### Persistencia y operación
+
+La migración `0019_billing_realtime_events` crea `billing.eventos_tiempo_real` y añade
+`billing.notificaciones.datos` (`JSONB`, nullable). La devolución, la notificación y las filas del
+outbox se escriben en la **misma transacción**. `pg_notify('nexora_events', ...)` se ejecuta en esa
+transacción: PostgreSQL entrega el aviso únicamente al confirmar (`COMMIT`); un rollback no publica
+la operación. La creación concurrente del mismo registro conserva una sola devolución, una sola
+notificación y un solo conjunto de eventos; la segunda petición obtiene `409`.
+
+Cada worker de la API mantiene un listener PostgreSQL independiente (`LISTEN nexora_events`), con
+reconexión y recuperación desde el último identificador entregado. El aviso de PostgreSQL solo
+despierta al broker: la tabla es la fuente de verdad para distribuir eventos entre workers, no un
+bus exclusivamente en memoria. Las filas de más de **7 días** se eliminan oportunísticamente al
+insertar eventos, como máximo una vez por hora por proceso.
+
+`GET /api/v1/notifications` conserva sus campos y añade `datos`, con
+`{tipo_registro, numero, paciente, empresa, creada_por, id_devolucion, ciclo}` para los avisos de
+creación, reenvío, aceptación y nuevo ciclo. `creada_por` es el nombre visible del creador de la
+devolución. Los avisos históricos pueden tener `datos: null`; estos datos enriquecidos se consultan
+por la API autenticada, no se incluyen en el flujo SSE. El mensaje de creación es:
+
+- Título: **Nueva devolución asignada**.
+- Mensaje: **Se ha registrado una devolución para la admisión <número>.** o
+  **Se ha registrado una devolución para la transacción <número>.**
+
+El proxy **no debe almacenar en búfer el flujo**: se envía `X-Accel-Buffering: no`, y el tiempo de
+espera de lectura de nginx debe ser mayor de **15 segundos** para permitir los latidos. Este cambio
+no modifica la configuración de nginx.
+
+## Retiro de tablas heredadas (0020)
+
+La migración `0020_billing_drop_legacy_returns` elimina `billing.devoluciones_admisiones`
+y `billing.devoluciones_transacciones`, reemplazadas por `billing.devoluciones*` (0016/0018).
+Aborta si alguna contiene filas e informa tabla y cantidad; no elimina datos silenciosamente.
+El downgrade recrea las dos tablas vacías, sin restaurar datos. Los catálogos
+`estados_devoluciones` y `motivos_devoluciones` se conservan para Catálogos y el modelo vigente.

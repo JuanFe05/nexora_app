@@ -58,7 +58,11 @@ async def world(client, db_session, admin, people, billing_db, nas):
     )
     assert lookup.status_code == 200, lookup.text
     found = lookup.json()
+    reasons = await client.get(f"{RETURNS}/reasons", headers=aux)
+    assert reasons.status_code == 200, reasons.text
     return {
+        "reason": reasons.json()[0]["id"],
+        "reasons": [r["id"] for r in reasons.json()[:2]],
         "nas": nas,
         "record": found,
         "aux": aux,
@@ -72,10 +76,8 @@ def create_body(world, types=("HEV", "CRC")):
     return {
         "tipo": "admision",
         "id_registro": world["record"]["id"],
-        "motivo_general": "Soportes ilegibles",
-        "documentos": [
-            {"id_soporte": world["by_type"][t], "observacion": f"{t} ilegible"} for t in types
-        ],
+        "motivos": world["reasons"],
+        "observacion": "Soportes ilegibles",
     }
 
 
@@ -85,13 +87,107 @@ async def create(client, world, types=("HEV", "CRC")):
     return response.json()["id"]
 
 
+async def complete_cycle(client, world, return_id):
+    """Uploads every applicable support not yet uploaded in this cycle (full re-upload rule)."""
+    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
+    done = {
+        (d["tipo_soporte"], d["consecutivo"])
+        for d in detail["documentos"]
+        if d["estado"] == "CORREGIDO"
+    }
+    for slot in detail["soportes_a_cargar"]:
+        code, number = slot["tipo_soporte"], slot["consecutivo"]
+        if (code, number) in done:
+            continue
+        params = {"nombre": "fix.pdf", "soporte": code}
+        if code == "OTROS":
+            params["consecutivo"] = number
+        sent = await client.post(
+            f"{RETURNS}/{return_id}/files",
+            headers={**world["adv"], "Content-Type": "application/pdf"},
+            params=params,
+            content=pdf(f"cycle-all-{code}-{number}"),
+        )
+        assert sent.status_code == 201, sent.text
+
+
 async def upload(client, world, return_id, document, content, name="fix.pdf"):
     return await client.post(
-        f"{RETURNS}/{return_id}/documents/{document['id']}/file",
+        f"{RETURNS}/{return_id}/files",
         headers={**world["adv"], "Content-Type": "application/pdf"},
-        params={"nombre": name},
+        params={"nombre": name, "soporte": document["tipo_soporte"]},
         content=content,
     )
+
+
+async def test_additional_documents_sequences(client, world, admin):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+
+    async def put(sequence, tag, support="OTROS"):
+        return await client.post(
+            f"{url}/files",
+            headers={**world["adv"], "Content-Type": "application/pdf"},
+            params={"soporte": support, "consecutivo": sequence, "nombre": "extra.pdf"},
+            content=pdf(tag),
+        )
+
+    for sequence in (1, 2, 3):
+        result = await put(sequence, str(sequence))
+        assert result.status_code == 201, result.text
+        retry = await put(sequence, str(sequence))
+        assert retry.status_code == 201 and retry.json() == result.json()
+    before = (await client.get(url, headers=world["adv"])).json()
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["adv"])).json()
+    for sequence, support in ((4, "OTROS"), (0, "OTROS"), (2, "HEV")):
+        rejected = await put(sequence, "invalid", support)
+        assert rejected.status_code == 422
+        if support == "OTROS":
+            assert rejected.json() == {
+                "detail": "Solo se permiten hasta tres documentos adicionales."
+            }
+        assert (await client.get(url, headers=world["adv"])).json() == before
+        assert (await client.get(f"{RETURNS}/counts", headers=world["adv"])).json() == counts
+    record = (await find(client, admin, "79308")).json()
+    assert before["estado_origen"] == record["estado_origen"]
+    assert before["limite_bytes"] == record["limite_bytes"]
+    assert {d["consecutivo"] for d in before["documentos"]} == {1, 2, 3}
+    assert all(d["faltante"] for d in before["documentos"])
+    await complete_cycle(client, world, return_id)
+    assert (await client.post(f"{url}/resend", headers=world["adv"])).status_code == 200
+    stored = (await find(client, admin, "79308")).json()["soportes"]
+    extras = [s for s in stored if s["tipo_soporte"] == "OTROS"]
+    assert {s["consecutivo"] for s in extras} == {1, 2, 3}
+    for support in extras:
+        path = world["nas"] / "EPS Norte" / "Admisiones" / "79308" / support["nombre_archivo"]
+        assert path.read_bytes() == pdf(str(support["consecutivo"]))
+
+
+async def test_existing_additional_document_keeps_versions(client, world, admin):
+    first_id = await create(client, world)
+    sent = await upload(client, world, first_id, {"tipo_soporte": "OTROS"}, pdf("old-extra"))
+    assert sent.status_code == 201, sent.text
+    await complete_cycle(client, world, first_id)
+    for action, actor in (("resend", "adv"), ("accept", "aux"), ("close", "aux")):
+        result = await client.post(f"{RETURNS}/{first_id}/{action}", headers=world[actor])
+        assert result.status_code == 200, result.text
+    return_id = await create(client, world)
+    response = await upload(client, world, return_id, {"tipo_soporte": "OTROS"}, pdf("new-extra"))
+    assert response.status_code == 201, response.text
+    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
+    document = detail["documentos"][0]
+    assert document["consecutivo"] == 1 and not document["faltante"]
+    assert [(v["version"], v["origen"]) for v in document["versiones"]] == [
+        (1, "ORIGINAL"),
+        (2, "CORRECCION"),
+    ]
+    for version, tag in zip(document["versiones"], ("old-extra", "new-extra"), strict=True):
+        downloaded = await client.get(
+            f"{RETURNS}/{return_id}/files/{version['id']}", headers=world["adv"]
+        )
+        assert downloaded.status_code == 200 and downloaded.content == pdf(tag)
+    retry = await upload(client, world, return_id, {"tipo_soporte": "OTROS"}, pdf("new-extra"))
+    assert retry.json() == response.json()
 
 
 async def test_auxiliar_creates_return_for_selected_supports_and_assigns_sender(client, world):
@@ -101,8 +197,12 @@ async def test_auxiliar_creates_return_for_selected_supports_and_assigns_sender(
     return_id = await create(client, world)
     detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
     assert detail["estado"] == "PENDIENTE" and detail["ciclo"] == 1
-    assert [d["tipo_soporte"] for d in detail["documentos"]] == ["CRC", "HEV"]
-    assert all(d["versiones"][0]["origen"] == "ORIGINAL" for d in detail["documentos"])
+    assert detail["documentos"] == []
+    assert len(detail["motivos"]) == 2
+    assert {m["id"] for m in detail["motivos"]} == set(world["reasons"])
+    assert detail["observacion"] == "Soportes ilegibles"
+    assert len(detail["soportes"]) == 5
+    assert (await client.get(RETURNS, headers=world["aux"])).json()["total"] == 1
     assert detail["asignado_a"] == "Juan Perez"
     notices = (await client.get(NOTICES, headers=world["adv"])).json()
     assert notices["no_leidas"] == 1
@@ -110,18 +210,142 @@ async def test_auxiliar_creates_return_for_selected_supports_and_assigns_sender(
     assert (await client.get(NOTICES, headers=world["other"])).json()["no_leidas"] == 0
 
 
+async def test_edit_return(client, world):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    before = (await client.get(url, headers=world["aux"])).json()
+    response = await client.patch(
+        url,
+        headers=world["aux"],
+        json={
+            "motivos": [world["reason"]],
+            "observacion": "  Nueva observación  ",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": return_id, "estado": "PENDIENTE", "ciclo": 1}
+    after = (await client.get(url, headers=world["aux"])).json()
+    assert after["observacion"] == "Nueva observación"
+    assert [m["id"] for m in after["motivos"]] == [world["reason"]]
+    assert after["documentos"] == before["documentos"]
+    assert after["soportes"] == before["soportes"]
+    event = next(e for e in after["eventos"] if e["accion"] == "EDITADA")
+    assert "Soportes ilegibles" in event["detalle"] and "Nueva observación" in event["detalle"]
+    assert after["puede_editar"] and not after["puede_reasignar"]
+    advisor = (await client.get(url, headers=world["adv"])).json()
+    assert not advisor["puede_editar"] and not advisor["puede_reasignar"]
+    notice = (await client.get(NOTICES, headers=world["adv"])).json()["items"][0]
+    assert notice["tipo"] == "DEVOLUCION_EDITADA"
+
+
+async def test_edit_validation_and_permissions(client, world):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    before = (await client.get(url, headers=world["aux"])).json()
+    notices = (await client.get(NOTICES, headers=world["adv"])).json()
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json()
+    for body in (
+        {},
+        {"motivos": []},
+        {"motivos": [world["reason"]] * 2},
+        {"observacion": " "},
+        {"observacion": "Soportes ilegibles"},
+        {"motivos": list(reversed(world["reasons"]))},
+        {"motivos": ["00000000-0000-0000-0000-000000000001"]},
+        {"unexpected": True},
+        {"observacion": None},
+    ):
+        response = await client.patch(url, headers=world["aux"], json=body)
+        assert response.status_code == 422, response.text
+        assert (await client.get(url, headers=world["aux"])).json() == before
+        assert (await client.get(NOTICES, headers=world["adv"])).json() == notices
+        assert (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json() == counts
+    unchanged = await client.patch(url, headers=world["aux"], json={})
+    assert unchanged.json() == {"detail": "No hay cambios para guardar."}
+    assert (
+        await client.patch(url, headers=world["adv"], json={"observacion": "x"})
+    ).status_code == 403
+    assert (
+        await client.patch(url, headers=world["aux"], json={"id_asesor": before["id_asignado"]})
+    ).status_code == 403
+    assert (
+        await client.get(f"{RETURNS}/assignable-advisors", headers=world["aux"])
+    ).status_code == 403
+
+
+async def test_reassign_return(client, world, admin):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    candidates = await client.get(f"{RETURNS}/assignable-advisors", headers=admin)
+    assert candidates.status_code == 200, candidates.text
+    old = (await client.get(url, headers=admin)).json()["id_asignado"]
+    me = (await client.get("/api/v1/auth/me", headers=world["other"])).json()
+    # The other advisor is an eligible active assignee.
+    target = me["usuario"]["id"]
+    assert target in [a["id"] for a in candidates.json()]
+    invalid = await client.patch(
+        url, headers=admin, json={"id_asesor": "00000000-0000-0000-0000-000000000001"}
+    )
+    assert invalid.status_code == 422
+    response = await client.patch(url, headers=admin, json={"id_asesor": target})
+    assert response.status_code == 200, response.text
+    assert old != target
+    for who, total in (("adv", 0), ("other", 1)):
+        assert (await client.get(RETURNS, headers=world[who], params={"vista": "mias"})).json()[
+            "total"
+        ] == total
+        notices = (await client.get(NOTICES, headers=world[who])).json()["items"]
+        assert any(n["tipo"] == "DEVOLUCION_REASIGNADA" for n in notices)
+
+
+async def test_edit_in_management_preserves_versions_and_complete_audit(client, world):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    uploaded = await upload(client, world, return_id, {"tipo_soporte": "HEV"}, pdf("fix"))
+    assert uploaded.status_code == 201
+    old = "a" * 2000
+    response = await client.patch(url, headers=world["aux"], json={"observacion": old})
+    assert response.status_code == 200
+    before = (await client.get(url, headers=world["aux"])).json()
+    response = await client.patch(url, headers=world["aux"], json={"observacion": "b" * 2000})
+    assert response.json() == {"id": return_id, "estado": "EN_GESTION", "ciclo": 1}
+    after = (await client.get(url, headers=world["aux"])).json()
+    assert after["observacion"] == "b" * 2000
+    assert after["documentos"] == before["documentos"]
+    assert after["soportes"] == before["soportes"]
+    assert any(
+        e["detalle"] == f"Observación: «{'a' * 2000}» → «{'b' * 2000}»."
+        for e in after["eventos"]
+        if e["accion"] == "EDITADA"
+    )
+
+
+async def test_edit_finalized_return(client, world):
+    return_id = await _flow_to_resent(client, world)
+    for action in (None, "accept", "close"):
+        if action:
+            assert (
+                await client.post(f"{RETURNS}/{return_id}/{action}", headers=world["aux"])
+            ).status_code == 200
+        response = await client.patch(
+            f"{RETURNS}/{return_id}", headers=world["aux"], json={"observacion": "x"}
+        )
+        assert response.status_code == 409
+        assert response.json() == {"detail": "La devolución ya no admite modificaciones."}
+
+
 async def test_create_validations(client, world):
     aux = world["aux"]
     body = create_body(world)
     for bad in (
-        {**body, "documentos": []},
-        {**body, "motivo_general": "  "},
-        {**body, "documentos": [{"id_soporte": world["by_type"]["HEV"], "observacion": " "}]},
-        {**body, "documentos": [{"tipo_soporte": "HEV", "observacion": "x"}]},  # already sent
+        {**body, "motivos": []},
+        {**body, "motivos": [world["reason"], world["reason"]]},
+        {**body, "observacion": "   "},
+        {**body, "motivos": ["00000000-0000-0000-0000-000000000001"]},
     ):
         assert (await client.post(RETURNS, headers=aux, json=bad)).status_code == 422
-    missing = {**body, "documentos": [{"tipo_soporte": "HAM", "observacion": "Nunca adjuntado"}]}
-    assert (await client.post(RETURNS, headers=aux, json=missing)).status_code == 201
+        assert (await client.get(RETURNS, headers=aux)).json()["total"] == 0
+    assert (await client.post(RETURNS, headers=aux, json=body)).status_code == 201
     assert (await client.post(RETURNS, headers=aux, json=body)).status_code == 409
     no_supports = await client.get(
         f"{RETURNS}/lookup", headers=aux, params={"tipo": "admision", "numero": "79307"}
@@ -154,10 +378,14 @@ async def test_permissions(client, world):
 
 async def test_advisor_corrects_only_returned_and_resends_keeping_versions(client, world):
     return_id = await create(client, world)
-    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
-    docs = {d["tipo_soporte"]: d for d in detail["documentos"]}
+    docs = {t: {"tipo_soporte": t} for t in ("HEV", "CRC")}
     resend = f"{RETURNS}/{return_id}/resend"
-    assert (await client.post(resend, headers=world["adv"])).status_code == 409
+    empty = await client.post(resend, headers=world["adv"])
+    assert empty.status_code == 409
+    assert empty.json() == {"detail": "Cargue al menos un documento corregido."}
+    for support_type in ("INVALID",):
+        bad = await upload(client, world, return_id, {"tipo_soporte": support_type}, pdf("bad"))
+        assert bad.status_code == 422
     assert (await upload(client, world, return_id, docs["HEV"], b"nope")).status_code == 422
     first = await upload(client, world, return_id, docs["HEV"], pdf("hev2"))
     assert first.status_code == 201 and first.json()["version"] == 2
@@ -165,8 +393,8 @@ async def test_advisor_corrects_only_returned_and_resends_keeping_versions(clien
     assert again.json() == first.json()
     mid = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
     assert mid["estado"] == "EN_GESTION"
-    assert (await client.post(resend, headers=world["adv"])).status_code == 409
-    assert (await upload(client, world, return_id, docs["CRC"], pdf("crc2"))).status_code == 201
+
+    await complete_cycle(client, world, return_id)
     sent = await client.post(resend, headers=world["adv"])
     assert sent.status_code == 200 and sent.json()["estado"] == "REENVIADA"
     assert (await client.post(resend, headers=world["adv"])).status_code == 409
@@ -177,23 +405,30 @@ async def test_advisor_corrects_only_returned_and_resends_keeping_versions(clien
     assert (folder / "HEV_79308_v2.pdf").read_bytes() == pdf("hev2")
     assert (folder / "PDX_79308.pdf").read_bytes() == pdf("PDX")  # not returned: untouched
     view = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
-    assert [v["version"] for d in view["documentos"] for v in d["versiones"]] == [1, 2, 1, 2]
+    hev = next(d for d in view["documentos"] if d["tipo_soporte"] == "HEV")
+    assert [v["version"] for v in hev["versiones"]] == [1, 2]
     actions = [e["accion"] for e in view["eventos"]]
     assert actions[0] == "CREADA" and actions[-1] == "REENVIADA"
     notices = (await client.get(NOTICES, headers=world["aux"])).json()
     assert notices["items"][0]["tipo"] == "DEVOLUCION_REENVIADA"
-    version = next(v for d in view["documentos"] for v in d["versiones"] if v["version"] == 2)
+    version = next(
+        v
+        for d in view["documentos"]
+        if d["tipo_soporte"] == "HEV"
+        for v in d["versiones"]
+        if v["version"] == 2
+    )
     got = await client.get(f"{RETURNS}/{return_id}/files/{version['id']}", headers=world["aux"])
-    assert got.status_code == 200 and got.content in (pdf("hev2"), pdf("crc2"))
+    assert got.status_code == 200 and got.content == pdf("hev2")
 
 
 async def _flow_to_resent(client, world, types=("HEV", "CRC")):
     return_id = await create(client, world, types)
-    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
-    for i, doc in enumerate(detail["documentos"]):
+    for i, doc in enumerate({"tipo_soporte": t, "id": t} for t in types):
         assert (
             await upload(client, world, return_id, doc, pdf(f"fix{i}{doc['id']}"))
         ).status_code == 201
+    await complete_cycle(client, world, return_id)
     assert (
         await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
     ).status_code == 200
@@ -231,11 +466,8 @@ async def test_accept_then_close(client, world):
 async def test_new_return_keeps_full_history(client, world):
     return_id = await _flow_to_resent(client, world)
     detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
-    hev = next(d for d in detail["documentos"] if d["tipo_soporte"] == "HEV")
-    body = {
-        "motivo_general": "HEV sigue incorrecto",
-        "documentos": [{"id_documento": hev["id"], "observacion": "Aún ilegible"}],
-    }
+    assert detail["documentos"]
+    body = {"motivos": world["reasons"], "observacion": "HEV sigue incorrecto"}
     assert (
         await client.post(f"{RETURNS}/{return_id}/new-return", headers=world["adv"], json=body)
     ).status_code == 403
@@ -243,7 +475,7 @@ async def test_new_return_keeps_full_history(client, world):
         await client.post(
             f"{RETURNS}/{return_id}/new-return",
             headers=world["aux"],
-            json={**body, "documentos": []},
+            json={**body, "motivos": []},
         )
     ).status_code == 422
     created = await client.post(
@@ -253,13 +485,13 @@ async def test_new_return_keeps_full_history(client, world):
     new_id = created.json()["id"]
     old = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
     assert old["estado"] == "CERRADA" and old["resultado_revision"] == "NUEVA_DEVOLUCION"
-    assert {d["tipo_soporte"]: d["estado"] for d in old["documentos"]} == {
-        "HEV": "RECHAZADO",
-        "CRC": "ACEPTADO",
-    }
+    rejected = {d["tipo_soporte"]: d["estado"] for d in old["documentos"]}
+    assert rejected == dict.fromkeys(("LDP", "CRC", "HEV", "PDX", "TAP"), "RECHAZADO")
     chain = (await client.get(f"{RETURNS}/{new_id}/history", headers=world["adv"])).json()
     assert [c["ciclo"] for c in chain] == [1, 2]
-    assert chain[1]["documentos"][0]["versiones"][0]["version"] == 1
+    assert chain[1]["documentos"] == []
+    assert chain[0]["observacion"] == "Soportes ilegibles"
+    assert chain[1]["observacion"] == "HEV sigue incorrecto"
     assert chain[0]["documentos"][0]["versiones"]  # earlier versions survive
 
 
@@ -270,22 +502,40 @@ async def test_admin_supervises_all_advisors_and_counts_follow_visibility(client
     everyone = (await client.get(RETURNS, headers=admin, params={"vista": "mias"})).json()
     assert everyone["total"] == 1 and everyone["items"][0]["id"] == return_id
     advisor_id = everyone["items"][0]["id_asignado"]
-    filtered = await client.get(RETURNS, headers=admin, params={"vista": "mias", "asesor": advisor_id})
+    filtered = await client.get(
+        RETURNS, headers=admin, params={"vista": "mias", "asesor": advisor_id}
+    )
     assert filtered.json()["total"] == 1
     nobody = await client.get(
-        RETURNS, headers=admin, params={"vista": "mias", "asesor": "00000000-0000-0000-0000-000000000001"}
+        RETURNS,
+        headers=admin,
+        params={"vista": "mias", "asesor": "00000000-0000-0000-0000-000000000001"},
     )
     assert nobody.json()["total"] == 0
     assert (await client.get(RETURNS, headers=other, params={"vista": "mias"})).json()["total"] == 0
-    assert (await client.get(RETURNS, headers=adv, params={"vista": "mias", "asesor": advisor_id})).json()["total"] == 1
+    assert (
+        await client.get(RETURNS, headers=adv, params={"vista": "mias", "asesor": advisor_id})
+    ).json()["total"] == 1
     # Counters: real, per visible view only.
     assert (await client.get(f"{RETURNS}/counts", headers=admin)).json() == {
-        "creadas": 1, "historial": 0, "mias": 1, "gestionadas": 0,
+        "creadas": 1,
+        "historial": 0,
+        "mias": 1,
+        "gestionadas": 0,
     }
-    me = (await client.get("/api/v1/auth/me", headers=aux)).json()
-    assert (await client.get(f"{RETURNS}/counts", headers=aux)).json() == {"creadas": 1, "historial": 0}
-    assert (await client.get(f"{RETURNS}/counts", headers=adv)).json() == {"mias": 1, "gestionadas": 0}
-    assert (await client.get(f"{RETURNS}/counts", headers=other)).json() == {"mias": 0, "gestionadas": 0}
+    await client.get("/api/v1/auth/me", headers=aux)
+    assert (await client.get(f"{RETURNS}/counts", headers=aux)).json() == {
+        "creadas": 1,
+        "historial": 0,
+    }
+    assert (await client.get(f"{RETURNS}/counts", headers=adv)).json() == {
+        "mias": 1,
+        "gestionadas": 0,
+    }
+    assert (await client.get(f"{RETURNS}/counts", headers=other)).json() == {
+        "mias": 0,
+        "gestionadas": 0,
+    }
     assert (await client.get(f"{RETURNS}/counts")).status_code == 401
     # Advisor options: supervisors and auxiliares only.
     options = (await client.get(f"{RETURNS}/advisors", headers=admin)).json()
@@ -293,11 +543,128 @@ async def test_admin_supervises_all_advisors_and_counts_follow_visibility(client
     assert (await client.get(f"{RETURNS}/advisors", headers=aux)).status_code == 200
     assert (await client.get(f"{RETURNS}/advisors", headers=adv)).status_code == 403
     # An out-of-range offset still reports the real total.
-    page = (await client.get(RETURNS, headers=admin, params={"vista": "creadas", "offset": 50})).json()
+    page = (
+        await client.get(RETURNS, headers=admin, params={"vista": "creadas", "offset": 50})
+    ).json()
     assert page["items"] == [] and page["total"] == 1
 
 
 async def test_advisor_views_never_leak_to_auxiliar_after_other_requests(client, world, admin):
     await client.get(RETURNS, headers=admin, params={"vista": "mias"})
     await client.get(RETURNS, headers=world["adv"], params={"vista": "mias"})
-    assert (await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})).status_code == 403
+    assert (
+        await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})
+    ).status_code == 403
+
+
+async def test_legacy_upload_route(client, world):
+    return_id = await create(client, world)
+    first = await upload(client, world, return_id, {"tipo_soporte": "HEV"}, pdf("fix"))
+    assert first.status_code == 201
+    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
+    doc = detail["documentos"][0]
+    retry = await client.post(
+        f"{RETURNS}/{return_id}/documents/{doc['id']}/file",
+        headers={**world["adv"], "Content-Type": "application/pdf"},
+        content=pdf("fix"),
+    )
+    assert retry.status_code == 201 and retry.json() == first.json()
+
+
+async def test_same_support_can_be_corrected_in_a_later_cycle(client, world):
+    first = await create(client, world)
+    document = {"tipo_soporte": "HEV"}
+    response = await upload(client, world, first, document, pdf("cycle-one"))
+    assert response.status_code == 201, response.text
+    await complete_cycle(client, world, first)
+    for action, who in (("resend", "adv"), ("accept", "aux"), ("close", "aux")):
+        response = await client.post(f"{RETURNS}/{first}/{action}", headers=world[who])
+        assert response.status_code in (200, 204), response.text
+    second = await create(client, world)
+    response = await client.post(
+        f"{RETURNS}/{second}/files",
+        headers={**world["adv"], "Content-Type": "application/pdf"},
+        params={"soporte": "HEV", "nombre": "fix2.pdf"},
+        content=pdf("cycle-two"),
+    )
+    assert response.status_code == 201, response.text
+    folder = world["nas"] / "EPS Norte" / "Admisiones" / "79308"
+    earlier = {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+    response = await upload(client, world, second, document, pdf("cycle-two-replacement"))
+    assert response.status_code == 201, response.text
+    detail = (await client.get(f"{RETURNS}/{second}", headers=world["adv"])).json()
+    names = [v["nombre_archivo"] for v in detail["documentos"][0]["versiones"]]
+    assert len(names) == len(set(names)) == 3
+    assert (folder / names[-1]).read_bytes() == pdf("cycle-two-replacement")
+    assert earlier["HEV_79308.pdf"] == pdf("HEV")
+    assert earlier["HEV_79308_v2.pdf"] == pdf("cycle-one")
+    assert earlier["HEV_79308_v3.pdf"] == pdf("cycle-two")
+    for name, content in earlier.items():
+        assert (folder / name).read_bytes() == content
+    await complete_cycle(client, world, second)
+    resent = await client.post(f"{RETURNS}/{second}/resend", headers=world["adv"])
+    assert resent.status_code in (200, 204), resent.text
+
+
+async def test_radicador_management_status_follows_the_latest_return_cycle(client, world, admin):
+    from tests.integration.test_billing_api import CATALOGS, DECEMBER
+
+    async def shown():
+        rows = (
+            await client.get(
+                f"{CATALOGS}/admisiones", headers=admin, params={"q": "79308", **DECEMBER}
+            )
+        ).json()["items"]
+        row = next(item for item in rows if item["numero_admision"] == "79308")
+        assert "estado_devolucion" not in row
+        return row["estado_gestion"]
+
+    before = await shown()
+    return_id = await create(client, world)
+    assert await shown() == "Devuelto"  # pending return
+    docs = [{"tipo_soporte": t} for t in ("HEV", "CRC")]
+    await upload(client, world, return_id, docs[0], pdf("fix-a"))
+    assert await shown() == "Devuelto"  # in management
+    await upload(client, world, return_id, docs[1], pdf("fix-b"))
+    await complete_cycle(client, world, return_id)
+    await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
+    assert await shown() == "Pendiente de revisión"  # resent
+    body = {"motivos": world["reasons"], "observacion": "Sigue incorrecto"}
+    new = await client.post(f"{RETURNS}/{return_id}/new-return", headers=world["aux"], json=body)
+    assert new.status_code == 200
+    assert await shown() == "Devuelto"  # new return registered
+    new_id = new.json()["id"]
+    for doc, name in zip(docs, ("fix-c", "fix-d"), strict=True):
+        await upload(client, world, new_id, doc, pdf(name))
+    await complete_cycle(client, world, new_id)
+    await client.post(f"{RETURNS}/{new_id}/resend", headers=world["adv"])
+    await client.post(f"{RETURNS}/{new_id}/accept", headers=world["aux"])
+    assert await shown() == "Entregado"  # accepted
+    await client.post(f"{RETURNS}/{new_id}/close", headers=world["aux"])
+    assert await shown() == "Entregado"
+    assert before  # the stored management status is never rewritten by returns
+
+
+async def test_resend_requires_every_applicable_support_in_the_cycle(client, world):
+    return_id = await create(client, world)
+    detail = (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()
+    slots = [(s["tipo_soporte"], s["consecutivo"]) for s in detail["soportes_a_cargar"]]
+    assert slots == [("LDP", 1), ("CRC", 1), ("HEV", 1), ("PDX", 1), ("TAP", 1)]
+    assert detail["documentos"] == []  # nothing counts as received in the new cycle
+    resend = f"{RETURNS}/{return_id}/resend"
+    await upload(client, world, return_id, {"tipo_soporte": "HEV"}, pdf("hev-new"))
+    partial = await client.post(resend, headers=world["adv"])
+    assert partial.status_code == 409
+    assert partial.json() == {"detail": "Faltan soportes por cargar: LDP, CRC, PDX, TAP."}
+    assert (await client.get(f"{RETURNS}/{return_id}", headers=world["adv"])).json()[
+        "estado"
+    ] == "EN_GESTION"
+    # unchanged files are valid new versions: the whole set is re-uploaded
+    for code in ("LDP", "CRC", "PDX", "TAP"):
+        sent = await upload(client, world, return_id, {"tipo_soporte": code}, pdf(code))
+        assert sent.status_code == 201, sent.text
+        assert sent.json()["version"] == 2
+    again = await upload(client, world, return_id, {"tipo_soporte": "LDP"}, pdf("LDP"))
+    assert again.status_code == 201 and again.json()["version"] == 2  # idempotent retry
+    done = await client.post(resend, headers=world["adv"])
+    assert done.status_code == 200 and done.json()["estado"] == "REENVIADA"

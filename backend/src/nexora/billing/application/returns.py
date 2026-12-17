@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,7 +23,7 @@ from nexora.billing.application.storage import (
     support_file_name,
     validate_pdf,
 )
-from nexora.billing.application.supports import SUPPORTS_BY_KIND
+from nexora.billing.application.supports import REQUIRED_SUPPORTS, SUPPORTS_BY_KIND
 from nexora.billing.infrastructure.repositories.returns import ACTIVE, ReturnRepository
 from nexora.billing.infrastructure.repositories.supports import KINDS, Kind
 from nexora.document_storage.domain.location import InvalidLocationError, StorageLocation
@@ -132,14 +133,11 @@ class ReturnService:
         kind: Kind,
         record_id: UUID,
         general_reason: str,
-        reason_id: UUID | None,
-        documents: Sequence[NewDocument],
+        reason_ids: Sequence[UUID],
         user_id: UUID,
     ) -> ReturnModelLike:
-        general = _text(general_reason, "El motivo general")
-        if not documents:
-            raise ReturnError(422, "Seleccione al menos un documento para devolver.")
-        await self._reason(reason_id)
+        general = _text(general_reason, "La observación general")
+        await self._validate_reasons(reason_ids)
         record = await self._supports.find_record(kind, record_id=record_id, lock=True)
         if record is None:
             raise ReturnError(404, "Registro no encontrado.")
@@ -152,61 +150,159 @@ class ReturnService:
         latest = await self._repo.latest_cycle(kind.record_type, record_id)
         if latest is not None and latest.status in ACTIVE:
             raise ReturnError(409, "El registro ya tiene una devolución en curso.")
-        stored_types = {s["tipo_soporte"] for s in stored}
-        seen: set[tuple[UUID | None, str | None]] = set()
-        prepared: list[tuple[NewDocument, Any]] = []
-        for doc in documents:
-            observation = _text(doc.observation, "La observación de cada documento")
-            await self._reason(doc.reason_id)
-            key = (doc.support_id, None if doc.support_id else doc.support_type)
-            if key in seen:
-                raise ReturnError(422, "Un documento no puede devolverse dos veces.")
-            seen.add(key)
-            if doc.support_id is not None:
-                row = await self._supports.get_support(kind, record_id, doc.support_id)
-                if row is None:
-                    raise ReturnError(422, "El documento seleccionado no fue enviado.")
-                prepared.append((doc, row))
-                continue
-            support_type = (doc.support_type or "").upper()
-            if support_type not in SUPPORTS_BY_KIND[kind.slug] or support_type == "OTROS":
-                raise ReturnError(422, "Tipo de soporte faltante no válido para el registro.")
-            if support_type in stored_types:
-                raise ReturnError(422, f"El soporte {support_type} ya fue enviado; devuélvalo.")
-            prepared.append((NewDocument(doc.reason_id, observation, None, support_type), None))
         row = self._repo.add_return(
             record_type=kind.record_type,
             record_id=record_id,
             cycle=(latest.cycle + 1) if latest else 1,
             previous_id=latest.id if latest else None,
-            reason_id=reason_id,
+            reason_id=None,
             general_reason=general,
             status="PENDIENTE",
             created_by=user_id,
             assigned_to=assignee,
         )
         await self._repo.flush()
-        self._add_documents(row.id, prepared)
+        for reason in reason_ids:
+            self._repo.add_reason_link(row.id, reason)
         await self._repo.flush()
-        self._repo.event(row.id, "CREADA", user_id, f"Ciclo {row.cycle}: {general}")
-        self._notify_new(row, str(record["numero"]), assignee)
+        self._repo.event(
+            row.id,
+            "CREADA",
+            user_id,
+            f"Ciclo {row.cycle}: {general}" if general else f"Ciclo {row.cycle}",
+        )
+        await self._notify_new(row, str(record["numero"]), assignee)
+        await self._repo.realtime(row, "return.created", [assignee])
+        await self._repo.realtime(row, "return.assigned", [assignee], auxiliary=False)
         return row
 
-    def _add_documents(self, return_id: UUID, prepared: list[tuple[NewDocument, Any]]) -> None:
-        for doc, support in prepared:
-            created = self._repo.add_document(
+    async def _validate_reasons(self, ids: Sequence[UUID]) -> None:
+        if not ids:
+            raise ReturnError(422, "Seleccione al menos un motivo de devolución.")
+        if len(set(ids)) != len(ids):
+            raise ReturnError(422, "Los motivos de devolución no pueden estar duplicados.")
+        for reason in ids:
+            await self._reason(reason)
+
+    async def edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any]):
+        row = await self._load(return_id, user_id, advisor=False, lock=True)
+        if row.status not in ("PENDIENTE", "EN_GESTION"):
+            raise ReturnError(409, "La devolución ya no admite modificaciones.")
+        old_reasons = await self._repo.reasons_of(return_id)
+        parts = []
+        reason_ids = changes.get("motivos")
+        if reason_ids is not None:
+            await self._validate_reasons(reason_ids)
+            if set(reason_ids) != {r[0] for r in old_reasons}:
+                names = await self._repo.reason_names(set(reason_ids))
+                parts.append(
+                    f"Motivos: {', '.join(r[1] for r in old_reasons)} → "
+                    f"{', '.join(sorted(names.values()))}."
+                )
+            else:
+                reason_ids = None
+        general = None
+        if "observacion" in changes:
+            general = _text(changes["observacion"], "La observación general")
+            if general != row.general_reason:
+                parts.append(f"Observación: «{row.general_reason or ''}» → «{general}».")
+            else:
+                general = None
+        previous = row.assigned_to
+        assignee = changes.get("id_asesor", previous)
+        if "id_asesor" in changes and not await self._repo.assignable_advisors(assignee):
+            raise ReturnError(422, "El asesor seleccionado no es válido.")
+        reassigned = assignee != previous
+        if reassigned:
+            parts.append(
+                f"Asesor: {await self._repo.user_name(previous)} → "
+                f"{await self._repo.user_name(assignee)}."
+            )
+        if not parts:
+            raise ReturnError(422, "No hay cambios para guardar.")
+        if reason_ids is not None:
+            await self._repo.replace_reasons(return_id, reason_ids)
+        if general is not None:
+            row.general_reason = general
+        row.assigned_to = assignee
+        self._repo.event(return_id, "EDITADA", user_id, " ".join(parts))
+        await self._repo.flush()
+        route = DETAIL_ROUTE.format(id=return_id)
+        if reassigned:
+            await self._repo.notify(
+                assignee,
+                "DEVOLUCION_REASIGNADA",
+                "Devolución reasignada",
+                "Se le ha asignado una devolución.",
+                route,
+            )
+            await self._repo.notify(
+                previous,
+                "DEVOLUCION_REASIGNADA",
+                "Devolución reasignada",
+                "La devolución ya no está asignada a usted.",
+                route,
+            )
+            await self._repo.realtime(row, "return.assigned", [assignee], auxiliary=False)
+        else:
+            await self._repo.notify(
+                assignee,
+                "DEVOLUCION_EDITADA",
+                "Devolución actualizada",
+                "Se han actualizado los motivos o la observación de la devolución.",
+                route,
+            )
+        await self._repo.realtime(row, "return.updated", [row.created_by, assignee, previous])
+        return row
+
+    async def upload_by_type(
+        self,
+        return_id: UUID,
+        support_type: str,
+        original_name: str,
+        content: bytes,
+        user_id: UUID,
+        sequence: int = 1,
+    ) -> dict[str, Any]:
+        ret = await self._load(return_id, user_id, advisor=True, lock=True)
+        if ret.status not in ("PENDIENTE", "EN_GESTION"):
+            raise ReturnError(409, "La devolución ya fue reenviada o finalizada.")
+        kind = KIND_BY_RECORD_TYPE[ret.record_type]
+        if support_type == "OTROS" and not 1 <= sequence <= 3:
+            raise ReturnError(422, "Solo se permiten hasta tres documentos adicionales.")
+        if support_type != "OTROS" and sequence != 1:
+            raise ReturnError(422, "El consecutivo solo es válido para documentos adicionales.")
+        if support_type not in SUPPORTS_BY_KIND[kind.slug]:
+            raise ReturnError(422, "Tipo de soporte no válido para el registro.")
+        if (error := validate_pdf(content, self.max_bytes)) is not None:
+            raise ReturnError(422, error)
+        doc = await self._repo.document_by_type(return_id, support_type, sequence)
+        if doc is None:
+            supports = await self._supports.existing(kind, ret.record_id, support_type)
+            support = next((s for s in supports if s.sequence == sequence), None)
+            if support_type == "OTROS" and support is None:
+                documents = await self._repo.documents(return_id)
+                pending = {
+                    d.sequence
+                    for d in documents
+                    if d.support_type == "OTROS" and d.support_id is None
+                }
+                if len(supports) + len(pending | {sequence}) > 3:
+                    raise ReturnError(422, "Solo se permiten hasta tres documentos adicionales.")
+            doc = self._repo.add_document(
                 id=uuid4(),
                 return_id=return_id,
-                support_type=support.support_type if support else doc.support_type,
+                support_type=support_type,
+                sequence=sequence,
                 support_id=support.id if support else None,
                 missing=support is None,
-                reason_id=doc.reason_id,
-                observation=doc.observation.strip(),
+                reason_id=None,
+                observation=None,
                 status="PENDIENTE",
             )
             if support is not None:
                 self._repo.add_version(
-                    document_id=created.id,
+                    document_id=doc.id,
                     version=1,
                     origin="ORIGINAL",
                     file_name=support.file_name,
@@ -217,18 +313,31 @@ class ReturnService:
                     user_id=support.sent_by_user_id,
                     at=support.sent_at,
                 )
+            await self._repo.flush()
+        return await self.upload_correction(return_id, doc.id, original_name, content, user_id)
 
-    def _notify_new(self, row: Any, number: str, assignee: UUID) -> None:
-        self._repo.notify(
+    async def _notify_new(self, row: Any, number: str, assignee: UUID) -> None:
+        label = "admisión" if row.record_type == "ADMISION" else "transacción"
+        await self._repo.notify(
             assignee,
             "DEVOLUCION_CREADA",
             "Nueva devolución asignada",
-            f"Se devolvieron soportes de {row.record_type.lower()} {number}. "
-            "Corríjalos y reenvíelos.",
+            f"Se ha registrado una devolución para la {label} {number}.",
             DETAIL_ROUTE.format(id=row.id),
         )
 
     # ----------------------------------------------------------------- detail
+    async def _applicable_slots(self, kind: Kind, record_id: UUID) -> list[tuple[str, int]]:
+        """Supports the advisor must upload again in a cycle: the mandatory ones plus every
+        support (type and sequence) that formed part of the record's delivery."""
+        stored = await self._supports.list_supports(kind, record_id)
+        slots = {(code, 1) for code in REQUIRED_SUPPORTS[kind.slug]}
+        slots |= {(str(s["tipo_soporte"]), int(s["consecutivo"] or 1)) for s in stored}  # type: ignore[call-overload]
+        order = SUPPORTS_BY_KIND[kind.slug]
+        return sorted(
+            slots, key=lambda slot: (order.index(slot[0]) if slot[0] in order else 99, slot[1])
+        )
+
     async def detail(self, return_id: UUID, user_id: UUID, *, advisor: bool) -> dict[str, Any]:
         row = await self._load(return_id, user_id, advisor=advisor)
         head = await self._repo.detail(return_id)
@@ -243,8 +352,25 @@ class ReturnService:
         by_doc: dict[UUID, list[Any]] = {}
         for v in versions:
             by_doc.setdefault(v.document_id, []).append(v)
+        kind = KIND_BY_RECORD_TYPE[row.record_type]
+        supports = await self._supports.list_supports(kind, row.record_id)
+        stored = {s["tipo_soporte"] for s in supports}
+        record = await self._supports.find_record(kind, record_id=row.record_id)
         return {
             **head,
+            "estado_origen": record.get("estado_origen") if record else None,
+            "limite_bytes": self.max_bytes,
+            "motivos": [
+                {"id": rid, "nombre": name, "descripcion": description}
+                for rid, name, description in await self._repo.reasons_of(return_id)
+            ],
+            "observacion": row.general_reason,
+            "soportes": [{**s, "estado": "Enviado"} for s in supports],
+            "tipos_faltantes": [t for t in SUPPORTS_BY_KIND[kind.slug] if t not in stored],
+            "soportes_a_cargar": [
+                {"tipo_soporte": code, "consecutivo": number}
+                for code, number in await self._applicable_slots(kind, row.record_id)
+            ],
             "motivo": reasons.get(row.reason_id) if row.reason_id else None,
             "id_anterior": row.previous_id,
             "resultado_revision": row.review_result,
@@ -252,6 +378,7 @@ class ReturnService:
                 {
                     "id": d.id,
                     "tipo_soporte": d.support_type,
+                    "consecutivo": d.sequence,
                     "faltante": d.missing,
                     "motivo": reasons.get(d.reason_id) if d.reason_id else None,
                     "observacion": d.observation,
@@ -307,23 +434,31 @@ class ReturnService:
         if versions and versions[-1].sha256 == digest:
             if versions[-1].origin == "CORRECCION":  # retry of a stored file: idempotent
                 return {"id": versions[-1].id, "version": versions[-1].version}
-            raise ReturnError(
-                422, "El archivo es idéntico al documento devuelto; cargue la corrección."
-            )
-        if any(v.sha256 == digest for v in versions):
+            # Identical to the returned file: the whole set is uploaded again, so it is a valid
+            # new version for this cycle (the previous file is never overwritten).
+        elif any(v.sha256 == digest and v.origin != "ORIGINAL" for v in versions):
             raise ReturnError(422, "Este archivo ya fue cargado para el documento.")
         kind = KIND_BY_RECORD_TYPE[ret.record_type]
         record = await self._supports.find_record(kind, record_id=ret.record_id)
         if record is None:
             raise ReturnError(404, "Registro no encontrado.")
-        sequence = 1
+        sequence = doc.sequence
+        stored_name = ""
         if doc.support_id is not None:
             support = await self._supports.get_support(kind, ret.record_id, doc.support_id)
             sequence = support.sequence if support else 1
+            stored_name = support.file_name if support else ""
         number = str(record["numero"])
         version = (versions[-1].version if versions else 0) + 1
+        # Include corrections not yet resent, as well as the previous cycle's support.
+        suffixes = [
+            int(match.group(1))
+            for file_name in [stored_name, *(v.file_name for v in versions)]
+            if (match := re.search(r"_v(\d+)\.pdf$", file_name, re.IGNORECASE))
+        ]
+        label = max(version, 1 + max(suffixes, default=0))
         base = support_file_name(doc.support_type, number, sequence).removesuffix(".pdf")
-        name = f"{base}_v{version}.pdf"
+        name = f"{base}_v{label}.pdf"
         folder = record_folder(self._patterns, kind.slug, str(record["empresa"]), number)
         try:
             await asyncio.to_thread(
@@ -356,6 +491,7 @@ class ReturnService:
         if ret.status == "PENDIENTE":
             ret.status = "EN_GESTION"
             self._repo.event(ret.id, "EN_GESTION", user_id)
+            await self._repo.realtime(ret, "return.updated", [ret.created_by, ret.assigned_to])
         self._repo.event(ret.id, "CORRECCION_CARGADA", user_id, f"{doc.support_type} v{version}")
         await self._repo.flush()
         return {"id": stored.id, "version": version}
@@ -365,16 +501,24 @@ class ReturnService:
         if ret.status not in ("PENDIENTE", "EN_GESTION"):
             raise ReturnError(409, "La devolución ya fue reenviada o finalizada.")
         docs = await self._repo.documents(return_id)
-        if pending := [d.support_type for d in docs if d.status != "CORREGIDO"]:
-            raise ReturnError(409, f"Faltan documentos corregidos: {', '.join(pending)}.")
+        docs = [d for d in docs if d.status == "CORREGIDO"]
+        if not docs:
+            raise ReturnError(409, "Cargue al menos un documento corregido.")
         kind = KIND_BY_RECORD_TYPE[ret.record_type]
         record = await self._supports.find_record(kind, record_id=ret.record_id, lock=True)
         if record is None:
             raise ReturnError(404, "Registro no encontrado.")
+        uploaded = {(d.support_type, d.sequence) for d in docs}
+        missing = [
+            slot
+            for slot in await self._applicable_slots(kind, ret.record_id)
+            if slot not in uploaded
+        ]
+        if missing:  # Checked before touching any live support: nothing is half-resent.
+            names = ", ".join(c if c != "OTROS" else f"OTROS {n}" for c, n in missing)
+            raise ReturnError(409, f"Faltan soportes por cargar: {names}.")
         now = self._now()
-        latest = {
-            v.document_id: v for v in reversed(await self._repo.versions([d.id for d in docs]))
-        }
+        latest = {v.document_id: v for v in await self._repo.versions([d.id for d in docs])}
         for doc in docs:
             new = latest[doc.id]
             values = {
@@ -399,7 +543,7 @@ class ReturnService:
                 support = self._supports.add_support(
                     kind,
                     support_type=doc.support_type,
-                    sequence=1,
+                    sequence=doc.sequence,
                     **{kind.fk_column: ret.record_id},
                     **values,
                 )
@@ -419,12 +563,21 @@ class ReturnService:
         ret.resent_at = now
         ret.resent_by = user_id
         self._repo.event(ret.id, "REENVIADA", user_id, ", ".join(d.support_type for d in docs))
-        self._repo.notify(
+        await self._repo.notify(
             ret.created_by,
             "DEVOLUCION_REENVIADA",
             "Documentos corregidos para revisión",
             f"El asesor reenvió los soportes de {record['numero']}.",
             DETAIL_ROUTE.format(id=ret.id),
+        )
+        await self._repo.realtime(
+            ret,
+            {
+                "REENVIADA": "return.resent",
+                "ACEPTADA": "return.accepted",
+                "CERRADA": "return.closed",
+            }[ret.status],
+            [ret.created_by, ret.assigned_to],
         )
         await self._repo.flush()
         return ret
@@ -441,12 +594,21 @@ class ReturnService:
         ret.reviewed_at = self._now()
         ret.reviewed_by = user_id
         self._repo.event(ret.id, "ACEPTADA", user_id)
-        self._repo.notify(
+        await self._repo.notify(
             ret.assigned_to,
             "DEVOLUCION_ACEPTADA",
             "Corrección aceptada",
             "El auxiliar aceptó los documentos corregidos.",
             DETAIL_ROUTE.format(id=ret.id),
+        )
+        await self._repo.realtime(
+            ret,
+            {
+                "REENVIADA": "return.resent",
+                "ACEPTADA": "return.accepted",
+                "CERRADA": "return.closed",
+            }[ret.status],
+            [ret.created_by, ret.assigned_to],
         )
         await self._repo.flush()
         return ret
@@ -459,6 +621,15 @@ class ReturnService:
         ret.closed_at = self._now()
         ret.closed_by = user_id
         self._repo.event(ret.id, "CERRADA", user_id)
+        await self._repo.realtime(
+            ret,
+            {
+                "REENVIADA": "return.resent",
+                "ACEPTADA": "return.accepted",
+                "CERRADA": "return.closed",
+            }[ret.status],
+            [ret.created_by, ret.assigned_to],
+        )
         await self._repo.flush()
         return ret
 
@@ -466,38 +637,18 @@ class ReturnService:
         self,
         return_id: UUID,
         general_reason: str,
-        reason_id: UUID | None,
-        reviews: Sequence[Review],
+        reason_ids: Sequence[UUID],
         user_id: UUID,
     ) -> Any:
-        """Reject some corrected documents: close this cycle and open the next one."""
-        general = _text(general_reason, "El motivo general")
-        if not reviews:
-            raise ReturnError(422, "Seleccione al menos un documento para devolver de nuevo.")
-        await self._reason(reason_id)
+        """Close the reviewed cycle without changing its original reasons."""
+        general = _text(general_reason, "La observación general")
+        await self._validate_reasons(reason_ids)
         ret = await self._load(return_id, user_id, advisor=False, lock=True)
         if ret.status != "REENVIADA":
             raise ReturnError(409, "Solo se puede devolver de nuevo una devolución reenviada.")
-        docs = {d.id: d for d in await self._repo.documents(return_id)}
-        if len({r.document_id for r in reviews}) != len(reviews) or any(
-            r.document_id not in docs for r in reviews
-        ):
-            raise ReturnError(422, "Los documentos seleccionados no son válidos.")
-        kind = KIND_BY_RECORD_TYPE[ret.record_type]
-        prepared: list[tuple[NewDocument, Any]] = []
-        latest = {v.document_id: v for v in await self._repo.versions(list(docs))}
-        for review in reviews:
-            observation = _text(review.observation, "La observación de cada documento")
-            await self._reason(review.reason_id)
-            old = docs[review.document_id]
-            support = await self._supports.get_support(kind, ret.record_id, old.support_id)
-            if support is None:
-                raise ReturnError(409, "El soporte corregido ya no está disponible.")
-            prepared.append((NewDocument(review.reason_id, observation, support.id), support))
-        rejected = {r.document_id for r in reviews}
-        for doc_id, doc in docs.items():
-            doc.status = "RECHAZADO" if doc_id in rejected else "ACEPTADO"
-        del latest
+        for doc in await self._repo.documents(return_id):
+            if doc.status == "CORREGIDO":
+                doc.status = "RECHAZADO"
         now = self._now()
         ret.status = "CERRADA"
         ret.review_result = "NUEVA_DEVOLUCION"
@@ -509,22 +660,25 @@ class ReturnService:
             record_id=ret.record_id,
             cycle=ret.cycle + 1,
             previous_id=ret.id,
-            reason_id=reason_id,
+            reason_id=None,
             general_reason=general,
             status="PENDIENTE",
             created_by=user_id,
             assigned_to=ret.assigned_to,
         )
         await self._repo.flush()
-        self._add_documents(nxt.id, prepared)
+        for reason in reason_ids:
+            self._repo.add_reason_link(nxt.id, reason)
         self._repo.event(nxt.id, "CREADA", user_id, f"Ciclo {nxt.cycle}: {general}")
-        self._repo.notify(
+        await self._repo.notify(
             ret.assigned_to,
             "DEVOLUCION_NUEVA",
             "Nueva devolución tras la revisión",
             "Las correcciones no fueron satisfactorias; revise las nuevas observaciones.",
             DETAIL_ROUTE.format(id=nxt.id),
         )
+        await self._repo.realtime(nxt, "return.created", [nxt.assigned_to, nxt.created_by])
+        await self._repo.realtime(ret, "return.closed", [ret.assigned_to])
         await self._repo.flush()
         return nxt
 

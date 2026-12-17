@@ -21,6 +21,7 @@ from nexora.billing.infrastructure.persistence.models import (
     DocumentTypeModel,
     ManagementStatusModel,
     PatientModel,
+    ReturnModel,
     SexModel,
     SourceStatusModel,
     SyncRunDetailModel,
@@ -139,6 +140,15 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
         PatientModel.first_surname,
         PatientModel.second_surname,
     )
+    record_type = "ADMISION" if model is AdmissionModel else "TRANSACCION"
+    latest_return = (
+        select(ReturnModel.status)
+        .where(ReturnModel.record_type == record_type, ReturnModel.record_id == model.id)
+        .order_by(ReturnModel.cycle.desc())
+        .limit(1)
+        .correlate(model)
+        .scalar_subquery()
+    )
     query = (
         select(
             model.id.label("id"),
@@ -151,6 +161,7 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
             SourceStatusModel.name.label("estado_origen"),
             ManagementStatusModel.name.label("estado_gestion"),
             ManagementStatusModel.code.label("estado_gestion_codigo"),
+            latest_return.label("estado_devolucion"),
             model.total_value.label("valor_total"),
             model.supports_delivered_at.label("fecha_entrega_soportes"),
             user_display_name(model.sent_by_user_id).label("usuario_envio_soportes"),

@@ -44,3 +44,20 @@ def displayed_management_status(stored_code: str, invoice_number: str | None) ->
     if code in _DERIVABLE and has_invoice(invoice_number):
         code = ManagementStatus.DELIVERED
     return code.value, _NAMES[code]
+
+
+#: Management status shown while a return cycle exists. The latest cycle (PostgreSQL
+#: billing.devoluciones) has priority over the invoice and the source status; it is a display
+#: rule only: neither the stored management status nor the source status is modified.
+_RETURN_CYCLE_DISPLAY = {
+    "PENDIENTE": "Devuelto",
+    "EN_GESTION": "Devuelto",
+    "REENVIADA": "Pendiente de revisión",
+    "ACEPTADA": "Entregado",
+    "CERRADA": "Entregado",
+}
+
+
+def management_status_from_return(cycle_status: str | None) -> str | None:
+    """Management status name implied by the latest return cycle, or None without a cycle."""
+    return _RETURN_CYCLE_DISPLAY.get(cycle_status or "")

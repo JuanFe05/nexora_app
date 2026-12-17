@@ -8,10 +8,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
-from nexora.billing.application.returns import NewDocument, ReturnError, ReturnService, Review
+from nexora.billing.application.returns import ReturnError, ReturnService
 from nexora.billing.infrastructure.persistence.models import ReturnReasonModel
 from nexora.billing.infrastructure.repositories.returns import (
     VIEWS,
@@ -32,6 +32,7 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
 returns_router = APIRouter(prefix="/billing/returns", tags=["facturacion"])
 CREATE = "facturacion.devoluciones.crear"
 CORRECT = "facturacion.devoluciones.corregir"
+REASSIGN = "facturacion.devoluciones.reasignar"
 _AUXILIAR_VIEWS = {"creadas", "historial"}
 _ADVISOR_VIEWS = {"mias", "gestionadas"}
 Anyone = Annotated[AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT))]
@@ -39,31 +40,27 @@ Auxiliar = Annotated[AuthenticatedPrincipal, Depends(require_permission(CREATE))
 Advisor = Annotated[AuthenticatedPrincipal, Depends(require_permission(CORRECT))]
 
 
-class DocumentIn(BaseModel):
-    id_soporte: UUID | None = None
-    tipo_soporte: str | None = Field(default=None, max_length=10)
-    id_motivo: UUID | None = None
+class NewReturnIn(BaseModel):
+    motivos: list[UUID] = Field(min_length=1)
     observacion: str = Field(max_length=2000)
 
 
-class CreateIn(BaseModel):
+class EditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    motivos: list[UUID] | None = Field(default=None, min_length=1)
+    observacion: str | None = Field(default=None, max_length=2000)
+    id_asesor: UUID | None = None
+
+    @model_validator(mode="after")
+    def reject_nulls(self):
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Los campos enviados no pueden ser nulos.")
+        return self
+
+
+class CreateIn(NewReturnIn):
     tipo: str
     id_registro: UUID
-    motivo_general: str = Field(max_length=2000)
-    id_motivo: UUID | None = None
-    documentos: list[DocumentIn]
-
-
-class ReviewIn(BaseModel):
-    id_documento: UUID
-    id_motivo: UUID | None = None
-    observacion: str = Field(max_length=2000)
-
-
-class NewReturnIn(BaseModel):
-    motivo_general: str = Field(max_length=2000)
-    id_motivo: UUID | None = None
-    documentos: list[ReviewIn]
 
 
 def _kind(slug: str) -> Kind:
@@ -152,6 +149,7 @@ async def lookup(
             "numero_documento": record["numero_documento"],
             "paciente": record["paciente"],
             "usuario_envia": record["usuario_envia"],
+            "estado_origen": record.get("estado_origen"),
             "fecha_entrega_soportes": record["fecha_entrega_soportes"],
             "soportes": [{**s, "estado": "Enviado"} for s in found["supports"]],
             "tipos_faltantes": found["missing_types"],
@@ -169,12 +167,8 @@ async def create(
         row = await service.create(
             kind,
             body.id_registro,
-            body.motivo_general,
-            body.id_motivo,
-            [
-                NewDocument(d.id_motivo, d.observacion, d.id_soporte, d.tipo_soporte)
-                for d in body.documentos
-            ],
+            body.observacion,
+            body.motivos,
             principal.user.id,
         )
         new_id = str(row.id)
@@ -255,12 +249,44 @@ async def advisors(principal: Anyone, session: SessionDep) -> list[dict[str, Any
     return _plain(await ReturnRepository(session).advisors())
 
 
+@returns_router.get("/assignable-advisors", summary="Asesores disponibles para reasignar")
+async def assignable_advisors(
+    session: SessionDep,
+    _: Annotated[AuthenticatedPrincipal, Depends(require_permission(REASSIGN))],
+) -> list[dict[str, Any]]:
+    return _plain(await ReturnRepository(session).assignable_advisors())
+
+
+@returns_router.patch("/{return_id}", summary="Editar una devolución")
+async def edit(
+    return_id: UUID, body: EditIn, service: ServiceDep,
+    session: SessionDep, principal: Auxiliar,
+) -> dict[str, Any]:
+    if "id_asesor" in body.model_fields_set and not principal.has_permission(REASSIGN):
+        raise HTTPException(403, "No tiene permiso para reasignar devoluciones.")
+    try:
+        row = await service.edit(
+            return_id, principal.user.id, body.model_dump(exclude_unset=True)
+        )
+        result = {"id": str(row.id), "estado": row.status, "ciclo": row.cycle}
+        await session.commit()
+        return result
+    except ReturnError as error:
+        await session.rollback()
+        raise _fail(error) from None
+
+
 @returns_router.get("/{return_id}", summary="Detalle de una devolución")
 async def detail(return_id: UUID, service: ServiceDep, principal: Anyone) -> dict[str, Any]:
     try:
-        return _plain(
-            await service.detail(return_id, principal.user.id, advisor=_is_advisor(principal))
+        result = await service.detail(
+            return_id, principal.user.id, advisor=_is_advisor(principal)
         )
+        result["puede_editar"] = (
+            result["estado"] in ("PENDIENTE", "EN_GESTION") and principal.has_permission(CREATE)
+        )
+        result["puede_reasignar"] = result["puede_editar"] and principal.has_permission(REASSIGN)
+        return _plain(result)
     except ReturnError as error:
         raise _fail(error) from None
 
@@ -308,6 +334,44 @@ async def upload_correction(
     principal: Advisor,
     nombre: Annotated[str, Query(min_length=1, max_length=255)] = "soporte.pdf",
 ) -> dict[str, Any]:
+    return await _upload(
+        request,
+        service,
+        session,
+        lambda content: service.upload_correction(
+            return_id, document_id, nombre, content, principal.user.id
+        ),
+    )
+
+
+@returns_router.post(
+    "/{return_id}/files",
+    status_code=201,
+    summary="Cargar una corrección por tipo de soporte (cuerpo crudo application/pdf)",
+)
+async def upload_by_type(
+    return_id: UUID,
+    request: Request,
+    service: ServiceDep,
+    session: SessionDep,
+    principal: Advisor,
+    soporte: Annotated[str, Query(min_length=1, max_length=10)],
+    consecutivo: Annotated[int, Query()] = 1,
+    nombre: Annotated[str, Query(min_length=1, max_length=255)] = "soporte.pdf",
+) -> dict[str, Any]:
+    return await _upload(
+        request,
+        service,
+        session,
+        lambda content: service.upload_by_type(
+            return_id, soporte, nombre, content, principal.user.id, consecutivo
+        ),
+    )
+
+
+async def _upload(
+    request: Request, service: ReturnService, session: SessionDep, call: Any
+) -> dict[str, Any]:
     mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if mime != "application/pdf":
         raise HTTPException(415, "Solo se aceptan archivos PDF (application/pdf).")
@@ -317,9 +381,7 @@ async def upload_correction(
             raise HTTPException(413, "El archivo supera el tamaño máximo permitido.")
         content.extend(block)
     try:
-        result = await service.upload_correction(
-            return_id, document_id, nombre, bytes(content), principal.user.id
-        )
+        result = await call(bytes(content))
         await session.commit()
     except ReturnError as error:
         await session.rollback()
@@ -367,10 +429,7 @@ async def new_return(
     session: SessionDep,
     principal: Auxiliar,
 ) -> dict[str, str]:
-    reviews = [Review(d.id_documento, d.id_motivo, d.observacion) for d in body.documentos]
     return await _action(
         session,
-        service.new_return(
-            return_id, body.motivo_general, body.id_motivo, reviews, principal.user.id
-        ),
+        service.new_return(return_id, body.observacion, body.motivos, principal.user.id),
     )

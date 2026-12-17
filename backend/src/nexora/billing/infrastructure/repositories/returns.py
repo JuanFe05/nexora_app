@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -20,6 +20,7 @@ from nexora.billing.infrastructure.persistence.models import (
     ReturnDocumentModel,
     ReturnEventModel,
     ReturnModel,
+    ReturnReasonLinkModel,
     ReturnReasonModel,
     ReturnVersionModel,
     TransactionModel,
@@ -55,6 +56,40 @@ class ReturnRepository:
         self._session = session
 
     # ------------------------------------------------------------------ reads
+    async def assignable_advisors(self, user_id: UUID | None = None) -> list[dict[str, Any]]:
+        """Use IAM's effective-access resolver, including direct grants and revocations."""
+        from nexora.identity_access.infrastructure.persistence.models import UserModel
+        from nexora.identity_access.infrastructure.persistence.repositories import (
+            SqlAlchemyAccessRepository,
+        )
+
+        user = aliased(UserModel)
+        name = user_display_name(user.id)
+        query = select(user.id, name.label("nombre")).where(user.status == "activo")
+        if user_id is not None:
+            query = query.where(user.id == user_id)
+        rows = (await self._session.execute(query.order_by(name, user.id))).all()
+        access = SqlAlchemyAccessRepository(self._session)
+        result = []
+        for row in rows:
+            _, permissions = await access.effective_access(row.id)
+            if "facturacion.devoluciones.corregir" in permissions:
+                result.append({"id": row.id, "nombre": row.nombre})
+                if len(result) == 200:
+                    break
+        return result
+
+    async def user_name(self, user_id: UUID) -> str:
+        return (await self._session.execute(select(user_display_name(user_id)))).scalar_one()
+
+    async def replace_reasons(self, return_id: UUID, reason_ids) -> None:
+        await self._session.execute(
+            delete(ReturnReasonLinkModel).where(ReturnReasonLinkModel.return_id == return_id)
+        )
+        for reason_id in reason_ids:
+            self.add_reason_link(return_id, reason_id)
+        await self.flush()
+
     async def sender_of(self, kind: Kind, record_id: UUID) -> UUID | None:
         model = kind.model
         return (
@@ -95,6 +130,37 @@ class ReturnRepository:
                 select(ReturnDocumentModel)
                 .where(ReturnDocumentModel.id == document_id)
                 .where(ReturnDocumentModel.return_id == return_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+
+    def add_reason_link(self, return_id: UUID, reason_id: UUID) -> ReturnReasonLinkModel:
+        row = ReturnReasonLinkModel(return_id=return_id, reason_id=reason_id)
+        self._session.add(row)
+        return row
+
+    async def reasons_of(self, return_id: UUID) -> list[tuple[UUID, str, str | None]]:
+        rows = await self._session.execute(
+            select(ReturnReasonModel.id, ReturnReasonModel.name, ReturnReasonLinkModel.description)
+            .join(ReturnReasonLinkModel, ReturnReasonLinkModel.reason_id == ReturnReasonModel.id)
+            .where(ReturnReasonLinkModel.return_id == return_id)
+            .order_by(ReturnReasonModel.name)
+        )
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    async def document_by_type(
+        self, return_id: UUID, support_type: str, sequence: int = 1
+    ) -> ReturnDocumentModel | None:
+        return (
+            await self._session.execute(
+                select(ReturnDocumentModel)
+                .where(
+                    ReturnDocumentModel.return_id == return_id,
+                    ReturnDocumentModel.support_type == support_type,
+                    ReturnDocumentModel.sequence == sequence,
+                )
+                .order_by(ReturnDocumentModel.created_at, ReturnDocumentModel.id)
+                .limit(1)
                 .with_for_update()
             )
         ).scalar_one_or_none()
@@ -229,7 +295,7 @@ class ReturnRepository:
         if rows:
             total = rows[0]["_total"]
         elif offset > 0:
-            # The window count is lost on an empty page; recount so an out-of-range offset is honest.
+            # Recount empty pages to preserve totals for out-of-range offsets.
             probe = await self._session.execute(query.offset(0).limit(1))
             first = probe.mappings().first()
             total = first["_total"] if first else 0
@@ -244,8 +310,11 @@ class ReturnRepository:
         query = select(ReturnModel.status, func.count()).group_by(ReturnModel.status)
         if only_assigned_to:
             query = query.where(ReturnModel.assigned_to == only_assigned_to)
-        by_status = {s: n for s, n in (await self._session.execute(query)).all()}
-        return {view: sum(by_status.get(s, 0) for s in statuses) for view, statuses in VIEWS.items()}
+        by_status = dict((await self._session.execute(query)).all())
+        return {
+            view: sum(by_status.get(s, 0) for s in statuses)
+            for view, statuses in VIEWS.items()
+        }
 
     async def advisors(self) -> list[dict[str, Any]]:
         """Distinct responsible users of existing returns, for the supervisor filter."""
@@ -304,10 +373,33 @@ class ReturnRepository:
             ReturnEventModel(return_id=return_id, action=action, user_id=user_id, detail=detail)
         )
 
-    def notify(self, user_id: UUID, kind: str, title: str, message: str, route: str) -> None:
-        self._session.add(
-            NotificationModel(user_id=user_id, kind=kind, title=title, message=message, route=route)
-        )
+    async def realtime(self, row, tipo, users, *, auxiliary=True, notification_id=None):
+        from nexora.billing.infrastructure.realtime.outbox import append, payload
+
+        head = await self.detail(row.id)
+        data = payload(tipo, id_devolucion=str(row.id), ciclo=row.cycle,
+                       tipo_registro=row.record_type, numero=str(head["numero"]),
+                       estado=row.status,
+                       id_notificacion=str(notification_id) if notification_id else None)
+        for user in set(users):
+            await append(self._session, tipo, data, user_id=user)
+        if auxiliary:
+            await append(self._session, tipo, data, scope="AUXILIAR")
+
+    async def notify(self, user_id: UUID, kind: str, title: str, message: str, route: str) -> None:
+        return_id = UUID(route.rsplit("=", 1)[-1])
+        ret = await self.get(return_id)
+        head = await self.detail(return_id)
+        data = {key: head[key] for key in (
+            "tipo_registro", "numero", "paciente", "empresa", "creada_por", "ciclo"
+        )}
+        data["id_devolucion"] = str(return_id)
+        notice = NotificationModel(user_id=user_id, kind=kind, title=title,
+                                   message=message, route=route, data=data)
+        self._session.add(notice)
+        await self.flush()
+        await self.realtime(ret, "notification.created", [user_id],
+                            auxiliary=False, notification_id=notice.id)
 
     async def flush(self) -> None:
         await self._session.flush()

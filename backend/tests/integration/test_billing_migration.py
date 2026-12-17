@@ -15,6 +15,7 @@ from nexora.bootstrap.settings import Settings
 
 SCHEMA = "billing"
 TABLES = {
+    "eventos_tiempo_real",
     "tipos_empresas",
     "tipos_documentos",
     "sexos",
@@ -25,8 +26,6 @@ TABLES = {
     "pacientes",
     "admisiones",
     "transacciones",
-    "devoluciones_admisiones",
-    "devoluciones_transacciones",
     "ejecuciones_sincronizacion",
 }
 PENDING_ID = "0b6f1a10-0000-4000-8000-000000000001"
@@ -149,8 +148,38 @@ def test_upgrade_downgrade_upgrade(settings: Settings, engine: Engine) -> None:
     config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
     command.downgrade(config, "0008_user_permission_overrides")
     assert SCHEMA not in inspect(engine).get_schema_names()
+    command.upgrade(config, "0011_billing_return_reasons")
+    legacy = ("devoluciones_admisiones", "devoluciones_transacciones")
+
+    def structure(table: str) -> dict:
+        inspector = inspect(engine)
+        return {
+            "columns": [(c["name"], str(c["type"]), c["nullable"], c["default"])
+                        for c in inspector.get_columns(table, schema=SCHEMA)],
+            "pk": inspector.get_pk_constraint(table, schema=SCHEMA),
+            "fks": inspector.get_foreign_keys(table, schema=SCHEMA),
+            "indexes": inspector.get_indexes(table, schema=SCHEMA),
+            "unique": inspector.get_unique_constraints(table, schema=SCHEMA),
+            "checks": inspector.get_check_constraints(table, schema=SCHEMA),
+        }
+
+    original = {table: structure(table) for table in legacy}
     command.upgrade(config, "head")
     assert set(inspect(engine).get_table_names(schema=SCHEMA)) >= TABLES
+    assert not set(legacy).intersection(inspect(engine).get_table_names(schema=SCHEMA))
+    command.downgrade(config, "0019_billing_realtime_events")
+    assert {table: structure(table) for table in legacy} == original
+    command.upgrade(config, "head")
+    assert "datos" in {
+        c["name"] for c in inspect(engine).get_columns("notificaciones", schema=SCHEMA)
+    }
+    command.downgrade(config, "0018_billing_general_returns")
+    assert "eventos_tiempo_real" not in inspect(engine).get_table_names(schema=SCHEMA)
+    assert "datos" not in {
+        c["name"] for c in inspect(engine).get_columns("notificaciones", schema=SCHEMA)
+    }
+    command.upgrade(config, "head")
+    assert "eventos_tiempo_real" in inspect(engine).get_table_names(schema=SCHEMA)
 
 
 def test_management_statuses_seeded_exactly(conn: Connection) -> None:
@@ -297,14 +326,40 @@ def test_source_and_management_state_are_separate_catalogs(conn: Connection) -> 
     for table in (
         "admisiones",
         "transacciones",
-        "devoluciones_admisiones",
-        "devoluciones_transacciones",
+        "devoluciones_motivos",
     ):
         fks = inspect(conn).get_foreign_keys(table, schema=SCHEMA)
         assert all(fk["referred_schema"] == SCHEMA for fk in fks), table  # sin FK a iam
 
 
-def test_sync_run_status_and_returns_reference_status_catalog(conn: Connection) -> None:
+def test_return_document_sequence_migration(settings: Settings, engine: Engine) -> None:
+    config = Config("alembic.ini")
+    config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
+    command.downgrade(config, "0020_billing_drop_legacy_returns")
+    try:
+        assert "consecutivo" not in {
+            c["name"] for c in inspect(engine).get_columns("devoluciones_documentos", schema=SCHEMA)
+        }
+        command.upgrade(config, "head")
+        columns = {c["name"]: c for c in inspect(engine).get_columns(
+            "devoluciones_documentos", schema=SCHEMA
+        )}
+        assert not columns["consecutivo"]["nullable"]
+        assert "1" in columns["consecutivo"]["default"]
+        indexes = inspect(engine).get_indexes("devoluciones_documentos", schema=SCHEMA)
+        index = next(i for i in indexes if i["name"] == "uq_devoluciones_documentos_faltante")
+        assert index["unique"]
+        assert index["column_names"] == ["id_devolucion", "tipo_soporte", "consecutivo"]
+        assert "id_soporte IS NULL" in str(index["dialect_options"]["postgresql_where"])
+        command.downgrade(config, "0020_billing_drop_legacy_returns")
+        assert "consecutivo" not in {
+            c["name"] for c in inspect(engine).get_columns("devoluciones_documentos", schema=SCHEMA)
+        }
+    finally:
+        command.upgrade(config, "head")
+
+
+def test_sync_run_status(conn: Connection) -> None:
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(
             text(
@@ -318,14 +373,74 @@ def test_sync_run_status_and_returns_reference_status_catalog(conn: Connection) 
             "VALUES (gen_random_uuid(), 'ADMISIONES', 'RUNNING')"
         )
     )
-    ids = _fixture(conn)
-    _admission(conn, ids, origin=1, number="1")
-    with pytest.raises(IntegrityError), conn.begin_nested():
-        conn.execute(
-            text(
-                "INSERT INTO billing.devoluciones_admisiones (id_devolucion, id_admision, motivo, "
-                "id_estado_devolucion, fecha_devolucion) "
-                "SELECT gen_random_uuid(), id_admision, 'm', "
-                "gen_random_uuid(), now() FROM billing.admisiones"
+
+
+
+@pytest.mark.parametrize("populated", [(), ("devoluciones_admisiones",),
+                                        ("devoluciones_transacciones",),
+                                        ("devoluciones_admisiones", "devoluciones_transacciones")])
+def test_drop_legacy_returns(
+    settings: Settings, engine: Engine, populated: tuple[str, ...]
+) -> None:
+    config = Config("alembic.ini")
+    config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
+    legacy = {"devoluciones_admisiones", "devoluciones_transacciones"}
+    # A head installation no longer exposes the old tables; catalogs remain.
+    assert not legacy.intersection(inspect(engine).get_table_names(schema=SCHEMA))
+    command.downgrade(config, "0019_billing_realtime_events")
+    with engine.begin() as connection:
+        for table in sorted(legacy):
+            query = f"SELECT count(*) FROM billing.{table}"  # noqa: S608 - tablas constantes
+            assert connection.execute(text(query)).scalar_one() == 0
+        if populated:
+            ids = _fixture(connection)
+            _admission(connection, ids, origin=1, number="legacy")
+            _transaction(connection, ids, origin=2, number="legacy")
+            for table in populated:
+                source, key = (
+                    ("admisiones", "id_admision") if table == "devoluciones_admisiones"
+                    else ("transacciones", "id_transaccion")
+                )
+                connection.execute(text(
+                    f"INSERT INTO billing.{table} "  # noqa: S608 - tablas y columnas constantes
+                    f"(id_devolucion, {key}, id_estado_devolucion, motivo, fecha_devolucion) "
+                    f"SELECT gen_random_uuid(), {key}, "
+                    "(SELECT id_estado_devolucion FROM billing.estados_devoluciones LIMIT 1), "
+                    f"'historico', now() FROM billing.{source}"
+                ))
+    try:
+        if populated:
+            expected = "; ".join(f"billing.{table}: 1 fila(s)" for table in sorted(populated))
+            with pytest.raises(RuntimeError) as error:
+                command.upgrade(config, "head")
+            assert str(error.value) == (
+                "No se pueden eliminar las tablas de devoluciones heredadas con datos: " + expected
             )
+            with engine.connect() as connection:
+                revision = connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalar_one()
+                assert revision == (
+                    "0019_billing_realtime_events"
+                )
+                for table in sorted(legacy):
+                    assert connection.execute(text(
+                        f"SELECT count(*) FROM billing.{table}"  # noqa: S608 - tablas constantes
+                    )).scalar_one() == int(table in populated)
+        else:
+            command.upgrade(config, "head")
+            assert not legacy.intersection(inspect(engine).get_table_names(schema=SCHEMA))
+    finally:
+        if populated:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "TRUNCATE billing.devoluciones_admisiones, billing.devoluciones_transacciones"
+                ))
+        command.upgrade(config, "head")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
+            "0021_billing_return_doc_sequence"
         )
+    assert {"estados_devoluciones", "motivos_devoluciones"} <= set(
+        inspect(engine).get_table_names(schema=SCHEMA)
+    )

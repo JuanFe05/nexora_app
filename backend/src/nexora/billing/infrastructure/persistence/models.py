@@ -34,6 +34,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -320,76 +321,6 @@ class TransactionModel(_Fact, Base):
     sent_by_user_id: Mapped[UUID | None] = mapped_column("id_usuario_envia", PG_UUID(as_uuid=True))
 
 
-# ------------------------------------------------------------------------------- devoluciones
-
-
-class _ReturnBase(_Audit):
-    return_number: Mapped[str | None] = mapped_column("numero_devolucion", String(30))
-    reason: Mapped[str] = mapped_column("motivo", Text, nullable=False)
-    returned_by_user_id: Mapped[UUID | None] = mapped_column(
-        "id_usuario_devuelve", PG_UUID(as_uuid=True)
-    )
-    responsible_user_id: Mapped[UUID | None] = mapped_column(
-        "id_usuario_responsable", PG_UUID(as_uuid=True)
-    )
-    returned_at: Mapped[datetime] = mapped_column("fecha_devolucion", _TS, nullable=False)
-    corrected_at: Mapped[datetime | None] = mapped_column("fecha_correccion", _TS)
-    resent_at: Mapped[datetime | None] = mapped_column("fecha_reenvio", _TS)
-    correction_note: Mapped[str | None] = mapped_column("observacion_correccion", Text)
-
-
-class AdmissionReturnModel(_ReturnBase, Base):
-    __tablename__ = "devoluciones_admisiones"
-    __table_args__ = ({"schema": SCHEMA},)
-    id: Mapped[UUID] = _id("id_devolucion")
-    admission_id = mapped_column(
-        "id_admision",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.admisiones.id_admision", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    return_status_id = mapped_column(
-        "id_estado_devolucion",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.estados_devoluciones.id_estado_devolucion", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    return_reason_id = mapped_column(
-        "id_motivo_devolucion",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
-        index=True,
-    )
-
-
-class TransactionReturnModel(_ReturnBase, Base):
-    __tablename__ = "devoluciones_transacciones"
-    __table_args__ = ({"schema": SCHEMA},)
-    id: Mapped[UUID] = _id("id_devolucion")
-    transaction_id = mapped_column(
-        "id_transaccion",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.transacciones.id_transaccion", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    return_status_id = mapped_column(
-        "id_estado_devolucion",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.estados_devoluciones.id_estado_devolucion", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    return_reason_id = mapped_column(
-        "id_motivo_devolucion",
-        PG_UUID(as_uuid=True),
-        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
-        index=True,
-    )
-
-
 # ----------------------------------------------------------------- devoluciones documentales
 
 
@@ -435,6 +366,32 @@ class ReturnModel(_Audit, Base):
     closed_by: Mapped[UUID | None] = mapped_column("id_usuario_cierra", PG_UUID(as_uuid=True))
 
 
+class ReturnReasonLinkModel(Base):
+    __tablename__ = "devoluciones_motivos"
+    __table_args__ = (
+        UniqueConstraint("id_devolucion", "id_motivo_devolucion", name="devolucion_motivo"),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[UUID] = _id("id_devolucion_motivo")
+    return_id: Mapped[UUID] = mapped_column(
+        "id_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.devoluciones.id_devolucion", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    reason_id: Mapped[UUID] = mapped_column(
+        "id_motivo_devolucion",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    description: Mapped[str | None] = mapped_column("descripcion", Text)
+    created_at: Mapped[datetime] = mapped_column(
+        "created_at", _TS, nullable=False, server_default=func.now()
+    )
+
+
 class ReturnDocumentModel(_Audit, Base):
     __tablename__ = "devoluciones_documentos"
     __table_args__ = (
@@ -442,7 +399,12 @@ class ReturnDocumentModel(_Audit, Base):
             "estado IN ('PENDIENTE','CORREGIDO','ACEPTADO','RECHAZADO')", name="estado"
         ),
         CheckConstraint("faltante OR id_soporte IS NOT NULL", name="origen"),
-        UniqueConstraint("id_devolucion", "tipo_soporte", "id_soporte", name="soporte"),
+        CheckConstraint("consecutivo BETWEEN 1 AND 3", name="consecutivo"),
+        UniqueConstraint(
+            "id_devolucion", "tipo_soporte", "id_soporte", "consecutivo", name="soporte"
+        ),
+        Index("uq_devoluciones_documentos_faltante", "id_devolucion", "tipo_soporte",
+              "consecutivo", unique=True, postgresql_where=text("id_soporte IS NULL")),
         {"schema": SCHEMA},
     )
     id: Mapped[UUID] = _id("id_devolucion_documento")
@@ -454,6 +416,9 @@ class ReturnDocumentModel(_Audit, Base):
         index=True,
     )
     support_type: Mapped[str] = mapped_column("tipo_soporte", String(10), nullable=False)
+    sequence: Mapped[int] = mapped_column(
+        "consecutivo", SmallInteger, nullable=False, server_default="1"
+    )
     support_id: Mapped[UUID | None] = mapped_column("id_soporte", PG_UUID(as_uuid=True))
     missing: Mapped[bool] = mapped_column(
         "faltante", Boolean, nullable=False, server_default=text("false")
@@ -463,7 +428,7 @@ class ReturnDocumentModel(_Audit, Base):
         PG_UUID(as_uuid=True),
         ForeignKey(f"{SCHEMA}.motivos_devoluciones.id_motivo_devolucion", ondelete="RESTRICT"),
     )
-    observation: Mapped[str] = mapped_column("observacion", Text, nullable=False)
+    observation: Mapped[str | None] = mapped_column("observacion", Text, nullable=True)
     status: Mapped[str] = mapped_column(
         "estado", String(10), nullable=False, server_default="PENDIENTE"
     )
@@ -512,11 +477,15 @@ class ReturnEventModel(Base):
     action: Mapped[str] = mapped_column("accion", String(30), nullable=False)
     detail: Mapped[str | None] = mapped_column("detalle", Text)
     user_id: Mapped[UUID] = mapped_column("id_usuario", PG_UUID(as_uuid=True), nullable=False)
-    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.clock_timestamp())
+    at: Mapped[datetime] = mapped_column(
+        "fecha", _TS, nullable=False, server_default=func.clock_timestamp()
+    )
 
 
 class NotificationModel(Base):
     """Aviso interno de NEXORA dirigido a un usuario; `ruta` lleva al detalle relacionado."""
+
+    data: Mapped[dict | None] = mapped_column("datos", JSONB)
 
     __tablename__ = "notificaciones"
     __table_args__ = ({"schema": SCHEMA},)
@@ -529,7 +498,9 @@ class NotificationModel(Base):
     read: Mapped[bool] = mapped_column(
         "leida", Boolean, nullable=False, server_default=text("false")
     )
-    at: Mapped[datetime] = mapped_column("fecha", _TS, nullable=False, server_default=func.clock_timestamp())
+    at: Mapped[datetime] = mapped_column(
+        "fecha", _TS, nullable=False, server_default=func.clock_timestamp()
+    )
 
 
 # -------------------------------------------------------------------------------- monitoreo

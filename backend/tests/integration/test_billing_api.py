@@ -1,6 +1,8 @@
 """Billing API with the real IAM and PostgreSQL repositories."""
 
+import asyncio
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -65,6 +67,43 @@ async def billing_db(admin, app: FastAPI, db_session: AsyncSession) -> AsyncIter
     finally:
         app.dependency_overrides.pop(get_db_session)
         await db_session.rollback()
+
+
+@pytest.fixture
+async def committed_billing_requests(app: FastAPI, billing_db: AsyncSession):
+    """Commit setup, then rendezvous real request sessions on distinct connections.
+
+    Use only around the concurrent requests: each participant must reach the database
+    dependency. The normal clean_tables fixture removes committed billing rows at teardown.
+    """
+    previous = app.dependency_overrides[get_db_session]
+
+    @asynccontextmanager
+    async def independent_requests(parties: int = 2):
+        barrier = asyncio.Barrier(parties)
+        backend_pids = []
+        await billing_db.commit()
+
+        async def session_for_request():
+            async for session in get_db_session(app.state.container):
+                backend_pids.append(
+                    (await session.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+                )
+                await asyncio.wait_for(barrier.wait(), timeout=15)
+                yield session
+
+        app.dependency_overrides[get_db_session] = session_for_request
+        try:
+            yield backend_pids
+        finally:
+            # Committing setup closed the old shared connection; later HTTP checks
+            # must also use normal request sessions, without the rendezvous barrier.
+            app.dependency_overrides[get_db_session] = get_db_session
+
+    try:
+        yield independent_requests
+    finally:
+        app.dependency_overrides[get_db_session] = previous
 
 
 async def test_without_token_or_read_permission(client, seeder, db_session):

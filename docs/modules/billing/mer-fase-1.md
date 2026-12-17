@@ -336,3 +336,11 @@ Implementado en la rama `feature/billing-context` (sin worker, ETL ni endpoints)
 
 Revisar y aprobar (o corregir) D1–D13 y el MER. Después: migración Alembic del esquema `billing`, modelos y semilla de `estados_gestion`,
 y luego worker de sincronización.
+
+## Retiro de tablas heredadas (0020)
+
+La migración `0020_billing_drop_legacy_returns` elimina `billing.devoluciones_admisiones`
+y `billing.devoluciones_transacciones`, reemplazadas por `billing.devoluciones*` (0016/0018).
+Aborta si alguna contiene filas e informa tabla y cantidad; no elimina datos silenciosamente.
+El downgrade recrea las dos tablas vacías, sin restaurar datos. Los catálogos
+`estados_devoluciones` y `motivos_devoluciones` se conservan para Catálogos y el modelo vigente.
