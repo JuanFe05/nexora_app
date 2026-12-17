@@ -92,14 +92,14 @@ export const routes: RouteObject[] = [
                 })),
               },
               {
-                element: <RequirePermission permission={PERMISSIONS.facturacionSoportesVer} />,
-                children: [{ path: billingSupports.path, element: <SupportDeliveryPage /> }],
-              },
-              {
                 element: <RequirePermission permission={PERMISSIONS.facturacionSincronizacionVer} />,
                 children: [{ path: billingSync.path, element: <BillingPage key="sync" /> }],
               },
             ],
+          },
+          {
+            element: <RequireAnyPermission permissions={[PERMISSIONS.facturacionSoportesVer, PERMISSIONS.facturacionDevolucionesCorregir]} />,
+            children: [{ path: billingSupports.path, element: <SupportDeliveryPage /> }],
           },
           {
             element: (

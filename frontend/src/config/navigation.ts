@@ -54,15 +54,12 @@ export type NavigationSection = {
   itemsTitle?: string;
   items: NavigationItem[];
   groups?: NavigationGroup[];
-  /** La sección (y sus entradas públicas) solo se muestra si algún grupo tiene opciones visibles. */
-  requiresVisibleGroup?: boolean;
 };
 
 export const navigation: NavigationSection[] = [
   {
     title: "ESTADÍSTICA",
     itemsTitle: "PRINCIPAL",
-    requiresVisibleGroup: true,
     items: [{ label: "Inicio", path: "/", icon: LayoutGridIcon, public: true }],
     groups: [
       {
@@ -151,7 +148,6 @@ export const navigation: NavigationSection[] = [
             label: "Envío de Soportes",
             path: billingSupports.path,
             requiredPermission: PERMISSIONS.facturacionSoportesVer,
-            requiredRole: BILLING_ALLOWED_ROLE,
           },
           {
             label: billingReturns.title,

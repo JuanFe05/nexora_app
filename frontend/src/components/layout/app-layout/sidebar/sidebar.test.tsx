@@ -47,10 +47,21 @@ it("muestra los tres grupos de Facturación con Envío de Soportes navegable y s
   expect(within(section).queryByText("Próximamente")).not.toBeInTheDocument();
 });
 
+it("muestra Envío de Soportes a un asesor que solo tiene el permiso soportes.ver", () => {
+  auth.roles = ["AUX_ASESORES"];
+  auth.permissions.push(...billingPermissions);
+  mount();
+  const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
+  const groups = within(section).getAllByRole("button");
+  expect(groups.map(button => button.getAttribute("aria-label"))).toEqual(["Operaciones"]);
+  fireEvent.click(groups[0]);
+  expect(within(section).getByRole("link", { name: "Envío de Soportes" })).toHaveAttribute("href", "/facturacion/envio-soportes");
+});
+
 it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
-  "oculta Facturación aunque tenga los permisos: $roles", ({ roles }) => {
+  "oculta catálogos y sincronización de Facturación sin rol administrador: $roles", ({ roles }) => {
     auth.roles = roles;
-    auth.permissions.push(...billingPermissions);
+    auth.permissions.push("facturacion.catalogos.ver", "facturacion.sincronizacion.ver");
     mount();
     expect(screen.queryByRole("navigation", { name: "FACTURACIÓN" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "ESTADÍSTICA" })).toBeVisible();
@@ -235,23 +246,26 @@ it.each([true, false])("conserva Inicio activo e iconos expandido=%s", (open) =>
   }
 });
 
-it("sin permisos efectivos no muestra nada del área ESTADÍSTICA (denegación por defecto)", () => {
+it("sin permisos efectivos solo muestra Inicio (PRINCIPAL) del área ESTADÍSTICA (denegación por defecto)", () => {
   auth.permissions = [];
   mount();
   expect(screen.queryByRole("heading", { name: "ESTADÍSTICA" })).not.toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "ESTADÍSTICA" })).not.toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "PRINCIPAL" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute("href", "/");
   for (const name of ["Informes", "Gestión Administrativa", "Resoluciones", "Circulares"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-  for (const label of ["Inicio", "Facturas Detalladas", "Admisiones (Urgencias)", "Triaje (Urgencias)", "Signos Vitales"]) {
+  for (const label of ["Facturas Detalladas", "Admisiones (Urgencias)", "Triaje (Urgencias)", "Signos Vitales"]) {
     expect(screen.queryByText(label)).not.toBeInTheDocument();
   }
   expandConfiguration();
   expect(screen.getByRole("link", { name: "Perfil de usuario" })).toBeVisible();
 });
 
-it("permisos ajenos a ESTADÍSTICA no revelan su área", () => {
+it("permisos ajenos a ESTADÍSTICA no revelan su área, pero Inicio sigue disponible", () => {
   auth.permissions = ["identity.users.view", "identity.roles.view"];
   mount();
   expect(screen.queryByRole("navigation", { name: "ESTADÍSTICA" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Inicio" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Informes" })).not.toBeInTheDocument();
 });
 

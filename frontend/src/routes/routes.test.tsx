@@ -114,6 +114,25 @@ const billingPages = [
 const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
 
 describe("Facturación", () => {
+  it.each([false, true])("restricts correction-only access to return mode: %s", async returnMode => {
+    auth.permissions = ["facturacion.devoluciones.corregir"];
+    vi.mocked(httpClient.get).mockRejectedValue(new Error("No disponible"));
+    const router = mount("/facturacion/envio-soportes" + (returnMode ? "?devolucion=d1" : ""));
+    if (returnMode) {
+      expect(await screen.findByRole("link", { name: "Volver a Mis devoluciones" })).toBeVisible();
+      expect(screen.queryByRole("search")).toBeNull();
+      expect(router.state.location.pathname).toBe("/facturacion/envio-soportes");
+    } else {
+      expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+      expect(httpClient.get).not.toHaveBeenCalled();
+    }
+  });
+  it("preserves normal support search for support viewers", async () => {
+    auth.permissions = ["facturacion.soportes.ver"];
+    mount("/facturacion/envio-soportes");
+    expect(await screen.findByRole("search", { name: "Consultar registro" })).toBeVisible();
+  });
+
   it.each(billingPages)("exige rol y permiso para %s", async (path) => {
     auth.roles = ["COOR_FACTURACION"];
     auth.permissions = billingPermissions;

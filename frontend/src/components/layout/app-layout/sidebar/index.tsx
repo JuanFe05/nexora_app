@@ -20,8 +20,8 @@ export default function AppSidebar() {
     const groups = (section.groups ?? [])
       .map((group) => ({ ...group, items: group.items.filter(allowed) }))
       .filter((group) => group.items.length > 0);
-    const gated = section.requiresVisibleGroup && groups.length === 0;
-    return { ...section, items: gated ? [] : section.items.filter(allowed), groups: gated ? [] : groups };
+    // Public entries (Inicio) are always available; the rest of the area only shows what the user may use.
+    return { ...section, items: section.items.filter(allowed), groups };
   }).filter((section) => section.items.length > 0 || section.groups.length > 0);
 
   const heading = (text: string) => (
@@ -38,7 +38,7 @@ export default function AppSidebar() {
       <AppSidebarHeader showContent={showContent} />
       <SidebarContent className="overflow-y-auto px-5 duration-300 ease-linear">
         {sections.map((section) => (
-          <nav key={section.title} className="mb-6" aria-label={section.title}>
+          <nav key={section.title} className="mb-6" aria-label={section.itemsTitle && section.groups.length === 0 ? section.itemsTitle : section.title}>
             {section.itemsTitle ? heading(section.itemsTitle) : heading(section.title)}
             <ul className="flex flex-col gap-2">
               {section.items.map((item) => {
