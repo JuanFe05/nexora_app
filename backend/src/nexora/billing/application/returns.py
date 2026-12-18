@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 KIND_BY_RECORD_TYPE = {kind.record_type: kind for kind in KINDS.values()}
 DETAIL_ROUTE = "/operaciones/devoluciones?detalle={id}"
+INVOICED_REASON = "Este registro ya está facturado. No es posible registrar una devolución."
+NO_DELIVERY_REASON = "El registro no tiene soportes enviados que puedan ser revisados."
 
 
 class ReturnError(Exception):
@@ -114,8 +116,10 @@ class ReturnService:
         supports = await self._supports.list_supports(kind, record["id"])  # type: ignore[arg-type]
         latest = await self._repo.latest_cycle(kind.record_type, record["id"])  # type: ignore[arg-type]
         reason = None
-        if not supports:
-            reason = "El registro no tiene soportes enviados que puedan ser revisados."
+        if record["numero_factura"]:
+            reason = INVOICED_REASON
+        elif not supports:
+            reason = NO_DELIVERY_REASON
         elif latest is not None and latest.status in ACTIVE:
             reason = "El registro ya tiene una devolución en curso."
         stored = {s["tipo_soporte"] for s in supports}
@@ -136,17 +140,20 @@ class ReturnService:
         reason_ids: Sequence[UUID],
         user_id: UUID,
     ) -> ReturnModelLike:
+        """Create only for uninvoiced records with a successful, stored support delivery."""
         general = _text(general_reason, "La observación general")
         await self._validate_reasons(reason_ids)
         record = await self._supports.find_record(kind, record_id=record_id, lock=True)
         if record is None:
             raise ReturnError(404, "Registro no encontrado.")
+        if record["numero_factura"]:
+            raise ReturnError(409, INVOICED_REASON)
         assignee = await self._repo.sender_of(kind, record_id)
         if assignee is None:
             raise ReturnError(409, "El registro no tiene un asesor que haya enviado los soportes.")
         stored = await self._supports.list_supports(kind, record_id)
-        if not stored:
-            raise ReturnError(409, "El registro no tiene soportes enviados para revisar.")
+        if record["fecha_entrega_soportes"] is None or not stored:
+            raise ReturnError(409, NO_DELIVERY_REASON)
         latest = await self._repo.latest_cycle(kind.record_type, record_id)
         if latest is not None and latest.status in ACTIVE:
             raise ReturnError(409, "El registro ya tiene una devolución en curso.")

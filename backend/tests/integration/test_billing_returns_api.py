@@ -204,6 +204,9 @@ async def test_auxiliar_creates_return_for_selected_supports_and_assigns_sender(
     assert len(detail["soportes"]) == 5
     assert (await client.get(RETURNS, headers=world["aux"])).json()["total"] == 1
     assert detail["asignado_a"] == "Juan Perez"
+    sender = (await client.get("/api/v1/auth/me", headers=world["adv"])).json()["usuario"]["id"]
+    assert detail["id_asignado"] == sender
+    assert [event["accion"] for event in detail["eventos"]] == ["CREADA"]
     notices = (await client.get(NOTICES, headers=world["adv"])).json()
     assert notices["no_leidas"] == 1
     assert notices["items"][0]["ruta"].endswith(return_id)
@@ -332,6 +335,79 @@ async def test_edit_finalized_return(client, world):
         )
         assert response.status_code == 409
         assert response.json() == {"detail": "La devolución ya no admite modificaciones."}
+
+
+@pytest.mark.parametrize("condition", ["invoiced", "not_delivered", "no_supports", "no_sender"])
+async def test_create_rejected_record_preserves_state(client, world, billing_db, admin, condition):
+    number = "79307" if condition == "no_supports" else "79308"
+    if condition == "invoiced":
+        await billing_db.execute(text(
+            "UPDATE billing.admisiones SET numero_factura = 'FV-123' "
+            "WHERE numero_admision = :number"
+        ), {"number": number})
+    elif condition == "not_delivered":
+        await billing_db.execute(text(
+            "UPDATE billing.admisiones SET fecha_entrega_soportes = NULL "
+            "WHERE numero_admision = :number"
+        ), {"number": number})
+    elif condition == "no_sender":
+        await billing_db.execute(text(
+            "UPDATE billing.admisiones SET id_usuario_envia = NULL "
+            "WHERE numero_admision = :number"
+        ), {"number": number})
+    else:
+        await billing_db.execute(text(
+            "UPDATE billing.admisiones SET numero_factura = NULL, id_usuario_envia = "
+            "(SELECT id_usuario_envia FROM billing.admisiones WHERE numero_admision = '79308'), "
+            "fecha_entrega_soportes = CURRENT_TIMESTAMP WHERE numero_admision = :number"
+        ), {"number": number})
+    before = (await find(client, admin, number)).json()
+    if condition == "not_delivered":
+        assert before["fecha_entrega_soportes"] is None
+    lookup = await client.get(
+        f"{RETURNS}/lookup", headers=world["aux"], params={"tipo": "admision", "numero": number}
+    )
+    assert lookup.status_code == 200, lookup.text
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json()
+    events_before = (await billing_db.execute(text(
+        "SELECT (SELECT count(*) FROM billing.devoluciones_eventos), "
+        "(SELECT count(*) FROM billing.eventos_tiempo_real)"
+    ))).one()
+    response = await client.post(
+        RETURNS, headers=world["aux"], json={**create_body(world), "id_registro": before["id"]}
+    )
+    assert response.status_code == 409, response.text
+    message = "El registro no tiene soportes enviados que puedan ser revisados."
+    if condition == "invoiced":
+        message = "Este registro ya está facturado. No es posible registrar una devolución."
+    elif condition == "no_sender":
+        message = "El registro no tiene un asesor que haya enviado los soportes."
+    assert response.json() == {"detail": message}
+    assert (await client.get(RETURNS, headers=world["aux"])).json()["total"] == 0
+    assert (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json() == counts
+    for actor in ("aux", "adv", "other"):
+        assert (await client.get(NOTICES, headers=world[actor])).json() == {
+            "no_leidas": 0, "items": [],
+        }
+    assert (await find(client, admin, number)).json() == before
+    assert (await billing_db.execute(text(
+        "SELECT (SELECT count(*) FROM billing.devoluciones_eventos), "
+        "(SELECT count(*) FROM billing.eventos_tiempo_real)"
+    ))).one() == events_before
+
+
+@pytest.mark.parametrize("number", ["79308", "79307"])
+async def test_lookup_invoiced_record_takes_precedence(client, world, billing_db, number):
+    await billing_db.execute(text(
+        "UPDATE billing.admisiones SET numero_factura = 'FV-123' WHERE numero_admision = :number"
+    ), {"number": number})
+    response = await client.get(
+        f"{RETURNS}/lookup", headers=world["aux"], params={"tipo": "admision", "numero": number}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["bloqueo"] == (
+        "Este registro ya está facturado. No es posible registrar una devolución."
+    )
 
 
 async def test_create_validations(client, world):
