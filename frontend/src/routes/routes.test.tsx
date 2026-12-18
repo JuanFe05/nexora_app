@@ -114,6 +114,13 @@ const billingPages = [
 const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
 
 describe("Facturación", () => {
+  it("allows preauditar-only users into returns", async () => {
+    auth.permissions = ["facturacion.devoluciones.preauditar"];
+    vi.mocked(httpClient.get).mockRejectedValue(new Error("No disponible"));
+    const router = mount("/operaciones/devoluciones");
+    expect(await screen.findByRole("tab", { name: /Devoluciones por revisar/ }, { timeout: 5000 })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/operaciones/devoluciones");
+  });
   it.each([false, true])("restricts correction-only access to return mode: %s", async returnMode => {
     auth.permissions = ["facturacion.devoluciones.corregir"];
     vi.mocked(httpClient.get).mockRejectedValue(new Error("No disponible"));

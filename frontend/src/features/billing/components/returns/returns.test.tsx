@@ -214,8 +214,8 @@ it.each(["creadas", "historial"] as const)("uses standard detailed columns and e
   const open = vi.fn(); const edit = vi.fn();
   render(<MemoryRouter><ToastProvider><ReturnsList title="Resultados" view={view} detailed statuses={["PENDIENTE"]} actionLabel="Consultar" onOpen={open} onEdit={edit} /></ToastProvider></MemoryRouter>);
   await screen.findByRole("button", {name:"Consultar detalle admisión 79308"});
-  expect(screen.getAllByRole("columnheader").map(c => c.textContent)).toEqual(["Acciones", "Estado", "Tipo de registro", "Número", "Número de factura", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de creación", "Asignado a"]);
-  for (const index of [1,5,6,8,9]) {
+  expect(screen.getAllByRole("columnheader").map(c => c.textContent)).toEqual(["Acciones", "Estado", "Estado de revisión", "Tipo de registro", "Número", "Número de factura", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de creación", "Asesor responsable", "Auxiliar que registró"]);
+  for (const index of [1,6,7,9,10]) {
     expect(screen.getAllByRole("columnheader")[index]).toHaveClass("whitespace-nowrap");
     expect(screen.getAllByRole("row")[1].children[index]).toHaveClass("whitespace-nowrap");
   }
@@ -236,7 +236,7 @@ it("auxiliar sees the created returns table and marks the resent ones pending re
   mountAux();
   const [table] = await screen.findAllByRole("table", { name: "Resultados" });
   expect(within(table).getByText("Número de factura")).toBeVisible();
-  expect(within(table).getByText("Asignado a")).toBeVisible();
+  expect(within(table).getByText("Asesor responsable")).toBeVisible();
   expect(within(table).getByText("Pendiente de revisión")).toBeVisible();
   expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", limit: 10 }), expect.any(AbortSignal));
   expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "historial", limit: 10 }), expect.any(AbortSignal));

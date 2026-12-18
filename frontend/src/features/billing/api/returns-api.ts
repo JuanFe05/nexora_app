@@ -7,6 +7,11 @@ import type {
 
 const base = "/billing/returns";
 
+export function approve(id: string) { return httpClient.post(`${base}/${id}/approve`); }
+export function rejectNoProcede(id: string, body: { observacion: string }) { return httpClient.post(`${base}/${id}/no-procede`, { body }); }
+export function cancel(id: string, body: { observacion: string }) { return httpClient.post(`${base}/${id}/cancel`, { body }); }
+export function editReview(id: string, body: { motivos?: string[]; observacion?: string }) { return httpClient.patch(`${base}/${id}/review`, { body }); }
+
 export function getReturnCounts(signal?: AbortSignal) {
   return httpClient.get<import("../return-types").ReturnCounts>(`${base}/counts`, { signal });
 }
@@ -32,7 +37,7 @@ export function createReturn(body: {
 
 export function listReturns(filters: ReturnFilters, signal?: AbortSignal) {
   const params = new URLSearchParams({ vista: filters.vista });
-  (["tipo", "numero", "estado", "asesor", "empresa", "desde", "hasta"] as const).forEach((key) => {
+  (["tipo", "numero", "estado", "asesor", "empresa", "creada_por", "desde", "hasta"] as const).forEach((key) => {
     const value = filters[key];
     if (value) params.set(key, value);
   });

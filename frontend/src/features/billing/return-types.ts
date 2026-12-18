@@ -1,7 +1,9 @@
 import type { RecordKind, SupportTypeCode } from "./support-types";
 
 export type ReturnStatus = "PENDIENTE" | "EN_GESTION" | "REENVIADA" | "ACEPTADA" | "CERRADA";
-export type ReturnView = "creadas" | "historial" | "mias" | "gestionadas";
+export type ReturnReviewStatus = "PENDIENTE_REVISION" | "APROBADA" | "NO_PROCEDE" | "CANCELADA";
+export const RETURN_REVIEW_LABELS: Record<ReturnReviewStatus, string> = { PENDIENTE_REVISION: "Pendiente de revisión", APROBADA: "Aprobada", NO_PROCEDE: "No procede", CANCELADA: "Cancelada" };
+export type ReturnView = "por_revisar" | "creadas" | "historial" | "mias" | "gestionadas";
 export type ReturnCounts = Partial<Record<ReturnView, number>>;
 export type ReturnAdvisor = { id: string; nombre: string };
 export type DocumentStatus = "PENDIENTE" | "CORREGIDO" | "ACEPTADO" | "RECHAZADO";
@@ -55,6 +57,11 @@ export type ReturnLookup = {
 };
 
 export type ReturnRow = {
+  estado_revision?: ReturnReviewStatus;
+  id_creador?: string;
+  cantidad_motivos?: number;
+  fecha_decision?: string | null;
+  observacion_decision?: string | null;
   id: string;
   tipo_registro: "ADMISION" | "TRANSACCION";
   id_registro: string;
@@ -100,6 +107,9 @@ export type ReturnEvent = { id: string; accion: string; detalle: string | null; 
 export type UpdateReturnInput = { motivos?: string[]; observacion?: string; id_asesor?: string };
 
 export type ReturnDetail = ReturnRow & {
+  puede_revisar?: boolean;
+  bloqueada_para_creador?: boolean;
+  documentos_devoluciones?: { id?: string; nombre_archivo: string }[];
   estado_origen?: string | null;
   limite_bytes?: number;
   id_asignado?: string;
@@ -121,6 +131,7 @@ export type NewReturnDocument = { id_soporte?: string; tipo_soporte?: SupportTyp
 
 export type ReturnFilters = {
   vista: ReturnView;
+  creada_por?: string;
   tipo?: RecordKind | "";
   numero?: string;
   estado?: string;

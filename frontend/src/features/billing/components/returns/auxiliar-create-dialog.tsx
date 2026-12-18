@@ -180,7 +180,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     setSaving(true);
     try {
       await createReturn({ tipo: record.tipo, id_registro: record.id, motivos: selected, observacion: general.trim() });
-      toast.success("La devolución fue registrada correctamente y se notificó al asesor.");
+      toast.success("La devolución quedó pendiente de revisión.");
       close(false);
       onCreated();
     } catch (cause) {
@@ -197,7 +197,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     ["Tipo de registro", kindLabel], ["Número de admisión o transacción", record.numero], ["Paciente", record.paciente],
     ["Documento de identificación", `${record.tipo_documento} ${record.numero_documento}`], ["Empresa / EPS", record.empresa],
     ["Número de factura", record.numero_factura ?? "Sin factura"], ["Fecha del registro", formatDateTime(record.fecha)],
-    ["Asesor que realizó el último envío", record.usuario_envia], ["Fecha del último envío exitoso", formatDateTime(record.fecha_entrega_soportes)],
+    ["Usuario que realizó el último envío", record.usuario_envia], ["Fecha del último envío exitoso", formatDateTime(record.fecha_entrega_soportes)],
     ...(record.estado_origen ? [["Estado de origen", <SourceStatusBadge key="origin" value={record.estado_origen} />] as InfoItem] : []),
   ] : [];
   const editInfo: InfoItem[] = detail ? [

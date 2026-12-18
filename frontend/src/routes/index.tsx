@@ -104,7 +104,7 @@ export const routes: RouteObject[] = [
           {
             element: (
               <RequireAnyPermission
-                permissions={[PERMISSIONS.facturacionDevolucionesCrear, PERMISSIONS.facturacionDevolucionesCorregir]}
+                permissions={[PERMISSIONS.facturacionDevolucionesCrear, PERMISSIONS.facturacionDevolucionesCorregir, PERMISSIONS.facturacionDevolucionesPreauditar]}
               />
             ),
             children: [{ path: billingReturns.path, element: <ReturnsPage /> }],

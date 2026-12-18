@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PERMISSIONS } from "@/features/auth/permissions";
 import { DocumentTextIcon } from "@/icons";
 import { useAuth } from "@/features/auth/use-auth";
+import { PreauditReviewDialog } from "../components/returns/preaudit-review-dialog";
 import { ReturnsList } from "../components/returns/returns-list";
 import { AuxiliarCreateDialog } from "../components/returns/auxiliar-create-dialog";
 import { AuxiliarDetailDialog } from "../components/returns/auxiliar-detail-dialog";
@@ -19,6 +20,7 @@ import type { ReturnAdvisor, ReturnCounts, ReturnStatus, ReturnView } from "../r
 
 const description = "Cree, corrija, reenvíe y revise las devoluciones documentales de admisiones y transacciones.";
 const views: { view: ReturnView; title: string; detailed: boolean; statuses: ReturnStatus[] }[] = [
+  { view: "por_revisar", title: "Devoluciones por revisar", detailed: true, statuses: [] },
   { view: "creadas", title: "Devoluciones creadas", detailed: true, statuses: ["PENDIENTE", "EN_GESTION", "REENVIADA"] },
   { view: "historial", title: "Historial", detailed: true, statuses: ["ACEPTADA", "CERRADA"] },
   { view: "mias", title: "Mis devoluciones", detailed: false, statuses: ["PENDIENTE", "EN_GESTION"] },
@@ -30,7 +32,9 @@ export default function ReturnsPage() {
   const [params] = useSearchParams();
   const auxiliar = hasPermission(PERMISSIONS.facturacionDevolucionesCrear);
   const advisor = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
-  const visible = views.filter(v => v.detailed ? auxiliar : advisor);
+  const preauditor = hasPermission(PERMISSIONS.facturacionDevolucionesPreauditar);
+  const visible = views.filter(v => v.view === "por_revisar" ? preauditor : v.detailed ? auxiliar : advisor);
+  const [selectedReview, setSelectedReview] = useState<string | null>(null);
   const [counts, setCounts] = useState<ReturnCounts>({});
   const [advisors, setAdvisors] = useState<ReturnAdvisor[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +58,9 @@ export default function ReturnsPage() {
   useEffect(() => {
     if (!detail) return;
     if (auxiliar) { setSelectedAux(detail); setTab("creadas"); }
+    else if (preauditor) { setSelectedReview(detail); setTab("por_revisar"); }
     else if (advisor) { setSelectedAdvisor(detail); setTab("mias"); }
-  }, [detail, auxiliar, advisor]);
+  }, [detail, auxiliar, advisor, preauditor]);
   const refresh = () => setRevision(r => r + 1);
   useEffect(() => {
     const controller = new AbortController();
@@ -77,14 +82,15 @@ export default function ReturnsPage() {
     {visible.length > 0 && <Tabs value={tab} onValueChange={value => { if (typeof value === "string") setTab(value); }}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
       {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
-        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
-          onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} onEdit={v.view === "creadas" ? setEditing : undefined} refreshKey={revision}
+        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "por_revisar" ? "Revisar devolución" : v.view === "mias" ? "Gestionar" : "Consultar"}
+          onOpen={v.view === "por_revisar" ? setSelectedReview : v.detailed ? setSelectedAux : setSelectedAdvisor} onEdit={v.view === "creadas" ? setEditing : undefined} refreshKey={revision}
           advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
           actions={v.view === "creadas" ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}
     {auxiliar && <><AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={() => { refresh(); if (!editing) { setCreatedRevision(r => r + 1); setTab("creadas"); } }} />
       <AuxiliarDetailDialog id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
+    <PreauditReviewDialog id={selectedReview} onClose={() => setSelectedReview(null)} onChanged={refresh} />
     {advisor && <AdvisorDetailDialog id={selectedAdvisor} onClose={() => setSelectedAdvisor(null)} onChanged={refresh} />}
   </div>;
 }

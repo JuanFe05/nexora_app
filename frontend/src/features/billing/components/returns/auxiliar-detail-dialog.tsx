@@ -1,3 +1,4 @@
+import { PreauditReviewDialog } from "./preaudit-review-dialog";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ReturnReasonsPicker } from "./auxiliar-create-dialog";
@@ -47,6 +48,8 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
   }
 
   const canReject = picked.length > 0 && general.trim().length > 0;
+
+  if (detail?.estado_revision && detail.estado_revision !== "APROBADA") return <PreauditReviewDialog id={id} onClose={onClose} onChanged={onChanged} />;
 
   return (
     <>

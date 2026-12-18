@@ -80,6 +80,19 @@ it("reacts to detail search changes while mounted and selects the advisor tab", 
   await user.click(screen.getByRole("button", { name: "Segunda" }));
   await waitFor(() => expect(api.getReturn).toHaveBeenCalledWith("second"));
 });
+it("permits preauditar-only users to see the review queue", async () => {
+  permissions = ["facturacion.devoluciones.preauditar"];
+  mount();
+  expect(await screen.findByRole("tab", { name: /Devoluciones por revisar/ })).toBeVisible();
+  expect(screen.queryByRole("tab", { name: /Mis devoluciones/ })).toBeNull();
+  expect(screen.getAllByRole("columnheader").map(c => c.textContent)).toEqual(["Acciones", "Estado de revisión", "Tipo de registro", "Número de admisión o transacción", "Paciente", "Empresa / EPS", "Auxiliar que registró", "Fecha de registro", "Cantidad de motivos"]);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Empresa / EPS"), "EPS Norte");
+  await user.type(screen.getByLabelText("Auxiliar que registró"), "00000000-0000-0000-0000-000000000001");
+  await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "por_revisar", empresa: "EPS Norte", creada_por: "00000000-0000-0000-0000-000000000001" }), expect.any(AbortSignal)));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "por_revisar" }), expect.any(AbortSignal)));
+});
 function mount() { render(<MemoryRouter><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>); }
 it.each([[[create]], [[correct]], [[create, correct]]])("shows only authorized tabs for %j", async (grants) => {
   permissions = grants;
