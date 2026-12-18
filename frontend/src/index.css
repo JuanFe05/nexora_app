@@ -81,6 +81,8 @@
    * scrollbars elsewhere; change these tokens instead.
    */
   :root {
+    /* Shared height of standalone controls (select trigger, large button, input): change here only. */
+    --control-height: 2.75rem;
     --scrollbar-size: 6px;
     --scrollbar-track: transparent;
     --scrollbar-thumb: var(--color-gray-200);
