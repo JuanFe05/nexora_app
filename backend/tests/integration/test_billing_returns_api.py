@@ -39,13 +39,17 @@ async def people(client, seeder, db_session, admin):
         permission = await repository.get_permission_by_code(f"facturacion.devoluciones.{action}")
         await repository.set_user_permission(reviewer_id, permission.id, "otorgado", aux_id)
 
-    return aux_id, aux, adv_id, adv, other, reviewer
+    _, third = await make_user(seeder, db_session, client, "creator3", "AUX_FACTURACION")
+    manager_id, manager = await make_user(seeder, db_session, client, "manager", "AUX_FACTURACION")
+    permission = await repository.get_permission_by_code("facturacion.devoluciones.gestionar")
+    await repository.set_user_permission(manager_id, permission.id, "otorgado", aux_id)
+    return aux_id, aux, adv_id, adv, other, reviewer, third, manager
 
 
 @pytest.fixture
 async def world(client, db_session, admin, people, billing_db, nas, seeder):
     """An admission with five sent supports, an auxiliar, the sending advisor and another one."""
-    aux_id, aux, adv_id, adv, other, reviewer = people
+    aux_id, aux, adv_id, adv, other, reviewer, third, manager = people
     await _operational_rows(billing_db)
     record = (await find(client, admin, "79308")).json()
     for support in ("HEV", "PDX", "CRC", "TAP", "LDP"):
@@ -72,6 +76,8 @@ async def world(client, db_session, admin, people, billing_db, nas, seeder):
     reasons = await client.get(f"{RETURNS}/reasons", headers=aux)
     assert reasons.status_code == 200, reasons.text
     return {
+        "manager": manager,
+        "third": third,
         "reviewer": reviewer,
         "reason": reasons.json()[0]["id"],
         "reasons": [r["id"] for r in reasons.json()[:2]],
@@ -100,6 +106,63 @@ async def create(client, world, types=("HEV", "CRC")):
     approved = await client.post(f"{RETURNS}/{return_id}/approve", headers=world["reviewer"])
     assert approved.status_code == 200, approved.text
     return return_id
+
+
+async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db_session, admin):
+    third = world["third"]
+    response = await client.post(RETURNS, headers=world["reviewer"], json=create_body(world))
+    assert response.status_code == 201, response.text
+    url = f"{RETURNS}/{response.json()['id']}"
+    before = (await client.get(url, headers=world["reviewer"])).json()
+    for actor in (world["aux"], third):
+        assert (await client.get(RETURNS, headers=actor)).json()["total"] == 0
+        assert (await client.get(f"{RETURNS}/counts", headers=actor)).json() == {
+            "creadas": 0, "historial": 0}
+        for suffix in ("", "/history", "/files/00000000-0000-0000-0000-000000000001",
+                       "/folder-files/x.pdf", f"/original-files/{world['by_type']['HEV']}"):
+            denied = await client.get(url + suffix, headers=actor)
+            assert denied.status_code == 404
+            assert denied.json() == {"detail": "Devolución no encontrada."}
+    for action in ("approve", "no-procede", "cancel"):
+        denied = await client.post(url + "/" + action, headers=world["reviewer"],
+                                   json={"observacion": "x"})
+        assert denied.status_code == 403
+        assert denied.json() == {"detail": "No puede revisar una devolución que usted registró."}
+    denied = await client.patch(url + "/review", headers=world["reviewer"],
+                                json={"observacion": "x"})
+    assert denied.status_code == 403
+    assert (await client.get(url, headers=world["reviewer"])).json() == before
+    queue = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "por_revisar"})
+    assert queue.json()["total"] == 0
+    for actor in (admin, world["manager"]):
+        assert (await client.get(url, headers=actor)).status_code == 200
+        assert (await client.get(url + "/history", headers=actor)).status_code == 200
+        assert (await client.get(RETURNS, headers=actor)).json()["total"] == 1
+        assert (await client.get(f"{RETURNS}/counts", headers=actor)).json()["creadas"] == 1
+    assert (await client.post(url + "/cancel", headers=admin,
+                              json={"observacion": "cancelada"})).status_code == 200
+    response = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert response.status_code == 201
+    second = f"{RETURNS}/{response.json()['id']}"
+    creator = (await client.get(second, headers=world["aux"])).json()["creada_por_id"]
+    filtered = await client.get(RETURNS, headers=third, params={"creada_por": creator})
+    assert filtered.json()["total"] == 0
+    assert (await client.get(second, headers=third)).status_code == 404
+    queue = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "por_revisar"})
+    assert queue.json()["total"] == 1
+    assert (await client.get(second, headers=world["reviewer"])).status_code == 200
+    assert (await client.patch(second + "/review", headers=world["reviewer"],
+                               json={"observacion": "revisada"})).status_code == 200
+    assert (await client.post(second + "/no-procede", headers=world["reviewer"],
+                              json={"observacion": "no procede"})).status_code == 200
+    for actor, expected in ((world["reviewer"], 2), (world["aux"], 1), (third, 0),
+                            (world["manager"], 2), (admin, 2)):
+        history = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
+        assert history.json()["total"] == expected
+        counts = (await client.get(f"{RETURNS}/counts", headers=actor)).json()
+        assert counts["historial"] == expected and counts["creadas"] == 0
+    assert (await client.get(second, headers=world["reviewer"])).status_code == 200
+    assert (await client.get(second, headers=third)).status_code == 404
 
 
 async def test_pending_review_is_hidden_from_advisor(client, world):

@@ -32,12 +32,14 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
 returns_router = APIRouter(prefix="/billing/returns", tags=["facturacion"])
 PREAUDIT = "facturacion.devoluciones.preauditar"
 CREATE = "facturacion.devoluciones.crear"
+MANAGE = "facturacion.devoluciones.gestionar"
 CORRECT = "facturacion.devoluciones.corregir"
 REASSIGN = "facturacion.devoluciones.reasignar"
 _AUXILIAR_VIEWS = {"creadas", "historial"}
 _ADVISOR_VIEWS = {"mias", "gestionadas"}
-Anyone = (Annotated[AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT, PREAUDIT
-    ))])
+Anyone = Annotated[
+    AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT, PREAUDIT, MANAGE))
+]
 Auxiliar = Annotated[AuthenticatedPrincipal, Depends(require_permission(CREATE))]
 Advisor = Annotated[AuthenticatedPrincipal, Depends(require_permission(CORRECT))]
 
@@ -110,12 +112,32 @@ def _fail(error: ReturnError) -> HTTPException:
 
 def _is_advisor(principal: AuthenticatedPrincipal) -> bool:
     """A user who cannot create returns only ever sees the ones assigned to them."""
-    return not (principal.has_permission(CREATE) or principal.has_permission(PREAUDIT))
+    return not _has_auxiliar_views(principal)
 
 
 def _is_supervisor(principal: AuthenticatedPrincipal) -> bool:
     """The administrator supervises every advisor's returns instead of only their own."""
     return "ADMINISTRADOR" in principal.roles
+
+
+def _can_see_all(principal: AuthenticatedPrincipal) -> bool:
+    return _is_supervisor(principal) or principal.has_permission(MANAGE)
+
+
+def _has_auxiliar_views(principal: AuthenticatedPrincipal) -> bool:
+    return (_can_see_all(principal) or principal.has_permission(CREATE)
+            or principal.has_permission(PREAUDIT))
+
+
+async def get_read_service(service: ServiceDep, principal: Anyone) -> ReturnService:
+    if not _can_see_all(principal) and not _is_advisor(principal):
+        service.read_user = principal.user.id
+        service.read_pending = principal.has_permission(PREAUDIT)
+        service.read_assigned = principal.has_permission(CORRECT)
+    return service
+
+
+ReadServiceDep = Annotated[ReturnService, Depends(get_read_service)]
 
 
 def _iso(value: Any) -> Any:
@@ -214,7 +236,7 @@ async def list_returns(
 ) -> dict[str, Any]:
     if vista not in VIEWS:
         raise HTTPException(422, "Vista no válida.")
-    allowed = set(_AUXILIAR_VIEWS) if principal.has_permission(CREATE) else set()
+    allowed = set(_AUXILIAR_VIEWS) if _has_auxiliar_views(principal) else set()
     if principal.has_permission(PREAUDIT):
         allowed |= {"por_revisar"}
     if principal.has_permission(CORRECT):
@@ -228,6 +250,9 @@ async def list_returns(
     items, total = await ReturnRepository(session).list(
         ReturnFilters(
             view=vista,
+            visible_to=(principal.user.id if vista in _AUXILIAR_VIEWS
+                        and not _can_see_all(principal) else None),
+            include_pending=principal.has_permission(PREAUDIT),
             created_by=creada_por or created_by,
             exclude_created_by=principal.user.id if vista == "por_revisar" else None,
             record_type=record_type,
@@ -253,8 +278,12 @@ async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
     supervisor = _is_supervisor(principal)
     own = None if supervisor else principal.user.id
     result: dict[str, int] = {}
-    if principal.has_permission(CREATE):
-        result |= {k: v for k, v in (await repository.counts()).items() if k in _AUXILIAR_VIEWS}
+    if _has_auxiliar_views(principal):
+        scoped = await repository.counts(
+            visible_to=None if _can_see_all(principal) else principal.user.id,
+            include_pending=principal.has_permission(PREAUDIT),
+        )
+        result |= {k: v for k, v in scoped.items() if k in _AUXILIAR_VIEWS}
     if principal.has_permission(CORRECT):
         result |= {
             k: v
@@ -269,7 +298,7 @@ async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
 
 @returns_router.get("/advisors", summary="Asesores responsables para filtrar")
 async def advisors(principal: Anyone, session: SessionDep) -> list[dict[str, Any]]:
-    if not (principal.has_permission(CREATE) or _is_supervisor(principal)):
+    if not _has_auxiliar_views(principal):
         raise HTTPException(403, "No tiene permiso para esta consulta.")
     return _plain(await ReturnRepository(session).advisors())
 
@@ -302,7 +331,7 @@ async def edit(
 
 
 @returns_router.get("/{return_id}", summary="Detalle de una devolución")
-async def detail(return_id: UUID, service: ServiceDep, principal: Anyone) -> dict[str, Any]:
+async def detail(return_id: UUID, service: ReadServiceDep, principal: Anyone) -> dict[str, Any]:
     try:
         result = await service.detail(
             return_id, principal.user.id, advisor=_is_advisor(principal)
@@ -324,7 +353,7 @@ async def detail(return_id: UUID, service: ServiceDep, principal: Anyone) -> dic
 
 @returns_router.get("/{return_id}/original-files/{support_id}", response_class=Response)
 async def original_file(
-    return_id: UUID, support_id: UUID, service: ServiceDep, principal: Anyone
+    return_id: UUID, support_id: UUID, service: ReadServiceDep, principal: Anyone
 ) -> Response:
     from urllib.parse import quote
 
@@ -341,7 +370,7 @@ async def original_file(
 
 @returns_router.get("/{return_id}/folder-files/{name}", response_class=Response)
 async def folder_file(
-    return_id: UUID, name: str, service: ServiceDep, principal: Anyone
+    return_id: UUID, name: str, service: ReadServiceDep, principal: Anyone
 ) -> Response:
     from urllib.parse import quote
 
@@ -357,7 +386,7 @@ async def folder_file(
 
 
 @returns_router.get("/{return_id}/history", summary="Todos los ciclos del registro")
-async def history(return_id: UUID, service: ServiceDep, principal: Anyone) -> list[Any]:
+async def history(return_id: UUID, service: ReadServiceDep, principal: Anyone) -> list[Any]:
     try:
         return _plain(
             await service.history(return_id, principal.user.id, advisor=_is_advisor(principal))
@@ -370,7 +399,7 @@ async def history(return_id: UUID, service: ServiceDep, principal: Anyone) -> li
     "/{return_id}/files/{version_id}", response_class=Response, summary="Ver una versión"
 )
 async def download(
-    return_id: UUID, version_id: UUID, service: ServiceDep, principal: Anyone
+    return_id: UUID, version_id: UUID, service: ReadServiceDep, principal: Anyone
 ) -> Response:
     try:
         content, name = await service.read_version(

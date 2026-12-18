@@ -92,6 +92,9 @@ class ReturnService:
         self._patterns = patterns or PathPatterns()
         self.max_bytes = max_bytes
         self._now = now
+        self.read_user: UUID | None = None
+        self.read_pending = False
+        self.read_assigned = False
 
     # ---------------------------------------------------------------- helpers
     def _location(self) -> StorageLocation:
@@ -102,9 +105,20 @@ class ReturnService:
                 503, f"El almacenamiento de soportes no está configurado correctamente. {exc}"
             ) from None
 
+    def _visible(self, row) -> bool:
+        if self.read_user is None:
+            return True
+        return (
+            row.created_by == self.read_user or row.decision_by == self.read_user
+            or (self.read_pending and row.review_status == "PENDIENTE_REVISION")
+            or (self.read_assigned and row.assigned_to == self.read_user
+                and row.review_status == "APROBADA")
+        )
+
     async def _load(self, return_id: UUID, user_id: UUID, *, advisor: bool, lock: bool = False):
         row = await self._repo.get(return_id, lock=lock)
-        if (row is None or (advisor and (row.assigned_to != user_id
+        if (row is None or (not lock and not self._visible(row))
+            or (advisor and (row.assigned_to != user_id
             or row.review_status != "APROBADA"))):
             raise ReturnError(404, "Devolución no encontrada.")
         return row
@@ -619,6 +633,8 @@ class ReturnService:
             current = previous
             # An advisor never sees cycles that were not approved (or are not theirs), but the
             # walk continues through them so the approved ones before them stay reachable.
+            if not self._visible(current):
+                continue
             if advisor and (current.review_status != "APROBADA" or current.assigned_to != user_id):
                 continue
             chain.append(await self.detail(current.id, user_id, advisor=advisor))

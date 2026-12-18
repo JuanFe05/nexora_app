@@ -44,6 +44,8 @@ class ReturnFilters:
     view: str
     created_by: UUID | None = None
     exclude_created_by: UUID | None = None
+    visible_to: UUID | None = None
+    include_pending: bool = False
     record_type: str | None = None
     number: str | None = None
     status: str | None = None
@@ -110,6 +112,15 @@ class ReturnRepository:
             return or_(and_(approved, ReturnModel.status.in_(FINISHED)),
                        ReturnModel.review_status.in_(("NO_PROCEDE", "CANCELADA")))
         return and_(approved, ReturnModel.status.in_(VIEWS[view]))
+
+    @staticmethod
+    def visibility(user_id: UUID, include_pending: bool):
+        return or_(
+            ReturnModel.created_by == user_id,
+            ReturnModel.decision_by == user_id,
+            and_(include_pending, ReturnModel.review_status == "PENDIENTE_REVISION",
+                 ReturnModel.created_by != user_id),
+        )
 
     async def user_name(self, user_id: UUID) -> str:
         return (await self._session.execute(select(user_display_name(user_id)))).scalar_one()
@@ -312,6 +323,8 @@ class ReturnRepository:
     ) -> tuple[list[dict[str, Any]], int]:
         query, number = self._joined()
         query = query.where(self._view(filters.view))
+        if filters.visible_to:
+            query = query.where(self.visibility(filters.visible_to, filters.include_pending))
         if filters.status:
             query = query.where(ReturnModel.status == filters.status)
         if filters.created_by:
@@ -351,10 +364,13 @@ class ReturnRepository:
         return rows, total
 
     async def counts(self, *, only_assigned_to: UUID | None = None,
-        exclude_created_by: UUID | None = None) -> dict[str, int]:
+        exclude_created_by: UUID | None = None, visible_to: UUID | None = None,
+        include_pending: bool = False) -> dict[str, int]:
         result = {}
         for view in VIEWS:
             query = select(func.count()).select_from(ReturnModel).where(self._view(view))
+            if visible_to:
+                query = query.where(self.visibility(visible_to, include_pending))
             if only_assigned_to:
                 query = query.where(ReturnModel.assigned_to == only_assigned_to)
             if view == "por_revisar" and exclude_created_by:

@@ -8,6 +8,8 @@ usuario; el backend repite todas las validaciones.
 | Permiso | Quién | Qué permite |
 |---|---|---|
 | `facturacion.devoluciones.crear` | Auxiliar de facturación (`AUX_FACTURACION`) | Consultar registros, crear devoluciones, revisar, aceptar, registrar nueva devolución, cerrar, ver historial. |
+| `facturacion.devoluciones.gestionar` | Autorización explícita | Ver todas las devoluciones, listas, contadores y detalles; no concede acciones de escritura. |
+| `facturacion.devoluciones.preauditar` | Revisor | Consultar la cola pendiente de otros auxiliares y conservar acceso a las devoluciones que decidió. |
 | `facturacion.devoluciones.reasignar` | Administradores o autorización explícita | Consultar asesores elegibles y reasignar devoluciones editables (requiere también crear para editar). |
 | `facturacion.devoluciones.corregir` | Asesores (`COOR_ASESORES`, `AUX_ASESORES`) | Ver solo las devoluciones asignadas, reemplazar los soportes devueltos y reenviarlos. |
 
@@ -16,8 +18,20 @@ El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaci
 
 ## Pestañas y consultas
 
-La pantalla utiliza pestañas de línea: el permiso crear muestra **Devoluciones creadas** y
-**Historial**; corregir muestra **Mis devoluciones** y **Gestionadas**; ambos muestran las cuatro.
+Las vistas **Devoluciones creadas** e **Historial** requieren crear, preauditar o gestionar.
+Sin gestionar ni rol ADMINISTRADOR, listas, contadores y lecturas (detalle, historial,
+versiones, originales y carpeta Devoluciones) se limitan a las devoluciones creadas o
+ decididas por el usuario; preauditar agrega las pendientes de revisión de otros creadores.
+El filtro creada_por se intersecta con este alcance y nunca lo amplía. Fuera del alcance,
+las lecturas devuelven 404 «Devolución no encontrada.». Gestionar y ADMINISTRADOR ven todas.
+La cola por_revisar exige preauditar y excluye siempre las creaciones propias.
+Corregir muestra **Mis devoluciones** y **Gestionadas**, restringidas a aprobadas asignadas
+al asesor (salvo la supervisión administrativa existente). Los permisos de asesor y auxiliar
+se acumulan para acceder al detalle, sin ampliar las vistas del asesor.
+Un revisor con crear puede registrar devoluciones, pero nunca editar, aprobar, rechazar ni
+cancelar sus propias creaciones: la separación se valida por identificador de usuario.
+Gestionar no concede crear, editar, aprobar, rechazar, cancelar ni reasignar; cada acción
+conserva su permiso específico.
 Cada panel conserva filtros borrador/aplicados, resultados y página al cambiar de pestaña.
 Cada pestaña muestra una tarjeta **Filtros de consulta** y una tabla **Resultados**, con el mismo
 formulario y cuadrícula adaptable de Informes → Facturas Detalladas. Los campos tienen etiquetas
