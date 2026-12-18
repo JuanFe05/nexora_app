@@ -140,6 +140,12 @@ export default function StorageSettingsPage() {
           <Badge variant={savedStatus.variant} aria-live="polite">{savedStatus.text}</Badge>
           {dirty && <Badge variant="warning">Cambios sin guardar</Badge>}
         </div>
+        <aside aria-label="Información importante" className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/3">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300"><Info aria-hidden="true" className="size-4 shrink-0 text-brand-500" /> Información importante</h3>
+          <ul className="space-y-1.5 ps-6 text-sm text-gray-600 dark:text-gray-400 [&>li]:list-disc [&>li]:break-words">
+            {notes.map((note) => <li key={note}>{note}</li>)}
+          </ul>
+        </aside>
         <Field controlId="storage-root">
           <FieldLabel>Ruta de la carpeta principal</FieldLabel>
           <Input value={draft.ruta_raiz} disabled={!canManage || saving} className="font-mono" placeholder="Ej. \\192.0.0.5\publica\FELIPE\Pruebas"
@@ -149,15 +155,15 @@ export default function StorageSettingsPage() {
         {test && <p role={test.valida ? "status" : "alert"} className={test.valida ? "text-sm text-green-700 dark:text-green-400" : "text-sm text-red-600 dark:text-red-400"}>{test.mensaje}</p>}
         {canManage && (
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="outline" disabled={saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
-            <ClearButton icon={<Eraser aria-hidden="true" />} disabled={rootMissing || saving} onClear={() => change({ ruta_raiz: "" })} />
-            <Button type="button" variant="outline" disabled={rootMissing || saving || testing} onClick={() => void testConnection()}>{testing ? <Spinner /> : <PlugZap aria-hidden="true" />} Probar conexión</Button>
+            <Button type="button" variant="outline" size="xl" disabled={saving} onClick={() => setPickerOpen(true)}><FolderSearch aria-hidden="true" /> Seleccionar carpeta</Button>
+            <ClearButton size="xl" icon={<Eraser aria-hidden="true" />} disabled={rootMissing || saving} onClear={() => change({ ruta_raiz: "" })} />
+            <Button type="button" variant="outline" size="xl" disabled={rootMissing || saving || testing} onClick={() => void testConnection()}>{testing ? <Spinner /> : <PlugZap aria-hidden="true" />} Probar conexión</Button>
           </div>
         )}
       </Section>
 
       <Section label="Configuración de rutas" title="Configuración de rutas" description={`Variables del sistema: ${COMPANY_VAR}, ${RECORD_VAR.admision} y ${RECORD_VAR.transaccion}. No se pueden sustituir por otros valores.`}>
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2">
           {kinds.map((k) => (
             <section key={k.kind} aria-label={k.title} className="flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
               <div>
@@ -177,7 +183,7 @@ export default function StorageSettingsPage() {
               {errors[k.kind] && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{errors[k.kind]}</p>}
               <div>
                 <h4 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400"><FileText aria-hidden="true" className="size-3.5" /> Vista previa</h4>
-                <pre aria-label={`Vista previa de ${k.title.toLowerCase()}`} className="overflow-x-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300">
+                <pre aria-label={`Vista previa de ${k.title.toLowerCase()}`} className="max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300">
                   {errors[k.kind] ? "Corrige el patrón para ver la vista previa." : previewTree(k.kind, draft[k.pattern], draft.ruta_raiz)}
                 </pre>
               </div>
@@ -187,21 +193,14 @@ export default function StorageSettingsPage() {
         <p className="text-xs text-gray-500 dark:text-gray-400">Los ejemplos son ilustrativos: al guardar soportes se usan los datos reales de cada empresa, admisión y transacción.</p>
       </Section>
 
-      <aside aria-label="Información importante" className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/3">
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300"><Info aria-hidden="true" className="size-4" /> Información importante</h2>
-        <ul className="grid list-disc gap-1.5 ps-4 text-xs text-gray-600 md:grid-cols-2 dark:text-gray-400">
-          {notes.map((note) => <li key={note}>{note}</li>)}
-        </ul>
-      </aside>
-
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-800">
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Última actualización: {config.fecha_actualizacion ? `${formatDateTime(config.fecha_actualizacion)}${config.usuario_actualiza ? ` · ${config.usuario_actualiza}` : ""}` : "—"}
         </p>
         {canManage && (
-          <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setDraft(toDraft(config))}><RotateCcw aria-hidden="true" /> Descartar cambios</Button>
-            <Button type="button" disabled={!dirty || saving || rootMissing || Boolean(errors.admision || errors.transaccion)} onClick={() => void save()}>
+          <div className="ml-auto flex flex-wrap justify-end gap-3">
+            <Button type="button" variant="outline" size="xl" disabled={!dirty || saving} onClick={() => setDraft(toDraft(config))}><RotateCcw aria-hidden="true" /> Descartar cambios</Button>
+            <Button type="button" size="xl" disabled={!dirty || saving || rootMissing || Boolean(errors.admision || errors.transaccion)} onClick={() => void save()}>
               {saving ? <Spinner /> : <Save aria-hidden="true" />} Guardar configuración
             </Button>
           </div>

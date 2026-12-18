@@ -154,6 +154,26 @@ it("is read-only without the manage permission", async () => {
   for (const name of ["Seleccionar carpeta", "Limpiar", "Descartar cambios", "Guardar configuración"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
 });
 
+it("gives the three root-folder buttons the same 48 px height, independent of their state", async () => {
+  mount();
+  const root = await region("Carpeta principal");
+  const buttons = ["Seleccionar carpeta", "Limpiar", "Probar conexión"].map(name => within(root).getByRole("button", { name }));
+  for (const button of buttons) expect(button).toHaveClass("h-12", "py-0");
+  expect(buttons[2]).not.toHaveClass("h-10");
+});
+
+it("shows Información importante once, inside Carpeta principal and before the path field", async () => {
+  mount();
+  const root = await region("Carpeta principal");
+  const panels = screen.getAllByRole("complementary", { name: "Información importante" });
+  expect(panels).toHaveLength(1);
+  expect(root).toContainElement(panels[0]);
+  expect(within(panels[0]).getAllByRole("listitem")).toHaveLength(5);
+  const field = within(root).getByLabelText("Ruta de la carpeta principal");
+  expect(panels[0].compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  for (const name of ["Descartar cambios", "Guardar configuración"]) expect(screen.getByRole("button", { name })).toHaveClass("h-12", "py-0");
+});
+
 it("uses the requested header and description", async () => {
   mount();
   expect(await screen.findByRole("heading", { level: 1, name: "Ruta de almacenamiento" })).toBeVisible();
