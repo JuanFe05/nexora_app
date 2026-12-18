@@ -18,6 +18,7 @@ import { deleteSupport, deliverSupports, downloadSupport, getSupportRecord, sear
 import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
+import { SupportSendConfirmDialog } from "../components/support-send-confirm-dialog";
 import { errorMessage } from "../sync-format";
 import { supportTypesFor, MAX_OTHER_SUPPORTS, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
@@ -71,6 +72,13 @@ function NormalSupportDeliveryPage() {
   }), [record, uploadAllowed, visibleExtras]);
   const files = useFileImport({ slots, validateContent: (file, slot) => validatePdf(file, slot.maxBytes ?? Number.MAX_SAFE_INTEGER) });
   const items = files.items;
+  // Reflect the import panel's existing required-slot state, without revalidating files.
+  const missingSupports = slots.filter(slot => slot.required && !slot.satisfied && !items.some(item => item.slotId === slot.id && (item.status === "selected" || item.status === "success" || item.status === "failed")));
+  const confirmationError = !uploadAllowed
+    ? record?.motivo_no_elegible ?? "El registro ya no admite el envío de soportes."
+    : files.hasInvalid ? "Corrija o quite los archivos con error para poder enviar."
+    : missingSupports.length > 0 ? `Falta adjuntar los documentos obligatorios: ${missingSupports.map(slot => slot.title).join(", ")}.`
+    : null;
 
   function removeOther(slotId: string) {
     items.filter((item) => item.slotId === slotId).forEach((item) => files.remove(item.id));
@@ -232,9 +240,9 @@ function NormalSupportDeliveryPage() {
           <SupportSummary selected={items} stored={record.soportes} canDelete={canDelete && record.elegible} onView={view} onDelete={setToDelete} onRemove={files.remove} />
         </>
       )}
-      <ConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!sending) setConfirmOpen(open); }} title="Confirmar envío de soportes"
-        description={<ul className="list-disc ps-5">{files.pending.map((item) => <li key={item.id}>{item.slotId.split(":")[0]}: {item.file.name} ({formatSize(item.file.size)})</li>)}</ul>}
-        confirmLabel="Enviar" pending={sending} pendingLabel="Enviando…" onConfirm={() => void send(files.pending)} />
+      <SupportSendConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!sending) setConfirmOpen(open); }}
+        items={items.filter(item => item.status !== "success")} gateError={confirmationError}
+        sending={sending} onConfirm={() => void send(files.pending)} />
       <ConfirmDialog open={otherToRemove !== null} onOpenChange={(open) => { if (!open) setOtherToRemove(null); }} title="Eliminar categoría OTROS"
         description="Se eliminará esta tarjeta OTROS y el archivo seleccionado. Los documentos ya almacenados no se ven afectados." variant="danger" confirmLabel="Eliminar categoría"
         onConfirm={() => { if (otherToRemove) removeOther(otherToRemove); setOtherToRemove(null); }} />

@@ -5,10 +5,65 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileImport, type FileImportProps } from "./file-import";
 import { SelectedFileCard } from "./selected-file-card";
+import { FileImportCard } from "./file-import-card";
 import type { FileImportItem, FileImportSlot } from "./types";
 import { useFileImport } from "./use-file-import";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const genericFailure = "No se pudo completar el procesamiento del archivo. Puedes intentar nuevamente o seleccionar otro documento.";
+function SupportResult({ status = "failed", message, locked = false, onRetry = vi.fn(), onAdd = vi.fn(), onRemove = vi.fn() }: { status?: "failed" | "success"; message?: string; locked?: boolean; onRetry?: (item: FileImportItem) => void; onAdd?: (slotId: string, files: File[]) => void; onRemove?: (id: string) => void }) {
+  return <FileImportCard slot={{ id: "HEV", title: "HEV", required: true, accept: [".pdf"] }} items={[item({ slotId: "HEV", file: file("documento-largo.pdf"), status, message })]} locked={locked} onRetry={onRetry} onAdd={onAdd} onRemove={onRemove} />;
+}
+
+it("shows one support error in the header, one fallback alert and a wrapping compact action row", async () => {
+  const onRetry = vi.fn(), onAdd = vi.fn(), onRemove = vi.fn();
+  const view = render(<SupportResult onRetry={onRetry} onAdd={onAdd} onRemove={onRemove} />);
+  expect(screen.getAllByText("Error", { exact: true })).toHaveLength(1);
+  expect(screen.getByText("Error").closest("header")).not.toBeNull();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(genericFailure);
+  const name = screen.getByText("documento-largo.pdf");
+  expect(name).toHaveClass("truncate");
+  expect(name).toHaveAttribute("title", "documento-largo.pdf");
+  const buttons = ["Reintentar documento-largo.pdf", "Reemplazar archivo de HEV", "Quitar documento-largo.pdf"].map(name => screen.getByRole("button", { name }));
+  for (const button of buttons) {
+    expect(button.parentElement).toBe(buttons[0].parentElement);
+    expect(button).toHaveClass("shrink-0", "whitespace-nowrap");
+    expect(button.className).not.toMatch(/(?:^|\s)(?:\S*:)?(?:w-full|w-36|min-w-\S+)/);
+  }
+  expect(buttons[0].parentElement).toHaveClass("flex", "flex-wrap", "items-center", "gap-2", "min-w-0");
+  await userEvent.setup().click(buttons[0]);
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  const picker = vi.spyOn(HTMLInputElement.prototype, "click");
+  await userEvent.setup().click(buttons[1]);
+  expect(picker).toHaveBeenCalledTimes(1);
+  await userEvent.setup().upload(screen.getByLabelText("Archivo de reemplazo para documento-largo.pdf"), file("nuevo.pdf"));
+  expect(onAdd).toHaveBeenCalledWith("HEV", [expect.objectContaining({ name: "nuevo.pdf" })]);
+  await userEvent.setup().click(buttons[2]);
+  expect(onRemove).toHaveBeenCalledWith("x");
+  view.rerender(<SupportResult locked />);
+  for (const button of screen.getAllByRole("button")) expect(button).toBeDisabled();
+});
+
+it.each(["Falló el almacenamiento.", "Falló la carga.", "El PDF está incompleto."])("keeps the specific support failure once: %s", message => {
+  render(<SupportResult message={message} />);
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(message);
+  expect(screen.queryByText(genericFailure)).toBeNull();
+});
+
+it("shows one backend-confirmed support success without pending actions or redundant summaries", () => {
+  render(<SupportResult status="success" message="Enviado y almacenado correctamente." />);
+  expect(screen.getAllByText("Enviado", { exact: true })).toHaveLength(1);
+  expect(screen.getByText("Enviado").closest("header")).not.toBeNull();
+  expect(screen.getAllByText("Documento almacenado correctamente")).toHaveLength(1);
+  expect(screen.queryByText(/Cargado correctamente|Enviado y almacenado correctamente/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Reintentar|Reemplazar/ })).toBeNull();
+  expect(screen.getByText("documento-largo.pdf")).toHaveClass("truncate");
+  expect(screen.getByText("documento-largo.pdf")).toHaveAttribute("title", "documento-largo.pdf");
+  expect(screen.getByRole("region", { name: "HEV" })).toHaveClass("border-green-200", "dark:border-green-500/30");
+});
 
 const slots: FileImportSlot[] = [
   { id: "ser", title: "CSV de Ser Laboral", accept: [".csv"], maxBytes: 1024 * 1024 },

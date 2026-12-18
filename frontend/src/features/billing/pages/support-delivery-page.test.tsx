@@ -157,9 +157,9 @@ it("confirms, sends once, refreshes the record and reports success", async () =>
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(/HEV: hev\.pdf/)).toBeVisible();
-  await user.click(within(dialog).getByRole("button", { name: "Enviar" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("hev.pdf")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Enviar soportes" }));
   await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(3));
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File));
   expect(await screen.findByText("Los soportes fueron enviados y almacenados correctamente.")).toBeVisible();
@@ -175,7 +175,7 @@ it("never reports success when the backend rejects the upload", async () => {
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
   expect(await screen.findAllByText("El almacenamiento de soportes no está disponible.")).not.toHaveLength(0);
   expect(screen.queryByText("Los soportes fueron enviados y almacenados correctamente.")).not.toBeInTheDocument();
 });
@@ -244,7 +244,7 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
   await user.upload(screen.getByLabelText("Seleccionar PDF para HAM"), pdf("h", "ham.pdf"));
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
   expect(await screen.findAllByText("El PDF está incompleto o dañado.")).not.toHaveLength(0);
   expect(api.uploadSupport).toHaveBeenCalledTimes(3);
   expect(api.deliverSupports).not.toHaveBeenCalled();
@@ -252,10 +252,10 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   vi.mocked(api.uploadSupport).mockClear();
   vi.mocked(api.uploadSupport).mockResolvedValue({ id: "CRC", nombre_archivo: "CRC.pdf" });
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(/CRC: crc\.pdf/)).toBeVisible();
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("crc.pdf")).toBeVisible();
   expect(within(dialog).queryByText(/LDP/)).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Enviar" }));
+  await user.click(within(dialog).getByRole("button", { name: "Enviar soportes" }));
   await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
   expect(api.uploadSupport).toHaveBeenCalledTimes(1);
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
@@ -272,11 +272,12 @@ it("binds files to the selected record without repeating admission and patient i
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
   await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File)));
   const card = screen.getByRole("region", { name: /^HEV –/ });
-  expect(await within(card).findByText("Enviado y almacenado correctamente.")).toBeVisible();
-  expect(within(card).getByText("Cargado correctamente", { selector: "[data-slot=badge]" })).toBeVisible();
+  expect(await within(card).findByText("Documento almacenado correctamente")).toBeVisible();
+  expect(within(card).getByText("Enviado", { selector: "[data-slot=badge]" })).toBeVisible();
+  expect(within(card).queryByText("Cargado correctamente")).not.toBeInTheDocument();
 });
 
 it("retries one failed file from its card without resending stored files, delivering only when none is left", async () => {
@@ -291,7 +292,7 @@ it("retries one failed file from its card without resending stored files, delive
   await screen.findByRole("heading", { name: "Admisión 79307" });
   for (const [type, name] of [["CRC", "crc.pdf"], ["TAP", "tap.pdf"], ["LDP", "ldp.pdf"]]) await user.upload(screen.getByLabelText(`Seleccionar PDF para ${type}`), pdf(type, name));
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
   expect(await screen.findByRole("button", { name: "Reintentar crc.pdf" })).toBeEnabled();
   expect(api.uploadSupport).toHaveBeenCalledTimes(3);
   expect(api.deliverSupports).not.toHaveBeenCalled();
@@ -395,7 +396,7 @@ it("adds up to two independent OTROS cards, all titled OTROS, and sends each fil
   await user.upload(inputs[2], pdf("3", "c.pdf"));
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
   await waitFor(() => expect(vi.mocked(api.uploadSupport).mock.calls.filter((call) => call[2] === "OTROS")).toHaveLength(3));
 });
 
@@ -535,4 +536,22 @@ it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("shows read-only record a
   expect(screen.getByText("Ilegible")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Enviar nuevamente" })).toBeNull();
   expect(screen.queryByRole("table", { name: "Soportes actuales" })).toBeNull();
+});
+
+ it("cancels confirmation without losing the selected files or uploading", async () => {
+  const user = userEvent.setup();
+  mount();
+  await search(user);
+  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await attachMandatory(user);
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Documentos a enviar (2)")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.uploadSupport).not.toHaveBeenCalled();
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  expect(within(await screen.findByRole("dialog")).getAllByRole("listitem")).toHaveLength(2);
 });

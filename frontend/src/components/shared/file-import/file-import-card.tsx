@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FileText, Trash2, Upload } from "lucide-react";
+import { CircleCheck, FileText, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils";
@@ -62,16 +62,20 @@ export function FileImportCard({ existing, correctionLabels, slot, items, locked
     if (input.current) input.current.value = "";
   }
 
+  // Requirement-labelled support slots use compact result presentation; imports and corrections retain their defaults.
+  const supportResults = slot.required !== undefined && !correctionLabels;
+  const result = supportResults && ["failed", "invalid", "success"].includes(cardState(items));
   const invalid = state.variant === "error";
   return (
-    <section aria-label={slot.ariaLabel ?? slot.title} data-state={cardState(items)} className={cn("flex min-w-0 flex-col gap-4 rounded-2xl border bg-white p-4 shadow-theme-xs sm:p-5 dark:bg-gray-900/40", invalid ? "border-red-300 dark:border-red-500/50" : state.variant === "success" ? "border-green-300 dark:border-green-500/40" : "border-gray-200 dark:border-gray-800")}>
-      <header className="flex items-start gap-3">
+    <section aria-label={slot.ariaLabel ?? slot.title} data-state={cardState(items)} className={cn(result && "box-border", "flex min-w-0 flex-col gap-4 rounded-2xl border bg-white p-4 shadow-theme-xs sm:p-5 dark:bg-gray-900/40", invalid ? "border-red-300 dark:border-red-500/50" : state.variant === "success" ? result ? "border-green-200 dark:border-green-500/30" : "border-green-300 dark:border-green-500/40" : "border-gray-200 dark:border-gray-800")}>
+      <header className={cn("flex items-start gap-3", result && "min-w-0 flex-wrap")}>
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400 [&_svg]:size-5">{slot.icon ?? <FileText />}</span>
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{slot.title}{slot.required !== undefined && <span className="ms-2 text-xs font-normal text-gray-500 dark:text-gray-400">({slot.required ? "Obligatorio" : "Opcional"})</span>}</h3>
           {slot.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{slot.subtitle}</p>}
           {!slot.hideHint && <p id={hintId} className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{slotHint(slot)}</p>}
         </div>
+        {result && <Badge variant={invalid ? "error" : "success"} className="shrink-0 gap-1.5">{!invalid && <CircleCheck aria-hidden="true" className="size-3.5" />}{invalid ? "Error" : "Enviado"}</Badge>}
         {items.length === 0 && !existing && <Badge variant={state.variant} className="shrink-0">{state.text}</Badge>}
         {slot.removable && onRemoveSlot && (
           <Button type="button" variant="ghost" size="icon-sm" className="-mt-1 -me-1 shrink-0 rounded-full text-gray-400 hover:text-red-600 dark:hover:text-red-400" disabled={locked} aria-label={`Eliminar categoría ${slot.title}`} title="Eliminar categoría" onClick={() => onRemoveSlot(slot.id)}><Trash2 aria-hidden="true" /></Button>
@@ -103,9 +107,9 @@ export function FileImportCard({ existing, correctionLabels, slot, items, locked
         </div>
       )}
       {items.length > 0 && (
-        <ul className="flex flex-col gap-2.5">
+        <ul className={cn("flex flex-col gap-2.5", result && "min-w-0 box-border")}>
           {items.map((item) => (
-            <SelectedFileCard key={item.id} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : undefined} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
+            <SelectedFileCard key={item.id} supportResult={supportResults} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : undefined} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
               accept={slot.accept} locked={locked} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
               onReplace={single ? (file) => onAdd(slot.id, [file]) : onReplace ? (file) => onReplace(item.id, file) : undefined}
               replaceLabel={single ? `Reemplazar archivo de ${slot.title}` : undefined} />
