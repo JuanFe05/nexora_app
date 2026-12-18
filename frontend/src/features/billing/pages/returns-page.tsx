@@ -80,7 +80,7 @@ export default function ReturnsPage() {
         <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "mias" ? "Gestionar" : "Consultar"}
           onOpen={v.detailed ? setSelectedAux : setSelectedAdvisor} onEdit={v.view === "creadas" ? setEditing : undefined} refreshKey={revision}
           advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
-          actions={v.view === "creadas" ? <Button onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
+          actions={v.view === "creadas" ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}
     {auxiliar && <><AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={() => { refresh(); if (!editing) { setCreatedRevision(r => r + 1); setTab("creadas"); } }} />

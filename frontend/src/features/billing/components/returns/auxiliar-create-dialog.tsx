@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MultiSelect } from "@/components/shared/multi-select";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
@@ -18,6 +18,8 @@ import { ReasonBadgeList } from "./return-detail-body";
 import { SourceStatusBadge } from "../../status-badges";
 import { ReturnStatusBadge } from "./return-status-badge";
 import { SupportSearchCard } from "../support-search-card";
+
+const BADGE = "inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400";
 
 const GROUP = "space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800";
 
@@ -80,7 +82,8 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
   const [reasons, setReasons] = useState<ReturnReason[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [general, setGeneral] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const createLock = useRef(false);
   const [saving, setSaving] = useState(false);
 
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
@@ -117,7 +120,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
   }, [open, editId]);
 
   function reset() {
-    setRecord(null); setNotFound(false); setError(null); setSelected([]); setGeneral(""); setConfirming(false);
+    setRecord(null); setNotFound(false); setError(null); setSelected([]); setGeneral(""); setExpanded(false);
   }
   function close(next: boolean) {
     if (!next) reset();
@@ -129,7 +132,9 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     setSearching(true);
     reset();
     try {
-      setRecord(await lookupReturnRecord(kind, number));
+      const value = await lookupReturnRecord(kind, number);
+      setRecord(value);
+      setExpanded(!value.bloqueo && !value.numero_factura?.trim() && Boolean(value.soportes.length && value.fecha_entrega_soportes && value.usuario_envia?.trim()));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
       else setError(errorMessage(cause, "No se pudo consultar el registro."));
@@ -138,13 +143,11 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     }
   }
 
-  const missing = [
-    !record && "registro consultado",
-    !selected.length && "al menos un motivo",
-    !general.trim() && "observación",
-    !record?.usuario_envia?.trim() && "asesor responsable",
-  ].filter(Boolean);
-  const canReview = missing.length === 0 && !record?.bloqueo && general.length <= 2000
+  const invoiced = Boolean(record?.numero_factura?.trim()) || Boolean(record?.bloqueo && /facturad[oa]/i.test(record.bloqueo));
+  const noSupports = Boolean(record && (!record.soportes.length || !record.fecha_entrega_soportes));
+  const noSender = Boolean(record && !record.usuario_envia?.trim());
+  const recordValid = Boolean(record && !invoiced && !noSupports && !noSender && !record.bloqueo);
+  const canReview = recordValid && selected.length > 0 && Boolean(general.trim()) && general.length <= 2000
     && selected.every(id => reasons.some(reason => reason.id === id));
   const changes: UpdateReturnInput = {};
   if (detail) {
@@ -170,12 +173,10 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
   const addedReasons = selected.filter(id => !previousIds.includes(id)).map(id => reasonName(id));
   const removedReasons = (detail?.motivos ?? []).filter(reason => !selected.includes(reason.id)).map(reason => reason.nombre);
 
-  function review() {
-    if (canReview) setConfirming(true);
-  }
-
   async function confirm() {
-    if (!record || !canReview || saving) return;
+    if (!record || !canReview || saving || searching || createLock.current) return;
+    createLock.current = true;
+    setError(null);
     setSaving(true);
     try {
       await createReturn({ tipo: record.tipo, id_registro: record.id, motivos: selected, observacion: general.trim() });
@@ -184,9 +185,9 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
       onCreated();
     } catch (cause) {
       // Keep the whole draft so the auxiliar can retry without retyping anything.
-      setConfirming(false);
       setError(errorMessage(cause, "No se pudo registrar la devolución."));
     } finally {
+      createLock.current = false;
       setSaving(false);
     }
   }
@@ -196,7 +197,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     ["Tipo de registro", kindLabel], ["Número de admisión o transacción", record.numero], ["Paciente", record.paciente],
     ["Documento de identificación", `${record.tipo_documento} ${record.numero_documento}`], ["Empresa / EPS", record.empresa],
     ["Número de factura", record.numero_factura ?? "Sin factura"], ["Fecha del registro", formatDateTime(record.fecha)],
-    ["Asesor que realizó el envío", record.usuario_envia], ["Último envío exitoso", formatDateTime(record.fecha_entrega_soportes)],
+    ["Asesor que realizó el último envío", record.usuario_envia], ["Fecha del último envío exitoso", formatDateTime(record.fecha_entrega_soportes)],
     ...(record.estado_origen ? [["Estado de origen", <SourceStatusBadge key="origin" value={record.estado_origen} />] as InfoItem] : []),
   ] : [];
   const editInfo: InfoItem[] = detail ? [
@@ -208,12 +209,10 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     ["Estado de la devolución", <ReturnStatusBadge key="status" status={detail.estado} />],
   ] : [];
 
-  const showConfirmation = confirming && Boolean(record);
   return (
     <>
-    {/* One navigation state: the form closes while the confirmation is open, and keeps its state in memory. */}
-    <Dialog open={open && !showConfirmation} onOpenChange={next => { if (!saving) close(next); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-3xl lg:max-w-5xl">
+    <Dialog open={open} onOpenChange={next => { if (!saving) close(next); }}>
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden max-w-[calc(100%-2rem)] sm:max-w-[1200px]">
         <DialogHeader className="shrink-0">
           <DialogTitle>{editId ? "Editar devolución" : "Crear devolución"}</DialogTitle>
           <DialogDescription>{editId ? "Modifique los motivos, la observación o el asesor asignado de la devolución" : "Consulte el registro y registre los motivos y la observación de la devolución"}</DialogDescription>
@@ -222,30 +221,39 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
           {editId && searching && <p role="status">Cargando devolución…</p>}
           {editId && error && <InlineAlert variant="error">{error}</InlineAlert>}
           {!editId && <section aria-labelledby="return-step-1" className={GROUP}>
-            <h3 id="return-step-1" className="text-sm font-semibold text-gray-800 dark:text-white/90">Consultar registro</h3>
+            <h3 id="return-step-1" className="flex items-center gap-3 text-sm font-semibold text-gray-800 dark:text-white/90"><span aria-hidden="true" className={BADGE}>1</span>Consultar registro</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Busque la admisión o transacción.</p>
             <SupportSearchCard progressive hasResults={Boolean(record || notFound || error || selected.length || general)} disabled={saving} searching={searching} onSearch={search} onClear={reset} />
+            <div className="min-h-12" aria-live="polite">
+            {invoiced && <InlineAlert variant="warning">Este registro ya está facturado. No es posible registrar una devolución.</InlineAlert>}
+            {noSupports && <InlineAlert variant="info">El registro no tiene soportes enviados que puedan ser revisados.</InlineAlert>}
+            {noSender && <InlineAlert variant="warning">No se pudo identificar al asesor responsable.</InlineAlert>}
+            {record?.bloqueo && <InlineAlert variant="warning">{record.bloqueo}</InlineAlert>}
             {notFound && <InlineAlert variant="warning">No se encontró el registro indicado.</InlineAlert>}
             {error && <InlineAlert variant="error">{error}</InlineAlert>}
+            </div>
+            {record ? <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-800"><h4 className="text-sm font-semibold">Información del registro</h4><RecordInfoGrid items={info} /></div> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
           </section>}
-              <section aria-labelledby="return-step-2" className={GROUP}>
+              {editId && <section aria-labelledby="return-step-2" className={GROUP}>
                 <h3 id="return-step-2" className="text-sm font-semibold text-gray-800 dark:text-white/90">Información del registro</h3>
                 {(editId ? detail : record) ? <RecordInfoGrid items={editId ? editInfo : info} /> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
                 {editId && detail && (detail.puede_reasignar
                   ? <AdvisorSelect advisors={advisors} value={assignee} disabled={draftDisabled} onChange={setAssignee} />
                   : null)}
-                {record?.bloqueo && <InlineAlert variant="warning">{record.bloqueo}</InlineAlert>}
-              </section>
+              </section>}
               <section aria-labelledby="return-step-3" className={GROUP}>
-                <h3 id="return-step-3" className="text-sm font-semibold">Motivos de devolución</h3>
+                <h3 id="return-step-3" className="flex items-center gap-3 text-sm font-semibold">{!editId && <span aria-hidden="true" className={BADGE}>2</span>}{editId ? "Motivos de devolución" : "Motivo de la devolución"}</h3>
+                {!editId && <p className="text-sm text-gray-500 dark:text-gray-400">Seleccione los motivos y detalle la observación.</p>}
                 {!editId && !record && <p className="text-sm text-gray-500 dark:text-gray-400">Consulte un registro para registrar los motivos y la observación.</p>}
                 <ReturnReasonsPicker reasons={reasons} selected={selected} onChange={setSelected} disabled={draftDisabled} />
                 <label className="block text-sm">Observación de la devolución
-                  <Textarea disabled={draftDisabled} required aria-label="Observación de la devolución" maxLength={2000} value={general} onChange={event => setGeneral(event.target.value)} />
+                  <Textarea rows={4} className="min-h-28 max-h-80 resize-y" placeholder={editId ? undefined : "Describa las observaciones y los detalles de la devolución..."} disabled={draftDisabled} required aria-label="Observación de la devolución" maxLength={2000} value={general} onChange={event => setGeneral(event.target.value)} />
                 </label>
                 <p className="text-right text-xs text-gray-500" aria-live="polite">{general.length}/2000</p>
               </section>
               <section aria-labelledby="return-step-4" className={GROUP}>
-                <h3 id="return-step-4" className="text-sm font-semibold">{editId ? "Resumen de los cambios" : "Confirmación de la devolución"}</h3>
+                <h3 id="return-step-4" className="flex items-center gap-3 text-sm font-semibold">{!editId && <span aria-hidden="true" className={BADGE}>3</span>}{editId ? "Resumen de los cambios" : <button type="button" className="flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-brand-500" aria-expanded={expanded} aria-controls="return-confirmation" onClick={() => setExpanded(value => !value)}>Confirmación</button>}</h3>
+                {!editId && <p className="text-sm text-gray-500 dark:text-gray-400">Revise el resumen de la devolución.</p>}
                 {editId && detail && <div className="space-y-4 text-sm">
                   {changes.motivos && <>
                     {addedReasons.length > 0 && <SummaryBlock label="Motivos agregados"><ReasonBadgeList names={addedReasons} /></SummaryBlock>}
@@ -258,44 +266,21 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
                   {changes.id_asesor && <SummaryBlock label="Asesor asignado">{detail.asignado_a} → {advisors.find(a => a.id === assignee)?.nombre}</SummaryBlock>}
                   {Object.keys(changes).length === 0 && <p className="text-gray-500 dark:text-gray-400">Aún no hay cambios por guardar.</p>}
                 </div>}
-                {!editId && <>
+                {!editId && expanded && <div id="return-confirmation" className="space-y-3">
                 <RecordInfoGrid items={[
                   ["Tipo de registro", record ? kindLabel : "—"], ["Número de admisión o transacción", record?.numero ?? "—"],
-                  ["Paciente", record?.paciente ?? "—"], ["Asesor asignado", record?.usuario_envia ?? "—"],
+                  ["Paciente", record?.paciente ?? "—"], ["Empresa / EPS", record?.empresa ?? "—"],
+                  ["Número de factura", record?.numero_factura || "Sin factura"], ["Asesor responsable", record?.usuario_envia ?? "—"],
                 ]} />
                 <SummaryBlock label="Motivos seleccionados">{selected.length ? <ReasonBadgeList names={selected.map(reasonName)} /> : "—"}</SummaryBlock>
                 <SummaryBlock label="Observación de la devolución">{general.trim() ? <ExpandableText text={general.trim()} /> : "—"}</SummaryBlock>
-                {missing.length > 0 && <InlineAlert variant="info">Falta: {missing.join(", ")}.</InlineAlert>}
-                </>}
+                <p className="text-xs text-gray-500 dark:text-gray-400">Verifique la información antes de crear la devolución. El asesor responsable será asignado automáticamente según el último envío exitoso de soportes.</p>
+                </div>}
               </section>
         </div>
-        <DialogFooter className="shrink-0">
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => close(false)}>Cancelar</Button>
-          <Button type="button" size="lg" disabled={(editId ? !canSave : !canReview) || searching || saving} onClick={editId ? saveEdit : review}>{editId ? "Guardar cambios" : "Crear devolución"}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    <Dialog open={open && showConfirmation} onOpenChange={next => { if (!next && !saving) setConfirming(false); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
-        <DialogHeader className="shrink-0">
-          <DialogTitle>Confirmar devolución</DialogTitle>
-          <DialogDescription>Revise la información antes de registrar la devolución. Se notificará al asesor asignado.</DialogDescription>
-        </DialogHeader>
-        <div aria-label="Resumen de la devolución" className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pe-1">
-          <section aria-label="Información del registro" className={GROUP}>
-            <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Información del registro</h3>
-            <RecordInfoGrid items={[
-              ["Tipo de registro", kindLabel], ["Número de admisión o transacción", record?.numero],
-              ["Paciente", record?.paciente], ["Asesor asignado", record?.usuario_envia],
-              ["Estado de origen", record?.estado_origen ? <SourceStatusBadge value={record.estado_origen} /> : "—"],
-            ]} />
-          </section>
-          <SummaryBlock label="Motivos de devolución"><ReasonBadgeList names={selected.map(reasonName)} /></SummaryBlock>
-          <SummaryBlock label="Observación de la devolución"><ExpandableText text={general.trim()} /></SummaryBlock>
-        </div>
-        <DialogFooter className="shrink-0">
-          <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => setConfirming(false)}>Cancelar</Button>
-          <Button type="button" size="lg" disabled={saving} onClick={confirm}>{saving ? "Registrando…" : "Crear devolución"}</Button>
+          <Button type="button" size="lg" disabled={(editId ? !canSave : !canReview) || searching || saving} onClick={editId ? saveEdit : confirm}>{editId ? "Guardar cambios" : saving ? "Registrando…" : "Crear devolución"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

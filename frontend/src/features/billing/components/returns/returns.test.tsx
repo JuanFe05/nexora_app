@@ -250,7 +250,7 @@ async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("option", { name: "Admisión" }));
   await user.type(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción"), "79308");
   await user.click(screen.getByRole("button", { name: "Consultar" }));
-  await screen.findByText("Último envío exitoso");
+  await screen.findByText("Fecha del último envío exitoso");
 }
 it("shows progressive search, explanatory states and the exact missing requirements", async () => {
   const user = userEvent.setup();
@@ -258,7 +258,8 @@ it("shows progressive search, explanatory states and the exact missing requireme
   await user.click(await screen.findByRole("button", { name: "Crear devolución" }));
   expect(screen.getByText("Consulte el registro y registre los motivos y la observación de la devolución")).toBeVisible();
   expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
-  expect(screen.getByText("Falta: registro consultado, al menos un motivo, observación, asesor responsable.")).toBeVisible();
+  expect(screen.getByRole("button", {name: "Confirmación"})).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByPlaceholderText("Describa las observaciones y los detalles de la devolución...")).toBeVisible();
   expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
@@ -275,9 +276,9 @@ it("shows progressive search, explanatory states and the exact missing requireme
 it("updates the summary and counter and clears the entire draft", async () => {
   const user = userEvent.setup();
   await openCreate(user);
-  const summary = screen.getByRole("region", { name: "Confirmación de la devolución" });
+  const summary = screen.getByRole("region", { name: "Confirmación" });
   expect(summary).toHaveTextContent("Juan Perez");
-  expect(summary).toHaveTextContent("Falta: al menos un motivo, observación.");
+  expect(summary).toHaveTextContent("EPS Norte");
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
   await user.type(screen.getByLabelText("Observación de la devolución"), "   ");
@@ -311,7 +312,7 @@ it.each([
     await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
     await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
     await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-    expect(screen.getByText("Falta: asesor responsable.")).toBeVisible();
+    expect(screen.getByText("No se pudo identificar al asesor responsable.")).toBeVisible();
   }
   expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
   expect(api.createReturn).not.toHaveBeenCalled();
@@ -328,35 +329,38 @@ it("clears old results during a new query and prevents duplicate queries", async
   expect(screen.getByRole("button", { name: "Consultar" })).toHaveAttribute("aria-busy", "true");
   expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
   resolve(lookup);
-  await screen.findByText("Último envío exitoso");
+  await screen.findByText("Fecha del último envío exitoso");
 });
 
-it("confirms in an independent modal and restores the form untouched on cancel", async () => {
+it("collapses confirmation without losing the live draft", async () => {
   const user = userEvent.setup();
   await openCreate(user);
-  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
-  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
-  await user.click(await screen.findByRole("option", { name: "Falta firma" }));
-  await user.keyboard("{Escape}");
-  const long = "Observación extensa ".repeat(30).trim();
-  fireEvent.change(screen.getByLabelText("Observación de la devolución"), { target: { value: long } });
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
-  const confirmation = await screen.findByRole("dialog", { name: "Confirmar devolución" });
-  expect(screen.getAllByRole("dialog")).toHaveLength(1); // never two stacked modals
-  expect(screen.queryByRole("dialog", { name: "Crear devolución" })).toBeNull();
-  const view = within(confirmation);
-  expect(view.getByText("Admisión")).toBeVisible();
-  expect(view.getByText("Juan Perez")).toBeVisible();
-  expect(view.getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
-  expect(view.getByText("Falta firma")).toHaveAttribute("data-variant", "error");
-  expect(view.getByRole("button", { name: "Ver observación completa" })).toBeVisible();
-  await user.click(view.getByRole("button", { name: "Cancelar" }));
-  const form = await screen.findByRole("dialog", { name: "Crear devolución" });
-  expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(within(form).getByLabelText("Observación de la devolución")).toHaveValue(long);
-  expect(within(form).getByRole("combobox", { name: /^Motivos de devolución/ })).toHaveTextContent("Documento ilegible");
-  expect(within(form).getByRole("combobox", { name: /^Motivos de devolución/ })).toHaveTextContent("Falta firma");
-  expect(within(form).getByText("Último envío exitoso")).toBeVisible(); // consulted record kept
+  const toggle = screen.getByRole("button", {name:"Confirmación"});
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await user.type(screen.getByLabelText("Observación de la devolución"), "Borrador");
+  const summary = screen.getByRole("region", {name:"Confirmación"});
+  expect(summary).toHaveTextContent("Borrador");
+  expect(summary).toHaveTextContent("EPS Norte");
+  expect(summary).toHaveTextContent("Sin factura");
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(within(summary).queryByText("Borrador")).toBeNull();
+  await user.click(toggle);
+  expect(summary).toHaveTextContent("Borrador");
+  expect(api.createReturn).not.toHaveBeenCalled();
+});
+
+it.each([
+  {numero_factura:"F123", message:"Este registro ya está facturado. No es posible registrar una devolución."},
+  {soportes:[], message:"El registro no tiene soportes enviados que puedan ser revisados."},
+  {fecha_entrega_soportes:null, message:"El registro no tiene soportes enviados que puedan ser revisados."},
+])("blocks invalid lookup: $message", async ({message, ...state}) => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  vi.mocked(api.lookupReturnRecord).mockResolvedValue({...lookup,...state});
+  await user.click(screen.getByRole("button", {name:"Consultar"}));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole("button", {name:"Crear devolución"})).toBeDisabled();
   expect(api.createReturn).not.toHaveBeenCalled();
 });
 
@@ -368,8 +372,7 @@ it("prevents duplicate submissions while creating", async () => {
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
-  const confirmation = within(await screen.findByRole("dialog", { name: "Confirmar devolución" }));
+  const confirmation = within(screen.getByRole("dialog", { name: "Crear devolución" }));
   await user.dblClick(confirmation.getByRole("button", { name: "Crear devolución" }));
   expect(confirmation.getByRole("button", { name: "Registrando…" })).toBeDisabled();
   expect(api.createReturn).toHaveBeenCalledTimes(1);
@@ -401,8 +404,7 @@ it("validates general reasons and observation, then creates exactly one general 
   await user.clear(screen.getByLabelText("Observación de la devolución"));
   await user.type(screen.getByLabelText("Observación de la devolución"), " Revisar soportes ");
   await user.click(screen.getByRole("button", { name: "Crear devolución" }));
-  expect(api.createReturn).not.toHaveBeenCalled();
-  await user.click(await screen.findByRole("button", { name: "Crear devolución", description: "" }));
+
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m1", "m2"], observacion: "Revisar soportes" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -455,7 +457,6 @@ it("keeps the draft after failure and retries the same general payload", async (
  await user.type(screen.getByLabelText("Observación de la devolución"), "Ilegible");
  for (let attempt = 1; attempt <= 2; attempt++) {
    await user.click(screen.getByRole("button", {name:"Crear devolución"}));
-   await user.click(await screen.findByRole("button", {name:"Crear devolución", description:""}));
    await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(attempt));
    if (attempt === 1) expect(await screen.findByLabelText("Observación de la devolución")).toHaveValue("Ilegible");
  }
@@ -503,7 +504,7 @@ it("shows a long observation in the full-width confirmation with expand and coll
   await user.keyboard("{Escape}");
   const long = "Observación extensa ".repeat(30).trim();
   fireEvent.change(screen.getByLabelText("Observación de la devolución"), { target: { value: long } });
-  const summary = screen.getByRole("region", { name: "Confirmación de la devolución" });
+  const summary = screen.getByRole("region", { name: "Confirmación" });
   expect(within(summary).getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
   const text = within(summary).getByText(long);
   expect(text).toHaveClass("line-clamp-3");
@@ -544,7 +545,6 @@ it("removes a chosen reason from the options and submits only the remaining reas
   expect(screen.getByRole("button", { name: "Quitar Falta firma" })).toBeVisible();
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar firma");
   await user.click(screen.getByRole("button", { name: "Crear devolución" }));
-  await user.click(await screen.findByRole("button", { name: "Crear devolución", description: "" }));
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m2"], observacion: "Revisar firma" });
 });
