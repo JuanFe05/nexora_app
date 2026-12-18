@@ -359,6 +359,57 @@ def test_return_document_sequence_migration(settings: Settings, engine: Engine) 
         command.upgrade(config, "head")
 
 
+def test_return_preaudit_migration_backfills_legacy_returns(
+    settings: Settings, engine: Engine
+) -> None:
+    config = Config("alembic.ini")
+    config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
+    command.downgrade(config, "0021_billing_return_doc_sequence")
+    creator, record = uuid4(), uuid4()
+    try:
+        assert "estado_revision" not in {
+            c["name"] for c in inspect(engine).get_columns("devoluciones", schema=SCHEMA)
+        }
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
+                    "ciclo, motivo_general, estado, id_usuario_crea, id_usuario_asignado) "
+                    "VALUES (:id, 'ADMISION', :record, 1, 'legacy', 'PENDIENTE', :u, :u)"
+                ),
+                {"id": uuid4(), "record": record, "u": creator},
+            )
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT estado_revision, id_usuario_decide, fecha_decision, estado "
+                    "FROM billing.devoluciones WHERE id_registro = :r"
+                ),
+                {"r": record},
+            ).one()
+        assert row.estado_revision == "APROBADA" and row.estado == "PENDIENTE"
+        assert row.id_usuario_decide == creator and row.fecha_decision is not None
+        with engine.begin() as connection, pytest.raises(Exception, match="decision_coherente"):
+            connection.execute(
+                text(
+                    "UPDATE billing.devoluciones SET estado_revision = 'PENDIENTE_REVISION' "
+                    "WHERE id_registro = :r"
+                ),
+                {"r": record},
+            )
+        command.downgrade(config, "0021_billing_return_doc_sequence")
+        assert "estado_revision" not in {
+            c["name"] for c in inspect(engine).get_columns("devoluciones", schema=SCHEMA)
+        }
+    finally:
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM billing.devoluciones WHERE id_registro = :r"), {"r": record}
+            )
+
+
 def test_sync_run_status(conn: Connection) -> None:
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(
