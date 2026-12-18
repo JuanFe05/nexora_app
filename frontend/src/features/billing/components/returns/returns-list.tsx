@@ -68,6 +68,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   const kindItems = [{ value: ALL, label: "Todos" }, ...RECORD_KINDS];
 
   const columns: DataTableColumn<ReturnRow>[] = [
+    { id: "status", header: "Estado", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
     { id: "kind", header: "Tipo de registro", cell: row => row.tipo_registro === "ADMISION" ? "Admisión" : "Transacción" },
     { id: "number", header: detailed ? "Número" : "Número de admisión o transacción", cell: row => row.numero },
     ...(detailed ? [{ id: "invoice", header: "Número de factura", cell: (row: ReturnRow) => row.numero_factura ?? "—" }] : []),
@@ -82,7 +83,6 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
       { id: "resent", header: "Fecha de reenvío", cell: (row: ReturnRow) => formatDateTime(row.fecha_reenvio) },
       { id: "review", header: "Resultado revisión", cell: (row: ReturnRow) => (row as ReturnDetail).resultado_revision ?? "—" },
     ] : []),
-    { id: "status", header: "Estado", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
   ];
 
   // Same pattern in every tab: values stay on one line, the table container scrolls when space runs out.
