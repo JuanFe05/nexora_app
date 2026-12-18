@@ -97,7 +97,7 @@ class SupportService:
 
     @staticmethod
     def _unavailable(error: StorageUnavailableError) -> SupportError:
-        return SupportError(503, f"No se pudo acceder al almacenamiento. {error.report.message}")
+        return SupportError(503, "No fue posible guardar el archivo. Verifica la disponibilidad del almacenamiento.")
 
     async def _record(self, kind: Kind, record_id: UUID, *, lock: bool = False):
         record = await self._repo.find_record(kind, record_id=record_id, lock=lock)

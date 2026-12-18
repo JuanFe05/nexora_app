@@ -222,6 +222,7 @@ async def test_ineligible_record_and_unavailable_storage_reject(
     )
     unavailable = await send(client, admin, record, "admision", "HEV", PDF)
     assert unavailable.status_code == 503
+    assert "Verifica la disponibilidad del almacenamiento" in unavailable.text
     assert str(nas) not in unavailable.text
 
 
@@ -344,3 +345,41 @@ async def test_closed_source_status_only_blocks_admissions(client, admin, billin
     assert (
         await send(client, admin, transaction, "transaccion", "LDP", pdf("t"))
     ).status_code == 201
+
+
+async def _unbilled_rows(billing_db):
+    """Seed rows and clear the invoice numbers, since invoiced records are not eligible."""
+    await _operational_rows(billing_db)
+    await billing_db.execute(text("UPDATE billing.admisiones SET numero_factura = NULL"))
+
+
+def sized_pdf(size: int) -> bytes:
+    head, tail = b"%PDF-1.4\n", b"\n%%EOF\n"
+    return head + b"0" * (size - len(head) - len(tail)) + tail
+
+
+@pytest.mark.parametrize("size", [100 * 1024, 900 * 1024, 1024 * 1024, 3 * 1024 * 1024, 5 * 1024 * 1024])
+async def test_accepts_pdfs_up_to_exactly_5_mib(client, admin, billing_db, nas, size):
+    await _unbilled_rows(billing_db)
+    record = (await find(client, admin)).json()
+    assert record["limite_bytes"] == 5 * 1024 * 1024
+    response = await send(client, admin, record, "admision", "HEV", sized_pdf(size))
+    assert response.status_code == 201, response.text
+    stored = [p for p in nas.rglob("*") if p.is_file()]
+    assert [p.stat().st_size for p in stored] == [size]
+
+
+async def test_rejects_over_5_mib_and_empty_with_clear_messages(client, admin, billing_db, nas):
+    await _unbilled_rows(billing_db)
+    record = (await find(client, admin)).json()
+    big = await send(client, admin, record, "admision", "HEV", sized_pdf(5 * 1024 * 1024 + 1))
+    assert big.status_code == 413
+    assert big.json()["detail"] == "El archivo supera el tamaño máximo permitido de 5 MB."
+    empty = await send(client, admin, record, "admision", "HEV", b"")
+    assert (empty.status_code, empty.json()["detail"]) == (
+        422,
+        "El archivo está vacío y no puede procesarse.",
+    )
+    fake = await send(client, admin, record, "admision", "HEV", b"MZ %%EOF")
+    assert fake.json()["detail"] == "Solo se permiten archivos PDF."
+    assert [p for p in nas.rglob("*") if p.is_file()] == []

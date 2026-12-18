@@ -477,7 +477,8 @@ class ReturnService:
             ) from None
         except StorageUnavailableError as unavailable:
             raise ReturnError(
-                503, f"No se pudo acceder al almacenamiento. {unavailable.report.message}"
+                503,
+                "No fue posible guardar el archivo. Verifica la disponibilidad del almacenamiento.",
             ) from None
         except InvalidLocationError:
             raise ReturnError(

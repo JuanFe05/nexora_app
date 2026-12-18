@@ -374,11 +374,11 @@ async def _upload(
 ) -> dict[str, Any]:
     mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if mime != "application/pdf":
-        raise HTTPException(415, "Solo se aceptan archivos PDF (application/pdf).")
+        raise HTTPException(415, "Solo se permiten archivos PDF.")
     content = bytearray()
     async for block in request.stream():
         if len(content) + len(block) > service.max_bytes:
-            raise HTTPException(413, "El archivo supera el tamaño máximo permitido.")
+            raise HTTPException(413, f"El archivo supera el tamaño máximo permitido de {service.max_bytes // (1024 * 1024)} MB.")
         content.extend(block)
     try:
         result = await call(bytes(content))

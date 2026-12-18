@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     #: Opcional: servidores permitidos (vacio = cualquiera) y raices locales (vacio = solo UNC).
     storage_allowed_hosts: tuple[str, ...] = ()
     storage_local_roots: tuple[str, ...] = ()
-    billing_support_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
+    billing_support_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0, le=5 * 1024 * 1024)
 
     #: Sincronizacion de facturacion (worker independiente). La hora programada se interpreta
     #: siempre en `sync_timezone`. Se reconcilia el histórico por hash; el origen no expone

@@ -117,11 +117,11 @@ MAX_PDF_TAIL = 1024
 def validate_pdf(content: bytes, max_bytes: int) -> str | None:
     """Return a user-facing error for content that is not a real, non-empty PDF, else None."""
     if not content:
-        return "El archivo está vacío."
+        return "El archivo está vacío y no puede procesarse."
     if len(content) > max_bytes:
-        return f"El archivo supera el límite de {max_bytes // (1024 * 1024)} MB."
+        return f"El archivo supera el tamaño máximo permitido de {max_bytes // (1024 * 1024)} MB."
     if not content.startswith(b"%PDF-"):
-        return "El contenido no corresponde a un PDF válido."
+        return "Solo se permiten archivos PDF."
     if b"%%EOF" not in content[-MAX_PDF_TAIL:]:
-        return "El PDF está incompleto o dañado."
+        return "Solo se permiten archivos PDF."
     return None
