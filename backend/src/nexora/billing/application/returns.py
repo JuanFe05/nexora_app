@@ -613,7 +613,14 @@ class ReturnService:
         chain = [await self.detail(row.id, user_id, advisor=advisor)]
         current = row
         while current.previous_id is not None:
-            current = await self._load(current.previous_id, user_id, advisor=advisor)
+            previous = await self._repo.get(current.previous_id)
+            if previous is None:
+                break
+            current = previous
+            # An advisor never sees cycles that were not approved (or are not theirs), but the
+            # walk continues through them so the approved ones before them stay reachable.
+            if advisor and (current.review_status != "APROBADA" or current.assigned_to != user_id):
+                continue
             chain.append(await self.detail(current.id, user_id, advisor=advisor))
         return list(reversed(chain))
 
