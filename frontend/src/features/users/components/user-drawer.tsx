@@ -73,8 +73,8 @@ export function UserDrawer({ user, onClose, onSaved, onFailed }: {
     }
   }
 
-  return <FormDialog className="sm:max-w-3xl" open onOpenChange={open => { if (!open) onClose(); }} title={user ? `Editar usuario: ${user.nombre_usuario}` : "Nuevo usuario"} description={user ? "Edita la cuenta, los datos personales y el estado. Los accesos se gestionan desde el escudo." : "Los campos con * son obligatorios."} formId={formId} pending={pending} submitLabel={canSave ? "Guardar" : "Cerrar"}>
-    <form id={formId} ref={formRef} onSubmit={event => { void submit(event); }} noValidate onReset={resetPasswordPresentation} className="space-y-6 py-4">
+  return <FormDialog className="sm:max-w-[900px]" open onOpenChange={open => { if (!open) onClose(); }} title={user ? "Editar usuario" : "Nuevo usuario"} description="Los campos con * son obligatorios." formId={formId} pending={pending} submitDisabled={Object.values(errors).some(Boolean)} submitLabel={canSave ? "Guardar" : "Cerrar"}>
+    <form id={formId} ref={formRef} onSubmit={event => { void submit(event); }} noValidate onReset={resetPasswordPresentation} className="space-y-5 py-3">
       <fieldset disabled={pending} className="space-y-6">
         <UserFields values={values} errors={errors} editing={!!user} personalEditable={personalEditable} statusEditable={permissions.deactivate} evaluation={evaluation} showPasswordErrors={passwordTouched || !!errors.contrasena} onPasswordBlur={() => setPasswordTouched(true)} passwordsMatch={passwordsMatch} onPasswordsMatchChange={setPasswordsMatch} secretGeneration={secretGeneration} onPasswordChange={next => {
           setEvaluation(next);

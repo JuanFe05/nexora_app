@@ -50,7 +50,7 @@ describe("Usuarios", () => {
   it("uses a moderately wider responsive dialog and concise help", async () => {
     renderPage();
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
-    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-3xl", "max-w-[calc(100%-2rem)]");
+    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[900px]", "max-w-[calc(100%-2rem)]");
     expect(screen.getByLabelText(/^Contraseña/)).toHaveAccessibleDescription(/^Entre 6 y 24 caracteres\./);
     expect(screen.queryByText(/Solo se establece al crear/)).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
