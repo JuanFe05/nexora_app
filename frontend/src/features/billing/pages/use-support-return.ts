@@ -4,7 +4,7 @@ import { useToast } from "@/components/shared/toast/use-toast";
 import { ApiError } from "@/lib/http/api-error";
 import { getReturn, resendReturn, uploadReturnCorrection } from "../api/returns-api";
 import type { ReturnDetail, ReturnDocument } from "../return-types";
-import { supportTypesFor, validatePdf } from "../support-types";
+import { SUPPORT_MAX_BYTES, supportTypesFor, validatePdf } from "../support-types";
 import { errorMessage } from "../sync-format";
 
 export function useSupportReturn(id: string) {
@@ -27,7 +27,7 @@ export function useSupportReturn(id: string) {
   }, [id]);
   const editable = !submitted && (detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION");
   const [extraOthers, setExtraOthers] = useState<number[]>([]);
-  const limit = detail?.limite_bytes ?? 20 * 1024 * 1024;
+  const limit = detail?.limite_bytes ?? SUPPORT_MAX_BYTES;
   // Only files uploaded in THIS cycle count as received; the previous cycle's files live in the history.
   const cycleUploads = new Map<string, ReturnDocument>();
   for (const doc of detail?.documentos ?? []) if (doc.estado === "CORREGIDO" && doc.versiones.some(version => version.origen === "CORRECCION")) cycleUploads.set(`${doc.tipo_soporte}:${doc.consecutivo ?? 1}`, doc);

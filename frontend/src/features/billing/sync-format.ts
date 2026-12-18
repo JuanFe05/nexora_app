@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/http/api-error";
 import type { SyncEntity, SyncScope, SyncStatus } from "./sync-types";
 
 export const scopeLabels: Record<SyncScope, string> = {
@@ -29,6 +30,7 @@ export function formatScheduledTime(value: string) {
 }
 
 export function errorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.status === 413) return "El archivo supera el tamaño máximo permitido de 5 MB.";
   return error instanceof Error ? error.message : fallback;
 }
 

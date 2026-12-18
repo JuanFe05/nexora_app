@@ -67,6 +67,9 @@ export type SupportRecord = {
   soportes: StoredSupport[];
 };
 
+/** Uniform per-file limit for supports (5 MiB), shown to the user as 5 MB. */
+export const SUPPORT_MAX_BYTES = 5 * 1024 * 1024;
+
 export function formatSize(bytes: number) {
   const mb = bytes >= 1024 * 1024;
   const value = bytes / (mb ? 1024 * 1024 : 1024);
@@ -75,13 +78,13 @@ export function formatSize(bytes: number) {
 
 /** Real PDF check: declared MIME, non-empty, size limit and the `%PDF-` signature plus `%%EOF` tail. */
 export async function validatePdf(file: File, maxBytes: number): Promise<string | null> {
-  if (file.size === 0) return "El archivo está vacío.";
-  if (file.size > maxBytes) return `El archivo supera el límite de ${formatSize(maxBytes)}.`;
-  if (file.type && file.type !== "application/pdf") return "Solo se aceptan archivos PDF.";
+  if (file.size === 0) return "El archivo está vacío y no puede procesarse.";
+  if (file.size > maxBytes) return `El archivo supera el tamaño máximo permitido de ${formatSize(maxBytes)}.`;
+  if (file.type && file.type !== "application/pdf") return "Solo se permiten archivos PDF.";
   const head = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
-  if (head !== "%PDF-") return "El contenido no corresponde a un PDF válido.";
+  if (head !== "%PDF-") return "Solo se permiten archivos PDF.";
   const tail = new TextDecoder().decode(await file.slice(Math.max(0, file.size - 1024)).arrayBuffer());
-  if (!tail.includes("%%EOF")) return "El PDF está incompleto o dañado.";
+  if (!tail.includes("%%EOF")) return "Solo se permiten archivos PDF.";
   return null;
 }
 

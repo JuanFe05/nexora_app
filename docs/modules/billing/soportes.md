@@ -39,7 +39,7 @@ a la raíz, de modo que cambiar la raíz no modifica metadatos ni mueve archivos
 | PUT | `/storage` | `facturacion.almacenamiento.gestionar` |
 
 Validación de archivos en backend: `Content-Type: application/pdf`, no vacío, firma `%PDF-` y marca `%%EOF`,
-límite `NEXORA_BILLING_SUPPORT_MAX_BYTES` (20 MB por defecto), rechazo de duplicados por SHA-256.
+límite `NEXORA_BILLING_SUPPORT_MAX_BYTES` (5 MiB por defecto y máximo; se muestra como 5 MB), rechazo de duplicados por SHA-256.
 
 ## Almacenamiento físico (módulo `document_storage`)
 
@@ -90,3 +90,9 @@ por cualquier módulo; Billing solo decide cómo se nombran y organizan sus arch
 - `billing-worker` es la sincronización con el sistema de origen y no interviene en el envío de soportes.
 - Un valor guardado por versiones anteriores que no sea una ruta UNC válida (p. ej. `/mnt/...`) no se muestra como
   destino: la pantalla pide configurar una ruta de red.
+
+## Límite de carga: 5 MiB por archivo
+
+- Política única: PDF real (firma `%PDF-` y `%%EOF`), mayor que 0 bytes y hasta `5 * 1024 * 1024` bytes (se muestra como 5 MB). Se aplica en el frontend (`SUPPORT_MAX_BYTES`), en FastAPI (`NEXORA_BILLING_SUPPORT_MAX_BYTES`, tope 5 MiB) y en nginx.
+- Cada archivo viaja en su propia petición (cuerpo crudo `application/pdf`, no multipart), por lo que no existe un límite agregado: un envío múltiple son varias peticiones de hasta 5 MiB.
+- Causa del error con archivos > 1 MB: `location /api/` de `frontend/nginx.conf.template` no definía `client_max_body_size`, por lo que nginx aplicaba su valor por defecto de 1 MB y respondía 413 con HTML (el cliente lo mostraba como «No se pudo completar la solicitud.»). Ahora las rutas de carga de soportes y correcciones de devoluciones admiten hasta 6 MB de cuerpo (margen para que el backend responda con su mensaje exacto) y devuelven un 413 JSON.

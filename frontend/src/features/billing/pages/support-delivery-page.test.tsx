@@ -24,7 +24,7 @@ const record: SupportRecord = {
   id: "r1", tipo: "admision", numero: "79307", fecha: "2026-12-01T13:00:00Z", numero_factura: null, empresa: "EPS Norte",
   tipo_documento: "CC", numero_documento: "1059984442", paciente: "Sari Alegria", estado_origen: "ABIERTO",
   estado_gestion: "Pendiente", fecha_entrega_soportes: null, usuario_envia: null, elegible: true, motivo_no_elegible: null,
-  limite_bytes: 20 * 1024 * 1024, soportes: [],
+  limite_bytes: 5 * 1024 * 1024, soportes: [],
 };
 const pdf = (tag = "a", name = "hev.pdf") => new File([`%PDF-1.4 ${tag}\n%%EOF\n`], name, { type: "application/pdf" });
 
@@ -139,7 +139,7 @@ it("rejects a fake PDF per file and blocks sending", async () => {
   await search(user);
   await screen.findByRole("heading", { name: "Admisión 79307" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), new File(["PK zip"], "fake.pdf", { type: "application/pdf" }));
-  expect(await screen.findByText("El contenido no corresponde a un PDF válido.")).toBeVisible();
+  expect(await screen.findByText("Solo se permiten archivos PDF.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Quitar fake.pdf" }));
   expect(screen.queryByText("fake.pdf")).not.toBeInTheDocument();
