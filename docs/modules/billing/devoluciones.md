@@ -75,6 +75,24 @@ Detail includes `estado_origen` (the current source catalog status, or null), `l
 `0021_billing_return_document_sequence` persists sequences with range and uniqueness constraints.
 Permissions and editable statuses are unchanged.
 
+## Carpeta Devoluciones (consulta de solo lectura)
+
+Facturación mueve manualmente los PDF a `Devoluciones` dentro de la carpeta del registro.
+Registrar una devolución no crea carpetas ni mueve o escribe archivos. El detalle reconstruye
+`soportes_originales` con `disponible` y `ubicacion_actual`: primero consulta la ubicación registrada
+y después el mismo nombre en Devoluciones. Los originales ausentes no ofrecen acciones Ver.
+`documentos_devoluciones` contiene `nombre`, `tamano_bytes` y `ruta_relativa`; únicamente PDF
+regulares visibles (máximo 500), sin rutas físicas del servidor. No requiere migración.
+Si el almacenamiento no responde, el detalle sigue disponible (200), con
+`almacenamiento_disponible: false`, una alerta y sin enlaces a documentos.
+
+`GET /billing/returns/{id}/original-files/{support_id}` consulta un original disponible
+con los mismos permisos del detalle, sin exigir permisos adicionales de envío de soportes.
+`GET /billing/returns/{id}/folder-files/{name}` entrega un PDF inline solo si el nombre exacto
+aparece en el listado actual de Devoluciones; rechaza separadores y traversal. Requiere crear,
+corregir o preauditar; los asesores solo acceden a devoluciones aprobadas asignadas a ellos.
+Un documento ausente o retirado después de la consulta devuelve 404.
+
 ## Edición
 
 El auxiliar con `facturacion.devoluciones.crear` puede editar una devolución mediante

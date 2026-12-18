@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from nexora.document_storage.domain.location import InvalidLocationError, StorageLocation
+from nexora.document_storage.domain.ports import StoredFile
 
 
 class LocalOps:
@@ -38,6 +39,15 @@ class LocalOps:
     def dirs(self, path: str) -> list[str]:
         with os.scandir(path) as entries:
             return [e.name for e in entries if e.is_dir(follow_symlinks=False)]
+
+    def files(self, path: str) -> list[StoredFile]:
+        with os.scandir(path) as entries:
+            return [
+                StoredFile(e.name, e.stat(follow_symlinks=False).st_size)
+                for e in entries
+                if e.is_file(follow_symlinks=False)
+                and not (getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & 2)
+            ]
 
     def makedirs(self, path: str) -> None:
         os.makedirs(path, exist_ok=True)

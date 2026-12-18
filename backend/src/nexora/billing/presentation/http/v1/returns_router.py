@@ -322,6 +322,40 @@ async def detail(return_id: UUID, service: ServiceDep, principal: Anyone) -> dic
         raise _fail(error) from None
 
 
+@returns_router.get("/{return_id}/original-files/{support_id}", response_class=Response)
+async def original_file(
+    return_id: UUID, support_id: UUID, service: ServiceDep, principal: Anyone
+) -> Response:
+    from urllib.parse import quote
+
+    try:
+        content, name = await service.read_original_document(
+            return_id, support_id, principal.user.id, advisor=_is_advisor(principal)
+        )
+    except ReturnError as error:
+        raise _fail(error) from None
+    return Response(content, media_type="application/pdf", headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(name, safe='')}"
+    })
+
+
+@returns_router.get("/{return_id}/folder-files/{name}", response_class=Response)
+async def folder_file(
+    return_id: UUID, name: str, service: ServiceDep, principal: Anyone
+) -> Response:
+    from urllib.parse import quote
+
+    try:
+        content = await service.read_folder_document(
+            return_id, name, principal.user.id, advisor=_is_advisor(principal)
+        )
+    except ReturnError as error:
+        raise _fail(error) from None
+    return Response(content, media_type="application/pdf", headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(name, safe='')}"
+    })
+
+
 @returns_router.get("/{return_id}/history", summary="Todos los ciclos del registro")
 async def history(return_id: UUID, service: ServiceDep, principal: Anyone) -> list[Any]:
     try:

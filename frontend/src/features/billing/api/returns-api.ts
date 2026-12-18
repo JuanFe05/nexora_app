@@ -62,6 +62,14 @@ export function getReturnHistory(id: string, signal?: AbortSignal) {
   return httpClient.get<ReturnDetail[]>(`${base}/${id}/history`, { signal });
 }
 
+export function downloadReturnOriginalFile(returnId: string, supportId: string) {
+  return httpClient.getBlob(`${base}/${returnId}/original-files/${supportId}`);
+}
+
+export function downloadReturnFolderFile(returnId: string, name: string) {
+  return httpClient.getBlob(`${base}/${returnId}/folder-files/${encodeURIComponent(name)}`);
+}
+
 export function downloadReturnFile(returnId: string, versionId: string) {
   return httpClient.getBlob(`${base}/${returnId}/files/${versionId}`);
 }

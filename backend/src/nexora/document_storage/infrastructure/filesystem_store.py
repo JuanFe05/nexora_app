@@ -12,12 +12,17 @@ import socket
 import uuid
 from typing import Protocol
 
-from nexora.document_storage.domain.location import StorageLocation
+from nexora.document_storage.domain.location import (
+    InvalidLocationError,
+    StorageLocation,
+    check_segment,
+)
 from nexora.document_storage.domain.ports import (
     AccessReport,
     AccessStatus,
     DocumentExistsError,
     StorageUnavailableError,
+    StoredFile,
 )
 
 MAX_FOLDERS = 500
@@ -54,6 +59,7 @@ class FsOps(Protocol):
     def is_dir(self, path: str) -> bool: ...
     def exists(self, path: str) -> bool: ...
     def dirs(self, path: str) -> list[str]: ...
+    def files(self, path: str) -> list[StoredFile]: ...
     def makedirs(self, path: str) -> None: ...
     def write_new(self, path: str, content: bytes) -> None: ...
     def rename(self, src: str, dst: str, *, overwrite: bool) -> None: ...
@@ -151,6 +157,30 @@ class FilesystemDocumentStore:
             raise StorageUnavailableError(report_for(exc)) from exc
         visible = [n for n in names if not n.startswith((".", "$"))]
         return sorted(visible, key=str.casefold)[:MAX_FOLDERS]
+
+    def list_files(
+        self, location: StorageLocation, folder_segments: tuple[str, ...]
+    ) -> list[StoredFile]:
+        for segment in folder_segments:
+            check_segment(segment)
+        try:
+            if not self._ops.is_dir(self._ops.path(location, ())):
+                raise FileNotFoundError()
+            try:
+                files = self._ops.files(self._ops.path(location, folder_segments))
+            except FileNotFoundError:
+                return []
+        except OSError as exc:
+            raise StorageUnavailableError(report_for(exc)) from exc
+        visible = []
+        for entry in files:
+            try:
+                check_segment(entry.name)
+            except InvalidLocationError:
+                continue
+            if not entry.name.startswith((".", "$")) and entry.name.lower().endswith(".pdf"):
+                visible.append(entry)
+        return sorted(visible, key=lambda entry: entry.name.casefold())[:MAX_FOLDERS]
 
     def exists(self, location: StorageLocation, segments: tuple[str, ...]) -> bool:
         try:

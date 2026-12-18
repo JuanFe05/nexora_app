@@ -42,12 +42,22 @@ class DocumentExistsError(OSError):
     """A document already exists at the target and overwriting was not requested."""
 
 
+@dataclass(frozen=True)
+class StoredFile:
+    name: str
+    size_bytes: int
+
+
 class DocumentStore(Protocol):
     """Physical storage. Blocking calls: run them in a worker thread from async code."""
 
     def check(self, location: StorageLocation) -> AccessReport: ...
 
     def list_folders(self, location: StorageLocation) -> list[str]: ...
+
+    def list_files(
+        self, location: StorageLocation, folder_segments: tuple[str, ...]
+    ) -> list[StoredFile]: ...
 
     def exists(self, location: StorageLocation, segments: tuple[str, ...]) -> bool: ...
 

@@ -26,6 +26,7 @@ from nexora.document_storage.domain.ports import (
     AccessStatus,
     DocumentStore,
     StorageUnavailableError,
+    StoredFile,
 )
 
 
@@ -122,6 +123,11 @@ class DocumentStorageService:
 
     def list_folders(self, location: StorageLocation) -> list[str]:
         return self._store(location).list_folders(location)
+
+    def list_files(
+        self, location: StorageLocation, folder_segments: tuple[str, ...]
+    ) -> list[StoredFile]:
+        return self._store(location).list_files(location, folder_segments)
 
     def exists(self, location: StorageLocation, relative: tuple[str, ...]) -> bool:
         return self._store(location).exists(location, relative)

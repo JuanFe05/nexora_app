@@ -109,7 +109,9 @@ export type UpdateReturnInput = { motivos?: string[]; observacion?: string; id_a
 export type ReturnDetail = ReturnRow & {
   puede_revisar?: boolean;
   bloqueada_para_creador?: boolean;
-  documentos_devoluciones?: { id?: string; nombre_archivo: string }[];
+  almacenamiento_disponible?: boolean;
+  soportes_originales?: (ReturnSupport & { id_version?: string; disponible: boolean; ubicacion_actual: string | null })[];
+  documentos_devoluciones?: { nombre: string; tamano_bytes: number; ruta_relativa: string }[];
   estado_origen?: string | null;
   limite_bytes?: number;
   id_asignado?: string;

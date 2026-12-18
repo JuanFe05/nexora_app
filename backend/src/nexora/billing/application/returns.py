@@ -26,7 +26,12 @@ from nexora.billing.application.storage import (
 from nexora.billing.application.supports import REQUIRED_SUPPORTS, SUPPORTS_BY_KIND
 from nexora.billing.infrastructure.repositories.returns import ACTIVE, ReturnRepository
 from nexora.billing.infrastructure.repositories.supports import KINDS, Kind
-from nexora.document_storage.domain.location import InvalidLocationError, StorageLocation
+from nexora.document_storage.domain.location import (
+    InvalidLocationError,
+    StorageLocation,
+    check_segment,
+    relative_segments,
+)
 from nexora.document_storage.domain.ports import DocumentExistsError, StorageUnavailableError
 
 if TYPE_CHECKING:
@@ -455,6 +460,7 @@ class ReturnService:
         record = await self._supports.find_record(kind, record_id=row.record_id)
         return {
             **head,
+            **await self.folder_documents(return_id, user_id, advisor=advisor),
             "estado_origen": record.get("estado_origen") if record else None,
             "limite_bytes": self.max_bytes,
             "motivos": [
@@ -496,6 +502,108 @@ class ReturnService:
             ],
             "eventos": await self._repo.events(return_id),
         }
+
+    async def folder_documents(
+        self, return_id: UUID, user_id: UUID, *, advisor: bool
+    ) -> dict[str, Any]:
+        row = await self._load(return_id, user_id, advisor=advisor)
+        kind = KIND_BY_RECORD_TYPE[row.record_type]
+        record = await self._supports.find_record(kind, record_id=row.record_id)
+        originals = []
+        for summary in await self._supports.list_supports(kind, row.record_id):
+            support = await self._supports.get_support(kind, row.record_id, summary["id"])
+            if support is not None:
+                originals.append((summary, support.relative_path))
+        documents = await self._repo.documents(return_id)
+        versions = await self._repo.versions([d.id for d in documents])
+        snapshots = {v.document_id: v for v in versions if v.origin == "ORIGINAL"}
+        for document in documents:
+            version = snapshots.get(document.id)
+            if version is None:
+                continue
+            originals = [(s, p) for s, p in originals if s["id"] != document.support_id]
+            originals.append(({
+                "id": document.support_id or version.id,
+                "id_version": version.id,
+                "tipo_soporte": document.support_type,
+                "consecutivo": document.sequence,
+                "nombre_archivo": version.file_name,
+                "fecha_envio": version.at,
+                "usuario_envia": None,
+                "estado": "Enviado",
+            }, version.relative_path))
+        result = {
+            "soportes_originales": [
+                {**s, "disponible": False, "ubicacion_actual": None} for s, _ in originals
+            ],
+            "documentos_devoluciones": [],
+            "almacenamiento_disponible": False,
+        }
+        try:
+            location = self._location()
+            if record is None:
+                return result
+            folder = (*record_folder(
+                self._patterns, kind.slug, str(record["empresa"]), str(record["numero"])
+            ), "Devoluciones")
+            files = await asyncio.to_thread(self._storage.list_files, location, folder)
+            names = {f.name for f in files}
+            for entry, (_, relative) in zip(result["soportes_originales"], originals, strict=True):
+                segments = relative_segments(relative)
+                # Listing the parent checks for a regular PDF, not merely a directory/symlink.
+                present = await asyncio.to_thread(self._storage.list_files, location, segments[:-1])
+                if any(f.name == segments[-1] for f in present):
+                    entry.update(disponible=True, ubicacion_actual=relative)
+                elif segments[-1] in names:
+                    entry.update(
+                        disponible=True, ubicacion_actual="/".join((*folder, segments[-1]))
+                    )
+            result["documentos_devoluciones"] = [
+                {"nombre": f.name, "tamano_bytes": f.size_bytes,
+                 "ruta_relativa": "/".join((*folder, f.name))}
+                for f in files
+            ]
+            result["almacenamiento_disponible"] = True
+        except (ReturnError, InvalidLocationError, StorageUnavailableError):
+            for entry in result["soportes_originales"]:
+                entry.update(disponible=False, ubicacion_actual=None)
+        return result
+
+    async def read_original_document(
+        self, return_id: UUID, support_id: UUID, user_id: UUID, *, advisor: bool
+    ) -> tuple[bytes, str]:
+        detail = await self.folder_documents(return_id, user_id, advisor=advisor)
+        document = next(
+            (s for s in detail["soportes_originales"] if s["id"] == support_id), None
+        )
+        if document is None or not document["disponible"]:
+            raise ReturnError(404, "Archivo no encontrado.")
+        try:
+            content = await asyncio.to_thread(
+                self._storage.read, self._location(), document["ubicacion_actual"]
+            )
+        except (InvalidLocationError, StorageUnavailableError):
+            raise ReturnError(404, "Archivo no encontrado.") from None
+        return content, document["nombre_archivo"]
+
+    async def read_folder_document(
+        self, return_id: UUID, name: str, user_id: UUID, *, advisor: bool
+    ) -> bytes:
+        try:
+            check_segment(name)
+            if ".." in name:
+                raise InvalidLocationError("Nombre no válido.")
+            detail = await self.folder_documents(return_id, user_id, advisor=advisor)
+            document = next(
+                (d for d in detail["documentos_devoluciones"] if d["nombre"] == name), None
+            )
+            if document is None:
+                raise ReturnError(404, "Archivo no encontrado.")
+            return await asyncio.to_thread(
+                self._storage.read, self._location(), document["ruta_relativa"]
+            )
+        except (InvalidLocationError, StorageUnavailableError):
+            raise ReturnError(404, "Archivo no encontrado.") from None
 
     async def history(
         self, return_id: UUID, user_id: UUID, *, advisor: bool

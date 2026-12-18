@@ -10,7 +10,7 @@ import * as api from "../../api/returns-api";
 import type { ReturnDetail } from "../../return-types";
 let permissions: string[];
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission: (p: string) => permissions.includes(p) }) }));
-vi.mock("../../api/returns-api", async original => ({ ...await original<typeof api>(), getReturn: vi.fn(), approve: vi.fn(), rejectNoProcede: vi.fn(), cancel: vi.fn(), editReview: vi.fn(), listReturnReasons: vi.fn() }));
+vi.mock("../../api/returns-api", async original => ({ ...await original<typeof api>(), getReturn: vi.fn(), downloadReturnFolderFile: vi.fn(), approve: vi.fn(), rejectNoProcede: vi.fn(), cancel: vi.fn(), editReview: vi.fn(), listReturnReasons: vi.fn() }));
 const detail = { id: "d1", estado: "PENDIENTE", estado_revision: "PENDIENTE_REVISION", puede_revisar: true, bloqueada_para_creador: false, documentos: [], eventos: [], motivos: [], creada_por: "Auxiliar", fecha_creacion: "2026-01-01", numero: "123" } as unknown as ReturnDetail;
 const changed = vi.fn();
 beforeEach(() => { permissions = ["aprobar", "rechazar", "cancelar"].map(p => `facturacion.devoluciones.${p}`); vi.mocked(api.getReturn).mockResolvedValue(detail); });
@@ -22,6 +22,34 @@ it("renders all seven sections and safe folder empty state", async () => {
   expect(screen.getAllByRole("heading", { level: 3 }).filter(h => /^[1-7] /.test(h.textContent ?? ""))).toHaveLength(7);
   expect(screen.getByText("Aún no hay documentos en la carpeta Devoluciones.")).toBeVisible();
   expect(screen.queryByRole("link")).toBeNull();
+});
+it("shows only available original and folder document actions", async () => {
+  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: true,
+    soportes_originales: [
+      { id: "s1", nombre_archivo: "moved.pdf", disponible: true, ubicacion_actual: "EPS/Admisiones/123/Devoluciones/moved.pdf" },
+      { id: "s2", nombre_archivo: "missing.pdf", disponible: false, ubicacion_actual: null },
+    ] as ReturnDetail["soportes_originales"],
+    documentos_devoluciones: [{ nombre: "moved.pdf", tamano_bytes: 10, ruta_relativa: "EPS/Admisiones/123/Devoluciones/moved.pdf" }],
+  });
+  vi.mocked(api.downloadReturnFolderFile).mockResolvedValue(new Blob());
+  URL.createObjectURL = vi.fn(() => "blob:pdf");
+  URL.revokeObjectURL = vi.fn();
+  const open = vi.spyOn(window, "open").mockImplementation(() => null);
+  mount();
+  expect(await screen.findByText("Movido a Devoluciones/moved.pdf")).toBeVisible();
+  expect(screen.getByText("No disponible en el almacenamiento")).toBeVisible();
+  const buttons = screen.getAllByRole("button", { name: "Ver" });
+  expect(buttons).toHaveLength(2);
+  await userEvent.click(buttons[0]);
+  expect(api.downloadReturnFolderFile).toHaveBeenCalledWith("d1", "moved.pdf");
+  expect(open).toHaveBeenCalled();
+  open.mockRestore();
+});
+it("suppresses document actions when storage is unavailable", async () => {
+  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: false });
+  mount();
+  expect(await screen.findByText("No fue posible consultar el almacenamiento. Verifica su disponibilidad.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Ver" })).toBeNull();
 });
 it("hides decision actions without matching permissions", async () => {
   permissions = []; mount();

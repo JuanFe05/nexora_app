@@ -15,6 +15,7 @@ import smbclient  # type: ignore[import-untyped]
 from smbprotocol.exceptions import SMBOSError  # type: ignore[import-untyped]
 
 from nexora.document_storage.domain.location import StorageLocation
+from nexora.document_storage.domain.ports import StoredFile
 
 
 class SmbOps:
@@ -63,6 +64,14 @@ class SmbOps:
 
     def dirs(self, path: str) -> list[str]:
         return [e.name for e in smbclient.scandir(path, **self._kw(path)) if e.is_dir()]
+
+    def files(self, path: str) -> list[StoredFile]:
+        return [
+            StoredFile(e.name, e.stat(follow_symlinks=False).st_size)
+            for e in smbclient.scandir(path, **self._kw(path))
+            if e.is_file(follow_symlinks=False)
+            and not (getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & 2)
+        ]
 
     def makedirs(self, path: str) -> None:
         smbclient.makedirs(path, exist_ok=True, **self._kw(path))
