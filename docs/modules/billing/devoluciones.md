@@ -47,7 +47,7 @@ La devolución es **general**: pertenece a la admisión o transacción completa,
    Motivos de devolución y Confirmación de la devolución. Se eligen uno o varios motivos del catálogo
    (sin repetir) y se escribe la «Observación de la devolución» (obligatoria, sin texto en blanco).
 3. `POST /billing/returns` con `{tipo, id_registro, motivos[], observacion}` crea un único ciclo, asigna al
-   asesor del último envío (`id_usuario_envia`), lo deja en `PENDIENTE` y le genera una notificación.
+   asesor del último envío (`id_usuario_envia`), lo deja en `PENDIENTE` con revisión `PENDIENTE_REVISION`, sin avisar al asesor.
    FastAPI repite todas las validaciones (422 sin motivos, motivos repetidos o inválidos, observación vacía).
 4. El asesor abre la devolución, revisa motivos, observación y los soportes actuales del registro, y
    reemplaza solo los que necesite (`POST /billing/returns/{id}/files?soporte=<TIPO>&nombre=<archivo>`,
@@ -203,3 +203,23 @@ y `billing.devoluciones_transacciones`, reemplazadas por `billing.devoluciones*`
 Aborta si alguna contiene filas e informa tabla y cantidad; no elimina datos silenciosamente.
 El downgrade recrea las dos tablas vacías, sin restaurar datos. Los catálogos
 `estados_devoluciones` y `motivos_devoluciones` se conservan para Catálogos y el modelo vigente.
+
+## Preauditoría
+
+El registro queda en `PENDIENTE_REVISION` y notifica a los usuarios con permiso efectivo
+`facturacion.devoluciones.preauditar`, excepto al creador. La vista `por_revisar`
+excluye las propias devoluciones; admite filtro `creada_por` (o `created_by`).
+El creador nunca revisa su propia devolución ni modifica después sus motivos u observación.
+
+- `PATCH /billing/returns/{id}/review`: permiso `facturacion.devoluciones.editar`;
+  motivos y observación, sin reasignación; auditoría con valores anteriores y nuevos.
+- `POST /billing/returns/{id}/approve`: permiso `facturacion.devoluciones.aprobar`;
+  revalida elegibilidad y cambia a `APROBADA`. Solo entonces se notifica al asesor y
+  el estado mostrado pasa a Devuelto (sin modificar el estado almacenado).
+- `POST /billing/returns/{id}/no-procede`: permiso `facturacion.devoluciones.rechazar`.
+- `POST /billing/returns/{id}/cancel`: permiso `facturacion.devoluciones.cancelar`.
+
+Las últimas dos acciones requieren `{observacion}` no vacía, registran `NO_PROCEDE`
+o `CANCELADA`, notifican al creador y conservan historial sin contactar al asesor.
+Todas las decisiones guardan usuario y fecha y requieren un revisor distinto al creador.
+Los asesores solo pueden consultar y corregir ciclos aprobados asignados a su usuario.

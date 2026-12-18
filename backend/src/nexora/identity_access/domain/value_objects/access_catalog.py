@@ -122,6 +122,11 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("devoluciones.reasignar", "Reasignar devoluciones"),
     _facturacion("devoluciones.crear", "Crear y revisar devoluciones documentales"),
     _facturacion("devoluciones.corregir", "Corregir y reenviar devoluciones asignadas"),
+    _facturacion("devoluciones.preauditar", "Consultar la bandeja y el detalle de preauditoria"),
+    _facturacion("devoluciones.editar", "Editar motivos y observaciones durante la preauditoria"),
+    _facturacion("devoluciones.aprobar", "Aprobar devoluciones en preauditoria"),
+    _facturacion("devoluciones.rechazar", "Marcar devoluciones como no proceden"),
+    _facturacion("devoluciones.cancelar", "Cancelar devoluciones en preauditoria"),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
     _facturacion("catalogos.ver", "Consultar catalogos de facturacion"),
     _facturacion("catalogos.gestionar", "Administrar catalogos propios de facturacion"),
@@ -133,7 +138,14 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
 #: Las excepciones individuales (p. ej. `facturacion.devoluciones.gestionar` para UN auxiliar)
 #: NO se modelan con roles nuevos: se otorgan en `permiso_usuario`.
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
-    SystemRole.COOR_FACTURACION: ("facturacion.sync.manual",),
+    SystemRole.COOR_FACTURACION: (
+        "facturacion.sync.manual",
+        "facturacion.devoluciones.preauditar",
+        "facturacion.devoluciones.editar",
+        "facturacion.devoluciones.aprobar",
+        "facturacion.devoluciones.rechazar",
+        "facturacion.devoluciones.cancelar",
+    ),
     SystemRole.AUX_FACTURACION: ("facturacion.devoluciones.crear",),
     SystemRole.COOR_ASESORES: ("facturacion.devoluciones.corregir",),
     SystemRole.AUX_ASESORES: ("facturacion.devoluciones.corregir",),

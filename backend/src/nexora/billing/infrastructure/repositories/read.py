@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import Select, func, insert, or_, select
+from sqlalchemy import Select, case, func, insert, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -142,7 +142,7 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
     )
     record_type = "ADMISION" if model is AdmissionModel else "TRANSACCION"
     latest_return = (
-        select(ReturnModel.status)
+        select(case((ReturnModel.review_status == "APROBADA", ReturnModel.status), else_=None))
         .where(ReturnModel.record_type == record_type, ReturnModel.record_id == model.id)
         .order_by(ReturnModel.cycle.desc())
         .limit(1)

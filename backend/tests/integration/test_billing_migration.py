@@ -439,7 +439,7 @@ def test_drop_legacy_returns(
         command.upgrade(config, "head")
     with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0021_billing_return_doc_sequence"
+            "0022_billing_return_preaudit"
         )
     assert {"estados_devoluciones", "motivos_devoluciones"} <= set(
         inspect(engine).get_table_names(schema=SCHEMA)

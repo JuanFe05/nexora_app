@@ -31,6 +31,7 @@ ACTIVE = ("PENDIENTE", "EN_GESTION", "REENVIADA")
 FINISHED = ("ACEPTADA", "CERRADA")
 #: Views of the list: who looks at it and which statuses it shows.
 VIEWS = {
+    "por_revisar": ACTIVE,
     "creadas": ACTIVE,
     "historial": FINISHED,
     "mias": ("PENDIENTE", "EN_GESTION"),
@@ -41,6 +42,8 @@ VIEWS = {
 @dataclass(frozen=True)
 class ReturnFilters:
     view: str
+    created_by: UUID | None = None
+    exclude_created_by: UUID | None = None
     record_type: str | None = None
     number: str | None = None
     status: str | None = None
@@ -78,6 +81,35 @@ class ReturnRepository:
                 if len(result) == 200:
                     break
         return result
+
+    async def preauditors(self) -> list[UUID]:
+        from nexora.identity_access.infrastructure.persistence.models import UserModel
+        from nexora.identity_access.infrastructure.persistence.repositories import (
+            SqlAlchemyAccessRepository,
+        )
+
+        access = SqlAlchemyAccessRepository(self._session)
+        users = ((await self._session.execute(select(UserModel.id).where(
+            UserModel.status == "activo"))).scalars())
+        result = []
+        for user_id in users:
+            _, permissions = await access.effective_access(user_id)
+            if "facturacion.devoluciones.preauditar" in permissions:
+                result.append(user_id)
+        return result
+
+    @staticmethod
+    def _view(view):
+        pending = ReturnModel.review_status == "PENDIENTE_REVISION"
+        approved = ReturnModel.review_status == "APROBADA"
+        if view == "por_revisar":
+            return pending
+        if view == "creadas":
+            return or_(pending, and_(approved, ReturnModel.status.in_(ACTIVE)))
+        if view == "historial":
+            return or_(and_(approved, ReturnModel.status.in_(FINISHED)),
+                       ReturnModel.review_status.in_(("NO_PROCEDE", "CANCELADA")))
+        return and_(approved, ReturnModel.status.in_(VIEWS[view]))
 
     async def user_name(self, user_id: UUID) -> str:
         return (await self._session.execute(select(user_display_name(user_id)))).scalar_one()
@@ -238,6 +270,16 @@ class ReturnRepository:
                 ReturnModel.record_id.label("id_registro"),
                 ReturnModel.cycle.label("ciclo"),
                 ReturnModel.status.label("estado"),
+                ReturnModel.review_status.label("estado_revision"),
+                ReturnModel.created_by.label("id_creador"),
+                ReturnModel.created_by.label("creada_por_id"),
+                ReturnModel.decision_at.label("fecha_decision"),
+                ReturnModel.decision_note.label("observacion_decision"),
+                ReturnModel.decision_by.label("id_decide"),
+                user_display_name(ReturnModel.decision_by).label("decidida_por"),
+                (select(func.count()).select_from(ReturnReasonLinkModel)
+                 .where(ReturnReasonLinkModel.return_id == ReturnModel.id)
+                 .correlate(ReturnModel).scalar_subquery()).label("cantidad_motivos"),
                 ReturnModel.general_reason.label("motivo_general"),
                 ReturnModel.created_at.label("fecha_creacion"),
                 ReturnModel.resent_at.label("fecha_reenvio"),
@@ -269,10 +311,13 @@ class ReturnRepository:
         self, filters: ReturnFilters, *, limit: int, offset: int
     ) -> tuple[list[dict[str, Any]], int]:
         query, number = self._joined()
-        statuses = (filters.status,) if filters.status else VIEWS[filters.view]
-        if filters.status and filters.status not in VIEWS[filters.view]:
-            return [], 0
-        query = query.where(ReturnModel.status.in_(statuses))
+        query = query.where(self._view(filters.view))
+        if filters.status:
+            query = query.where(ReturnModel.status == filters.status)
+        if filters.created_by:
+            query = query.where(ReturnModel.created_by == filters.created_by)
+        if filters.exclude_created_by:
+            query = query.where(ReturnModel.created_by != filters.exclude_created_by)
         if filters.record_type:
             query = query.where(ReturnModel.record_type == filters.record_type)
         if filters.number:
@@ -305,16 +350,17 @@ class ReturnRepository:
             row.pop("_total")
         return rows, total
 
-    async def counts(self, *, only_assigned_to: UUID | None = None) -> dict[str, int]:
-        """Unfiltered workload per view (a view is a fixed set of statuses)."""
-        query = select(ReturnModel.status, func.count()).group_by(ReturnModel.status)
-        if only_assigned_to:
-            query = query.where(ReturnModel.assigned_to == only_assigned_to)
-        by_status = dict((await self._session.execute(query)).all())
-        return {
-            view: sum(by_status.get(s, 0) for s in statuses)
-            for view, statuses in VIEWS.items()
-        }
+    async def counts(self, *, only_assigned_to: UUID | None = None,
+        exclude_created_by: UUID | None = None) -> dict[str, int]:
+        result = {}
+        for view in VIEWS:
+            query = select(func.count()).select_from(ReturnModel).where(self._view(view))
+            if only_assigned_to:
+                query = query.where(ReturnModel.assigned_to == only_assigned_to)
+            if view == "por_revisar" and exclude_created_by:
+                query = query.where(ReturnModel.created_by != exclude_created_by)
+            result[view] = (await self._session.execute(query)).scalar_one()
+        return result
 
     async def advisors(self) -> list[dict[str, Any]]:
         """Distinct responsible users of existing returns, for the supervisor filter."""
@@ -347,6 +393,7 @@ class ReturnRepository:
                 .select_from(ReturnModel)
                 .where(
                     ReturnModel.assigned_to == user_id,
+                    ReturnModel.review_status == "APROBADA",
                     or_(ReturnModel.status == "PENDIENTE", ReturnModel.status == "EN_GESTION"),
                 )
             )

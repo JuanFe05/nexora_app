@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
@@ -17,6 +17,7 @@ from tests.integration.test_billing_returns_api import (
     billing_db,
     create,
     create_body,
+    complete_cycle,
     people,
     upload,
     world,
@@ -27,7 +28,7 @@ __all__ = ["admin", "billing_db", "committed_billing_requests", "nas", "people",
 
 
 async def test_concurrent_create_commits_one_return_notification_and_event_set(
-    client, world, people, billing_db, committed_billing_requests,
+    client, world, people, billing_db, committed_billing_requests, admin,
 ):
     body = create_body(world)
     async with committed_billing_requests() as backend_pids:
@@ -47,26 +48,65 @@ async def test_concurrent_create_commits_one_return_notification_and_event_set(
     returns = (await client.get(RETURNS, headers=world["aux"])).json()
     assert returns["total"] == 1
     assert [r["id"] for r in returns["items"]] == [return_id]
-    notices = (await client.get(NOTICES, headers=world["adv"])).json()
+    assert (await client.get(NOTICES, headers=world["adv"])).json() == {
+        "no_leidas": 0, "items": [],
+    }
+    reviewer_id = UUID((await client.get(
+        "/api/v1/auth/me", headers=world["reviewer"]
+    )).json()["usuario"]["id"])
+    notices = (await client.get(NOTICES, headers=world["reviewer"])).json()
     assert notices["no_leidas"] == 1 and len(notices["items"]) == 1
+    assert notices["items"][0]["tipo"] == "DEVOLUCION_POR_REVISAR"
     notice = notices["items"][0]
-    assert notice["datos"]["id_devolucion"] == return_id
+    assert notice["ruta"].endswith(return_id)
     assert (await client.get(NOTICES, headers=world["other"])).json() == {
         "no_leidas": 0, "items": [],
     }
     # The setup transaction is committed: this independent read sees durable rows,
     # including every recipient, rather than only the current user's replay window.
     events = (await billing_db.execute(text(
-        "SELECT tipo, id_usuario, alcance, datos FROM billing.eventos_tiempo_real "
+        "SELECT id, tipo, id_usuario, alcance, datos FROM billing.eventos_tiempo_real "
         "WHERE datos->>'id_devolucion' = :id ORDER BY id"
     ), {"id": return_id})).mappings().all()
-    assert [(e["tipo"], e["id_usuario"], e["alcance"]) for e in events] == [
+    admin_id = UUID((await client.get(
+        "/api/v1/auth/me", headers=admin
+    )).json()["usuario"]["id"])
+    assert [e["tipo"] for e in events] == [
+        "notification.created", "notification.created", "return.created"
+    ]
+    assert {e["id_usuario"] for e in events[:2]} == {admin_id, reviewer_id}
+    assert [e["alcance"] for e in events] == [None, None, "AUXILIAR"]
+    assert events[-1]["id_usuario"] is None
+    admin_notices = (await client.get(NOTICES, headers=admin)).json()
+    assert admin_notices["no_leidas"] == len(admin_notices["items"]) == 1
+    assert admin_notices["items"][0]["tipo"] == "DEVOLUCION_POR_REVISAR"
+    assert (await client.get(NOTICES, headers=world["aux"])).json() == {
+        "no_leidas": 0, "items": [],
+    }
+    notifications = (await billing_db.execute(text(
+        "SELECT id_usuario, datos FROM billing.eventos_tiempo_real "
+        "WHERE tipo = 'notification.created' ORDER BY id"
+    ))).mappings().all()
+    assert len(notifications) == 2
+    assert {e["id_usuario"] for e in notifications} == {admin_id, reviewer_id}
+    assert {e["datos"]["id_notificacion"] for e in notifications} == {
+        notice["id"], admin_notices["items"][0]["id"],
+    }
+    approved = await client.post(f"{RETURNS}/{return_id}/approve", headers=world["reviewer"])
+    assert approved.status_code == 200, approved.text
+    approved_events = (await billing_db.execute(text(
+        "SELECT tipo, id_usuario, alcance FROM billing.eventos_tiempo_real "
+        "WHERE id > :cursor ORDER BY id"
+    ), {"cursor": events[-1]["id"]})).mappings().all()
+    assert [(e["tipo"], e["id_usuario"], e["alcance"]) for e in approved_events] == [
         ("notification.created", people[2], None),
         ("return.created", people[2], None),
         ("return.created", None, "AUXILIAR"),
         ("return.assigned", people[2], None),
     ]
-    assert events[0]["datos"]["id_notificacion"] == notice["id"]
+    advisor_notices = (await client.get(NOTICES, headers=world["adv"])).json()
+    assert advisor_notices["no_leidas"] == len(advisor_notices["items"]) == 1
+    assert advisor_notices["items"][0]["datos"]["id_devolucion"] == return_id
     assert all(e["datos"]["ciclo"] == 1 for e in events)
 
 
@@ -116,14 +156,22 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
     sub = broker.subscribe(user_id, False)
     auxiliary = broker.subscribe(uuid4(), True)
     other = broker.subscribe(uuid4(), False)
-    return_id = await create(client, world)
+    registered = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert registered.status_code == 201, registered.text
+    return_id = registered.json()["id"]
+    assert await broker.replay(billing_db, sub, 0) == []
+    assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, 0)] == [
+        "return.created"
+    ]
+    approved = await client.post(f"{RETURNS}/{return_id}/approve", headers=world["reviewer"])
+    assert approved.status_code == 200, approved.text
     await broker.poll_once()
     initial = await broker.replay(billing_db, sub, 0)
     assert [r["tipo"] for r in initial] == [
         "notification.created", "return.created", "return.assigned"
     ]
     assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, 0)] == [
-        "return.created"
+        "return.created", "return.created"
     ]
     assert await broker.replay(billing_db, other, 0) == []
     cursor = initial[-1]["id"]
@@ -131,6 +179,7 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
     assert (
         await upload(client, world, return_id, {"tipo_soporte": "HEV"}, pdf("fix"))
     ).status_code == 201
+    await complete_cycle(client, world, return_id)
     assert (
         await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
     ).status_code == 200
@@ -167,13 +216,12 @@ async def test_edit_and_reassign_event_recipients(client, world, billing_db, peo
     creator = broker.subscribe(people[0], False)
     auxiliary = broker.subscribe(uuid4(), True)
     target = (await client.get("/api/v1/auth/me", headers=world["other"])).json()["usuario"]["id"]
-    from uuid import UUID
 
     new = broker.subscribe(UUID(target), False)
     unrelated = broker.subscribe(uuid4(), False)
     return_id = await create(client, world)
     cursor = (await broker.replay(billing_db, old, 0))[-1]["id"]
-    response = await client.patch(f"{RETURNS}/{return_id}", headers=world["aux"],
+    response = await client.patch(f"{RETURNS}/{return_id}", headers=world["reviewer"],
                                   json={"observacion": "Observación editada"})
     assert response.status_code == 200, response.text
     rows = await broker.replay(billing_db, old, cursor)
@@ -248,6 +296,7 @@ async def test_new_cycle_and_failed_create_event_sets(client, world, billing_db,
     assert (
         await upload(client, world, return_id, {"tipo_soporte": "HEV"}, pdf("cycle"))
     ).status_code == 201
+    await complete_cycle(client, world, return_id)
     assert (
         await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
     ).status_code == 200
@@ -263,16 +312,27 @@ async def test_new_cycle_and_failed_create_event_sets(client, world, billing_db,
     new_id = result.json()["id"]
     rows = await broker.replay(billing_db, advisor, before)
     assert [r["tipo"] for r in rows] == [
-        "notification.created", "return.created", "return.closed"
+        "return.closed"
     ]
-    assert [r["datos"]["id_devolucion"] for r in rows] == [new_id, new_id, return_id]
-    assert [r["datos"]["ciclo"] for r in rows] == [2, 2, 1]
-    assert [r["tipo"] for r in await broker.replay(billing_db, creator, before)] == [
-        "return.created"
-    ]
+    assert [r["datos"]["id_devolucion"] for r in rows] == [return_id]
+    assert [r["datos"]["ciclo"] for r in rows] == [1]
+    assert await broker.replay(billing_db, creator, before) == []
     assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, before)] == [
         "return.created", "return.closed"
     ]
+    cursor = (await broker.replay(billing_db, auxiliary, before))[-1]["id"]
+    approved = await client.post(f"{RETURNS}/{new_id}/approve", headers=world["reviewer"])
+    assert approved.status_code == 200, approved.text
+    rows = await broker.replay(billing_db, advisor, cursor)
+    assert [r["tipo"] for r in rows] == [
+        "notification.created", "return.created", "return.assigned"
+    ]
+    assert [r["datos"]["id_devolucion"] for r in rows] == [new_id] * 3
+    assert [r["datos"]["ciclo"] for r in rows] == [2] * 3
+    assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, cursor)] == [
+        "return.created"
+    ]
+    assert await broker.replay(billing_db, creator, cursor) == []
 
 
 async def test_endpoint_replays_multiple_batches(people, billing_db, monkeypatch):

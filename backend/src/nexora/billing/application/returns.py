@@ -99,7 +99,8 @@ class ReturnService:
 
     async def _load(self, return_id: UUID, user_id: UUID, *, advisor: bool, lock: bool = False):
         row = await self._repo.get(return_id, lock=lock)
-        if row is None or (advisor and row.assigned_to != user_id):
+        if (row is None or (advisor and (row.assigned_to != user_id
+            or row.review_status != "APROBADA"))):
             raise ReturnError(404, "Devolución no encontrada.")
         return row
 
@@ -120,7 +121,7 @@ class ReturnService:
             reason = INVOICED_REASON
         elif not supports:
             reason = NO_DELIVERY_REASON
-        elif latest is not None and latest.status in ACTIVE:
+        elif latest is not None and self._open_cycle(latest):
             reason = "El registro ya tiene una devolución en curso."
         stored = {s["tipo_soporte"] for s in supports}
         return {
@@ -155,7 +156,7 @@ class ReturnService:
         if record["fecha_entrega_soportes"] is None or not stored:
             raise ReturnError(409, NO_DELIVERY_REASON)
         latest = await self._repo.latest_cycle(kind.record_type, record_id)
-        if latest is not None and latest.status in ACTIVE:
+        if latest is not None and self._open_cycle(latest):
             raise ReturnError(409, "El registro ya tiene una devolución en curso.")
         row = self._repo.add_return(
             record_type=kind.record_type,
@@ -165,6 +166,7 @@ class ReturnService:
             reason_id=None,
             general_reason=general,
             status="PENDIENTE",
+            review_status="PENDIENTE_REVISION",
             created_by=user_id,
             assigned_to=assignee,
         )
@@ -178,9 +180,14 @@ class ReturnService:
             user_id,
             f"Ciclo {row.cycle}: {general}" if general else f"Ciclo {row.cycle}",
         )
-        await self._notify_new(row, str(record["numero"]), assignee)
-        await self._repo.realtime(row, "return.created", [assignee])
-        await self._repo.realtime(row, "return.assigned", [assignee], auxiliary=False)
+        for reviewer in await self._repo.preauditors():
+            if reviewer != user_id:
+                await self._repo.notify(
+                    reviewer, "DEVOLUCION_POR_REVISAR", "Nueva devolución por revisar",
+                    "Se ha registrado una devolución para preauditoría.",
+                    DETAIL_ROUTE.format(id=row.id),
+                )
+        await self._repo.realtime(row, "return.created", [])
         return row
 
     async def _validate_reasons(self, ids: Sequence[UUID]) -> None:
@@ -191,8 +198,85 @@ class ReturnService:
         for reason in ids:
             await self._reason(reason)
 
-    async def edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any]):
+    @staticmethod
+    def _open_cycle(row) -> bool:
+        return row.review_status == "PENDIENTE_REVISION" or (
+            row.review_status == "APROBADA" and row.status in ACTIVE
+        )
+
+    async def _pending_review(self, return_id: UUID, user_id: UUID):
         row = await self._load(return_id, user_id, advisor=False, lock=True)
+        if row.created_by == user_id:
+            raise ReturnError(403, "No puede revisar una devolución que usted registró.")
+        if row.review_status != "PENDIENTE_REVISION":
+            raise ReturnError(409, "La devolución ya no está pendiente de revisión.")
+        return row
+
+    async def preaudit_edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any]):
+        await self._pending_review(return_id, user_id)
+        return await self._edit(return_id, user_id, changes, preaudit=True)
+
+    async def approve(self, return_id: UUID, user_id: UUID):
+        row = await self._pending_review(return_id, user_id)
+        kind = KIND_BY_RECORD_TYPE[row.record_type]
+        record = await self._supports.find_record(kind, record_id=row.record_id, lock=True)
+        if record is None:
+            raise ReturnError(404, "Registro no encontrado.")
+        if record["numero_factura"]:
+            raise ReturnError(409, INVOICED_REASON)
+        if (record["fecha_entrega_soportes"] is None or not await self._supports.list_supports(kind,
+            row.record_id)):
+            raise ReturnError(409, NO_DELIVERY_REASON)
+        if not await self._repo.assignable_advisors(row.assigned_to):
+            raise ReturnError(409,
+                "El asesor responsable ya no es válido; reasígnelo antes de aprobar.")
+        row.review_status = "APROBADA"
+        row.decision_by, row.decision_at = user_id, self._now()
+        row.status = "PENDIENTE"
+        self._repo.event(row.id, "APROBADA", user_id)
+        await self._repo.flush()
+        await self._notify_new(row, str(record["numero"]), row.assigned_to)
+        await self._repo.realtime(row, "return.created", [row.assigned_to])
+        await self._repo.realtime(row, "return.assigned", [row.assigned_to], auxiliary=False)
+        return row
+
+    async def reject(self, return_id: UUID, user_id: UUID, note: str):
+        return await self._decide(return_id, user_id, note, "NO_PROCEDE")
+
+    async def cancel(self, return_id: UUID, user_id: UUID, note: str):
+        return await self._decide(return_id, user_id, note, "CANCELADA")
+
+    async def _decide(self, return_id: UUID, user_id: UUID, note: str, state: str):
+        row = await self._pending_review(return_id, user_id)
+        note = note.strip()
+        if not note:
+            raise ReturnError(422, "Las observaciones son obligatorias.")
+        row.review_status = state
+        row.decision_by, row.decision_at, row.decision_note = user_id, self._now(), note
+        self._repo.event(row.id, state, user_id, note)
+        await self._repo.flush()
+        title = (
+            "Devolución marcada como no procede"
+            if state == "NO_PROCEDE" else "Devolución cancelada"
+        )
+        await self._repo.notify(row.created_by, f"DEVOLUCION_{state}", title, note,
+            DETAIL_ROUTE.format(id=row.id))
+        await self._repo.realtime(row, "return.updated", [row.created_by])
+        return row
+
+    async def edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any]):
+        return await self._edit(return_id, user_id, changes)
+
+    async def _edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any], *, preaudit=False
+        ):
+        row = await self._load(return_id, user_id, advisor=False, lock=True)
+        if not preaudit:
+            if row.review_status != "APROBADA":
+                raise ReturnError(409,
+                    "La devolución ya no admite modificaciones; use preaudit_edit.")
+            if row.created_by == user_id and {"motivos", "observacion"} & changes.keys():
+                raise ReturnError(403,
+                    "El auxiliar que registró la devolución no puede modificarla.")
         if row.status not in ("PENDIENTE", "EN_GESTION"):
             raise ReturnError(409, "La devolución ya no admite modificaciones.")
         old_reasons = await self._repo.reasons_of(return_id)
@@ -215,6 +299,8 @@ class ReturnService:
                 parts.append(f"Observación: «{row.general_reason or ''}» → «{general}».")
             else:
                 general = None
+        if preaudit and "id_asesor" in changes:
+            raise ReturnError(422, "No se puede reasignar durante la preauditoría.")
         previous = row.assigned_to
         assignee = changes.get("id_asesor", previous)
         if "id_asesor" in changes and not await self._repo.assignable_advisors(assignee):
@@ -232,8 +318,12 @@ class ReturnService:
         if general is not None:
             row.general_reason = general
         row.assigned_to = assignee
-        self._repo.event(return_id, "EDITADA", user_id, " ".join(parts))
+        self._repo.event(return_id, "REVISION_EDITADA" if preaudit else "EDITADA", user_id,
+            " ".join(parts))
         await self._repo.flush()
+        if preaudit:
+            await self._repo.realtime(row, "return.updated", [])
+            return row
         route = DETAIL_ROUTE.format(id=return_id)
         if reassigned:
             await self._repo.notify(
@@ -663,31 +753,11 @@ class ReturnService:
         ret.reviewed_at = ret.closed_at = now
         ret.reviewed_by = ret.closed_by = user_id
         self._repo.event(ret.id, "NUEVA_DEVOLUCION", user_id, general)
-        nxt = self._repo.add_return(
-            record_type=ret.record_type,
-            record_id=ret.record_id,
-            cycle=ret.cycle + 1,
-            previous_id=ret.id,
-            reason_id=None,
-            general_reason=general,
-            status="PENDIENTE",
-            created_by=user_id,
-            assigned_to=ret.assigned_to,
-        )
         await self._repo.flush()
-        for reason in reason_ids:
-            self._repo.add_reason_link(nxt.id, reason)
-        self._repo.event(nxt.id, "CREADA", user_id, f"Ciclo {nxt.cycle}: {general}")
-        await self._repo.notify(
-            ret.assigned_to,
-            "DEVOLUCION_NUEVA",
-            "Nueva devolución tras la revisión",
-            "Las correcciones no fueron satisfactorias; revise las nuevas observaciones.",
-            DETAIL_ROUTE.format(id=nxt.id),
+        nxt = await self.create(
+            KIND_BY_RECORD_TYPE[ret.record_type], ret.record_id, general, reason_ids, user_id
         )
-        await self._repo.realtime(nxt, "return.created", [nxt.assigned_to, nxt.created_by])
         await self._repo.realtime(ret, "return.closed", [ret.assigned_to])
-        await self._repo.flush()
         return nxt
 
     # ---------------------------------------------------------------- reading

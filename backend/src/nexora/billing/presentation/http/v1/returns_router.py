@@ -30,12 +30,14 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
 )
 
 returns_router = APIRouter(prefix="/billing/returns", tags=["facturacion"])
+PREAUDIT = "facturacion.devoluciones.preauditar"
 CREATE = "facturacion.devoluciones.crear"
 CORRECT = "facturacion.devoluciones.corregir"
 REASSIGN = "facturacion.devoluciones.reasignar"
 _AUXILIAR_VIEWS = {"creadas", "historial"}
 _ADVISOR_VIEWS = {"mias", "gestionadas"}
-Anyone = Annotated[AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT))]
+Anyone = (Annotated[AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT, PREAUDIT
+    ))])
 Auxiliar = Annotated[AuthenticatedPrincipal, Depends(require_permission(CREATE))]
 Advisor = Annotated[AuthenticatedPrincipal, Depends(require_permission(CORRECT))]
 
@@ -56,6 +58,20 @@ class EditIn(BaseModel):
         if any(getattr(self, field) is None for field in self.model_fields_set):
             raise ValueError("Los campos enviados no pueden ser nulos.")
         return self
+
+
+class ReviewEditIn(EditIn):
+    id_asesor: None = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def no_assignee(self):
+        if "id_asesor" in self.model_fields_set:
+            raise ValueError("No se permite reasignar durante la preauditoría.")
+        return self
+
+
+class DecisionIn(BaseModel):
+    observacion: str = Field(max_length=2000)
 
 
 class CreateIn(NewReturnIn):
@@ -94,7 +110,7 @@ def _fail(error: ReturnError) -> HTTPException:
 
 def _is_advisor(principal: AuthenticatedPrincipal) -> bool:
     """A user who cannot create returns only ever sees the ones assigned to them."""
-    return not principal.has_permission(CREATE)
+    return not (principal.has_permission(CREATE) or principal.has_permission(PREAUDIT))
 
 
 def _is_supervisor(principal: AuthenticatedPrincipal) -> bool:
@@ -188,6 +204,8 @@ async def list_returns(
     numero: Annotated[str | None, Query(max_length=50)] = None,
     estado: Annotated[str | None, Query(max_length=15)] = None,
     asesor: Annotated[UUID | None, Query()] = None,
+    creada_por: Annotated[UUID | None, Query()] = None,
+    created_by: Annotated[UUID | None, Query()] = None,
     empresa: Annotated[str | None, Query(max_length=200)] = None,
     desde: Annotated[date | None, Query()] = None,
     hasta: Annotated[date | None, Query()] = None,
@@ -197,6 +215,8 @@ async def list_returns(
     if vista not in VIEWS:
         raise HTTPException(422, "Vista no válida.")
     allowed = set(_AUXILIAR_VIEWS) if principal.has_permission(CREATE) else set()
+    if principal.has_permission(PREAUDIT):
+        allowed |= {"por_revisar"}
     if principal.has_permission(CORRECT):
         allowed |= _ADVISOR_VIEWS
     if vista not in allowed:
@@ -208,6 +228,8 @@ async def list_returns(
     items, total = await ReturnRepository(session).list(
         ReturnFilters(
             view=vista,
+            created_by=creada_por or created_by,
+            exclude_created_by=principal.user.id if vista == "por_revisar" else None,
             record_type=record_type,
             number=numero.strip() if numero else None,
             status=estado,
@@ -239,6 +261,9 @@ async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
             for k, v in (await repository.counts(only_assigned_to=own)).items()
             if k in _ADVISOR_VIEWS
         }
+    if principal.has_permission(PREAUDIT):
+        result["por_revisar"] = ((await repository.counts(exclude_created_by=principal.user.id))[
+            "por_revisar"])
     return result
 
 
@@ -282,8 +307,14 @@ async def detail(return_id: UUID, service: ServiceDep, principal: Anyone) -> dic
         result = await service.detail(
             return_id, principal.user.id, advisor=_is_advisor(principal)
         )
+        result["bloqueada_para_creador"] = result["creada_por_id"] == principal.user.id
+        result["puede_revisar"] = (
+            principal.has_permission(PREAUDIT) and not result["bloqueada_para_creador"]
+            and result["estado_revision"] == "PENDIENTE_REVISION"
+        )
         result["puede_editar"] = (
             result["estado"] in ("PENDIENTE", "EN_GESTION") and principal.has_permission(CREATE)
+            and result["estado_revision"] == "APROBADA" and not result["bloqueada_para_creador"]
         )
         result["puede_reasignar"] = result["puede_editar"] and principal.has_permission(REASSIGN)
         return _plain(result)
@@ -433,3 +464,40 @@ async def new_return(
         session,
         service.new_return(return_id, body.observacion, body.motivos, principal.user.id),
     )
+
+
+@returns_router.patch("/{return_id}/review", summary="Editar la preauditoría")
+async def preaudit_edit(
+    return_id: UUID, body: ReviewEditIn, service: ServiceDep, session: SessionDep,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(
+        "facturacion.devoluciones.editar"))],
+):
+    return await _action(session, service.preaudit_edit(return_id, principal.user.id,
+        body.model_dump(exclude_unset=True)))
+
+
+@returns_router.post("/{return_id}/approve", summary="Aprobar devolución")
+async def approve(
+    return_id: UUID, service: ServiceDep, session: SessionDep,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(
+        "facturacion.devoluciones.aprobar"))],
+):
+    return await _action(session, service.approve(return_id, principal.user.id))
+
+
+@returns_router.post("/{return_id}/no-procede", summary="Marcar como no procede")
+async def reject(
+    return_id: UUID, body: DecisionIn, service: ServiceDep, session: SessionDep,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(
+        "facturacion.devoluciones.rechazar"))],
+):
+    return await _action(session, service.reject(return_id, principal.user.id, body.observacion))
+
+
+@returns_router.post("/{return_id}/cancel", summary="Cancelar devolución")
+async def cancel(
+    return_id: UUID, body: DecisionIn, service: ServiceDep, session: SessionDep,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(
+        "facturacion.devoluciones.cancelar"))],
+):
+    return await _action(session, service.cancel(return_id, principal.user.id, body.observacion))
