@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { MultiSelect } from "@/components/shared/multi-select";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ReturnDialogShell } from "./return-dialog-shell";
+import { GROUP, RecordInfoGrid, SummaryBlock, ReasonBadgeList, type InfoItem } from "./return-dialog-presentation";
 import { Textarea } from "@/components/ui/textarea";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { useToast } from "@/components/shared/toast/use-toast";
@@ -14,14 +15,11 @@ import { type ReturnDetail, type ReturnAdvisor, type UpdateReturnInput, type Ret
 import type { RecordKind } from "../../support-types";
 import { errorMessage } from "../../sync-format";
 import { ExpandableText } from "@/components/shared/expandable-text";
-import { ReasonBadgeList } from "./return-detail-body";
 import { SourceStatusBadge } from "../../status-badges";
 import { ReturnStatusBadge } from "./return-status-badge";
 import { SupportSearchCard } from "../support-search-card";
 
 const BADGE = "inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400";
-
-const GROUP = "space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800";
 
 type Props = { editId?: string; open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void };
 
@@ -38,23 +36,6 @@ export function ReturnReasonsPicker({ reasons, selected, onChange, disabled }: R
   return <MultiSelect id="return-reasons" label="Motivos de devolución" options={options} value={selected} searchable showAllChips
     placeholder="Seleccione uno o más motivos" disabled={disabled}
     onChange={next => onChange([...new Set(next.map(String))])} />;
-}
-
-type InfoItem = [string, React.ReactNode];
-
-/** Read-only record information shared by «Crear» and «Editar»: three columns on desktop. */
-function RecordInfoGrid({ items }: { items: InfoItem[] }) {
-  return <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-    {items.map(([term, value]) => <div key={term} className="min-w-0 space-y-1">
-      <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">{term}</dt>
-      <dd className="break-words font-medium text-gray-800 dark:text-white/90">{value || "—"}</dd>
-    </div>)}
-  </dl>;
-}
-
-/** Labelled, full-width block of the confirmation preview (outside the three-column grid). */
-function SummaryBlock({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="min-w-0 space-y-1.5 rounded-lg bg-gray-50 p-4 dark:bg-white/5"><div className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</div><div className="min-w-0 text-sm text-gray-800 dark:text-white/90">{children}</div></div>;
 }
 
 function AdvisorSelect({ advisors, value, onChange, disabled }: { advisors: ReturnAdvisor[]; value: string; onChange: (id: string) => void; disabled: boolean }) {
@@ -211,13 +192,13 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
 
   return (
     <>
-    <Dialog open={open} onOpenChange={next => { if (!saving) close(next); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden max-w-[calc(100%-2rem)] sm:max-w-[1200px]">
-        <DialogHeader className="shrink-0">
-          <DialogTitle>{editId ? "Editar devolución" : "Crear devolución"}</DialogTitle>
-          <DialogDescription>{editId ? "Modifique los motivos, la observación o el asesor asignado de la devolución" : "Consulte el registro y registre los motivos y la observación de la devolución"}</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pe-1">
+    <ReturnDialogShell open={open} onOpenChange={close} closeDisabled={saving}
+      title={editId ? "Editar devolución" : "Crear devolución"}
+      description={editId ? "Modifique los motivos, la observación o el asesor asignado de la devolución" : "Consulte el registro y registre los motivos y la observación de la devolución"}
+      footer={<>
+        <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => close(false)}>Cancelar</Button>
+        <Button type="button" size="lg" disabled={(editId ? !canSave : !canReview) || searching || saving} onClick={editId ? saveEdit : confirm}>{editId ? "Guardar cambios" : saving ? "Registrando…" : "Crear devolución"}</Button>
+      </>}>
           {editId && searching && <p role="status">Cargando devolución…</p>}
           {editId && error && <InlineAlert variant="error">{error}</InlineAlert>}
           {!editId && <section aria-labelledby="return-step-1" className={GROUP}>
@@ -277,13 +258,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
                 <p className="text-xs text-gray-500 dark:text-gray-400">Verifique la información antes de crear la devolución. El asesor responsable será asignado automáticamente según el último envío exitoso de soportes.</p>
                 </div>}
               </section>
-        </div>
-        <DialogFooter className="shrink-0 flex-row justify-end">
-          <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => close(false)}>Cancelar</Button>
-          <Button type="button" size="lg" disabled={(editId ? !canSave : !canReview) || searching || saving} onClick={editId ? saveEdit : confirm}>{editId ? "Guardar cambios" : saving ? "Registrando…" : "Crear devolución"}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ReturnDialogShell>
     </>
   );
 }

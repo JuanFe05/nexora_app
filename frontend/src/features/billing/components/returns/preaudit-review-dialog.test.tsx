@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
 import { ApiError } from "@/lib/http/api-error";
 import { PreauditReviewDialog } from "./preaudit-review-dialog";
+import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
 import * as api from "../../api/returns-api";
 import type { ReturnDetail } from "../../return-types";
 let permissions: string[];
@@ -16,14 +17,26 @@ const changed = vi.fn();
 beforeEach(() => { permissions = ["aprobar", "rechazar", "cancelar"].map(p => `facturacion.devoluciones.${p}`); vi.mocked(api.getReturn).mockResolvedValue(detail); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function mount() { render(<ToastProvider><PreauditReviewDialog id="d1" onClose={() => {}} onChanged={changed} /></ToastProvider>); }
-it("renders all seven sections and safe folder empty state", async () => {
+it("renders compact sections and the shared fixed shell", async () => {
   mount();
-  expect(await screen.findByText("7 Decisión de preauditoría")).toBeVisible();
-  expect(screen.getAllByRole("heading", { level: 3 }).filter(h => /^[1-7] /.test(h.textContent ?? ""))).toHaveLength(7);
-  expect(screen.getByText("Aún no hay documentos en la carpeta Devoluciones.")).toBeVisible();
-  expect(screen.queryByRole("link")).toBeNull();
+  expect(await screen.findByText("Decisión de preauditoría")).toBeVisible();
+  expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Motivos de devolución", "Observaciones del registro", "Información del creador", "Decisión de preauditoría"]);
+  expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+  const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
+  expect(within(footer).getByRole("button", { name: "Cerrar" })).toBeVisible();
+  expect(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
+  expect(Array.from(screen.getByRole("dialog").querySelectorAll("dt")).map(el => el.textContent)).toEqual(["Tipo de registro", "Número de admisión o transacción", "Paciente", "Documento de identificación", "Empresa / EPS", "Número de factura", "Fecha del registro", "Usuario que realizó la devolución", "Asesor asignado", "Estado de origen"]);
 });
-it("shows only available original and folder document actions", async () => {
+it("uses the same shell for create, with fixed header and footer", async () => {
+  vi.mocked(api.listReturnReasons).mockResolvedValue([]);
+  render(<ToastProvider><AuxiliarCreateDialog open onOpenChange={() => {}} onCreated={() => {}} /></ToastProvider>);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveClass("sm:max-w-[1200px]", "overflow-hidden", "max-h-[90dvh]");
+  expect(dialog.querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
+  expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass("shrink-0");
+  expect(await screen.findByRole("button", { name: "Crear devolución" })).toBeDisabled();
+});
+it("removes original and folder document presentation even with available files", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: true,
     soportes_originales: [
       { id: "s1", nombre_archivo: "moved.pdf", disponible: true, ubicacion_actual: "EPS/Admisiones/123/Devoluciones/moved.pdf" },
@@ -31,29 +44,28 @@ it("shows only available original and folder document actions", async () => {
     ] as ReturnDetail["soportes_originales"],
     documentos_devoluciones: [{ nombre: "moved.pdf", tamano_bytes: 10, ruta_relativa: "EPS/Admisiones/123/Devoluciones/moved.pdf" }],
   });
-  vi.mocked(api.downloadReturnFolderFile).mockResolvedValue(new Blob());
-  URL.createObjectURL = vi.fn(() => "blob:pdf");
-  URL.revokeObjectURL = vi.fn();
-  const open = vi.spyOn(window, "open").mockImplementation(() => null);
   mount();
-  expect(await screen.findByText("Movido a Devoluciones/moved.pdf")).toBeVisible();
-  expect(screen.getByText("No disponible en el almacenamiento")).toBeVisible();
-  const buttons = screen.getAllByRole("button", { name: "Ver" });
-  expect(buttons).toHaveLength(2);
-  await userEvent.click(buttons[0]);
-  expect(api.downloadReturnFolderFile).toHaveBeenCalledWith("d1", "moved.pdf");
-  expect(open).toHaveBeenCalled();
-  open.mockRestore();
+  await screen.findByText("Decisión de preauditoría");
+  for (const text of ["Soportes originales enviados", "Documentos ubicados en la carpeta Devoluciones", "Aún no hay documentos en la carpeta Devoluciones.", "moved.pdf", "missing.pdf"]) expect(screen.queryByText(text)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ver" })).toBeNull();
 });
 it("suppresses document actions when storage is unavailable", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: false });
   mount();
-  expect(await screen.findByText("No fue posible consultar el almacenamiento. Verifica su disponibilidad.")).toBeVisible();
+  await screen.findByText("Decisión de preauditoría");
+  expect(screen.queryByText("No fue posible consultar el almacenamiento. Verifica su disponibilidad.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Ver" })).toBeNull();
+});
+it("keeps decided notes read-only and hides decision actions", async () => {
+  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, estado_revision: "APROBADA", observacion_decision: "Decisión guardada", fecha_decision: "2026-01-02T12:00:00Z" });
+  mount();
+  expect(await screen.findByLabelText("Observaciones de la decisión")).toHaveValue("Decisión guardada");
+  expect(screen.getByLabelText("Observaciones de la decisión")).toHaveAttribute("readonly");
+  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 it("hides decision actions without matching permissions", async () => {
   permissions = []; mount();
-  await screen.findByText("7 Decisión de preauditoría");
+  await screen.findByText("Decisión de preauditoría");
   for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 it("edits observation through confirmed review endpoint", async () => {
@@ -63,12 +75,30 @@ it("edits observation through confirmed review endpoint", async () => {
   vi.mocked(api.editReview).mockResolvedValue({});
   const user = userEvent.setup(); mount();
   await user.click(await screen.findByRole("button", { name: "Editar" }));
+  expect(await screen.findByRole("button", { name: "Cancelar edición" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
   await user.clear(await screen.findByLabelText("Observación de la devolución"));
   await user.type(screen.getByLabelText("Observación de la devolución"), "Nueva");
   await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
   expect(api.editReview).not.toHaveBeenCalled();
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" }));
   expect(api.editReview).toHaveBeenCalledWith("d1", { motivos: ["m1"], observacion: "Nueva" });
+});
+it("discards edits without saving and restores the consult footer", async () => {
+  permissions = ["facturacion.devoluciones.editar"];
+  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, motivos: [{ id: "m1", nombre: "Motivo" }], observacion: "Original" });
+  vi.mocked(api.listReturnReasons).mockResolvedValue([{ id: "m1", nombre: "Motivo", codigo: "M1" }]);
+  const user = userEvent.setup(); mount();
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
+  await user.type(await screen.findByLabelText("Observación de la devolución"), " cambio");
+  await user.click(screen.getByRole("button", { name: "Cancelar edición" }));
+  expect(screen.getByText("Original")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Guardar cambios" })).toBeNull();
+  const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
+  expect(within(footer).getByRole("button", { name: "Cerrar" })).toBeVisible();
+  expect(api.editReview).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Editar" }));
+  expect(await screen.findByLabelText("Observación de la devolución")).toHaveValue("Original");
 });
 it("keeps creator read-only even with decision permissions", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, bloqueada_para_creador: true }); mount();
@@ -78,7 +108,9 @@ it("keeps creator read-only even with decision permissions", async () => {
 it.each(["approve", "rejectNoProcede", "cancel"] as const)("confirms %s and enforces decision notes", async action => {
   const user = userEvent.setup(); const label = { approve: "Aprobar devolución", rejectNoProcede: "No procede", cancel: "Cancelar" }[action];
   vi.mocked(api[action]).mockResolvedValue({}); mount();
-  await user.click(await screen.findByRole("button", { name: label }));
+  const button = await screen.findByRole("button", { name: label });
+  expect(button).toHaveClass(action === "approve" ? "bg-brand-500" : action === "cancel" ? "border-gray-300" : "text-error-600");
+  await user.click(button);
   expect(api[action]).not.toHaveBeenCalled();
   if (action !== "approve") {
     expect(screen.getByText("Las observaciones son obligatorias.")).toBeVisible();
@@ -86,7 +118,9 @@ it.each(["approve", "rejectNoProcede", "cancel"] as const)("confirms %s and enfo
     await user.type(screen.getByLabelText("Observaciones de la decisión"), "Justificación");
     await user.click(screen.getByRole("button", { name: label }));
   }
-  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" }));
+  const confirmButton = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" });
+  if (action !== "approve") expect(confirmButton).toHaveClass("bg-red-500");
+  await user.click(confirmButton);
   expect(api[action]).toHaveBeenCalledWith("d1", ...(action === "approve" ? [] : [{ observacion: "Justificación" }]));
   expect(await screen.findByText("La devolución fue actualizada correctamente.")).toBeVisible();
   expect(changed).toHaveBeenCalledTimes(1);
