@@ -6,6 +6,7 @@ import { getReturn, resendReturn, uploadReturnCorrection } from "../api/returns-
 import type { ReturnDetail, ReturnDocument } from "../return-types";
 import { SUPPORT_MAX_BYTES, supportTypesFor, validatePdf } from "../support-types";
 import { errorMessage } from "../sync-format";
+import { useResourceSync } from "@/features/realtime/use-resource-sync";
 
 export function useSupportReturn(id: string) {
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
@@ -16,6 +17,9 @@ export function useSupportReturn(id: string) {
   const [resendFailed, setResendFailed] = useState(false);
   const busy = useRef(false);
   const toast = useToast();
+  const [revision, setRevision] = useState(0);
+  // Another session can change this return (reassignment, cancellation, resend): re-query it.
+  useResourceSync(["devoluciones"], () => { if (!busy.current) setRevision(r => r + 1); });
   useEffect(() => {
     const controller = new AbortController();
     void getReturn(id, controller.signal).then(data => { if (!controller.signal.aborted) setDetail(data); }).catch(cause => {
@@ -24,7 +28,7 @@ export function useSupportReturn(id: string) {
       setError(cause instanceof ApiError ? messages[cause.status] ?? errorMessage(cause, "No se pudo consultar la devolución.") : "No se pudo consultar la devolución.");
     });
     return () => controller.abort();
-  }, [id]);
+  }, [id, revision]);
   const editable = !submitted && (detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION");
   const [extraOthers, setExtraOthers] = useState<number[]>([]);
   const limit = detail?.limite_bytes ?? SUPPORT_MAX_BYTES;

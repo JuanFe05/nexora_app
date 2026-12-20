@@ -54,6 +54,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
     return { ...page, items };
   }, [applied, refreshKey, view]);
   const query = useReturnsPagedQuery(view, applied, initial, fetcher);
+  const filtered = Object.entries(applied).some(([key, value]) => key !== "vista" && Boolean(value));
 
   function apply(event: React.FormEvent) {
     event.preventDefault();
@@ -126,6 +127,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
         </form>
       </Card>
       <DataTable title="Resultados" headerAction={actions} columns={columns} rows={query.items} loading={query.loading}
+        emptyState={filtered ? { title: "No hay registros con los filtros aplicados", description: "Hay filtros activos en esta pestaña. Usa «Limpiar» para ver todos los registros." } : undefined}
         error={query.error ? { message: query.error.message, onRetry: query.reload } : null}
         total={query.total} page={query.page} onPageChange={query.setPage} pageSize={query.pageSize}
         onPageSizeChange={query.setPageSize} search="" onSearchChange={query.setSearch} showSearch={false}

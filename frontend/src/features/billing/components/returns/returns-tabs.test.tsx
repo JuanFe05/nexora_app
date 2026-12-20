@@ -203,3 +203,12 @@ it("keeps Facturador own list read-only and own review disabled", async () => {
  await userEvent.setup().click(screen.getByRole("tab",{name:/Mis devoluciones/}));
  expect(screen.queryByRole("button",{name:/Gestionar admisión/})).toBeNull();
 });
+it("explains an empty table caused by applied filters while the tab counter is not zero", async () => {
+  permissions = [create]; const user = userEvent.setup();
+  mount();
+  expect(await within(await screen.findByRole("tabpanel")).findByText("No hay registros")).toBeVisible();
+  await user.type(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción"), "999");
+  await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
+  expect(await screen.findByText("No hay registros con los filtros aplicados")).toBeVisible();
+  expect(screen.getByRole("tab", { name: /Mis devoluciones/ })).toHaveTextContent("7");
+});

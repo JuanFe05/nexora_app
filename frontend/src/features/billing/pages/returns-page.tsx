@@ -66,7 +66,7 @@ export default function ReturnsPage() {
     listReturnAdvisors(controller.signal).then(data => { if (!controller.signal.aborted) setAdvisors(data); })
       .catch(() => { if (!controller.signal.aborted) setError("No se pudieron cargar los asesores."); });
     return () => controller.abort();
-  }, [auxiliar]);
+  }, [auxiliar, revision]);
   return <div className="min-w-0 space-y-6">
     <PageMeta description={description} />
     <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
