@@ -92,6 +92,7 @@ export function ExportMenu({
             <Button
               type="button"
               variant="outline"
+              size="lg"
               className="group/export"
               disabled={disabled || exporting}
               aria-busy={exporting}

@@ -85,7 +85,7 @@ export function SupportSearchCard({ searching, onSearch, onClear, progressive = 
           <FieldHeader htmlFor="support-kind" label="Tipo de registro" errorId="support-kind-error" message={errors.kind} />
           <Select value={kind} items={RECORD_KINDS} disabled={searching || disabled}
             onValueChange={(value) => { setKind((value as RecordKind) ?? ""); setErrors((current) => ({ ...current, kind: undefined })); }}>
-            <SelectTrigger id="support-kind" aria-invalid={Boolean(errors.kind)} aria-describedby="support-kind-error" className="h-11 w-full">
+            <SelectTrigger id="support-kind" aria-invalid={Boolean(errors.kind)} aria-describedby="support-kind-error" className="w-full">
               <SelectValue placeholder="Seleccione..." />
             </SelectTrigger>
             <SelectContent>

@@ -22,7 +22,7 @@ export function ColumnVisibilityMenu({
   return (
     <Popover.Root>
       <Popover.Trigger
-        render={<Button type="button" variant="outline" className="group/columns" />}
+        render={<Button type="button" variant="outline" size="lg" className="group/columns" />}
       >
         Columnas visibles
         <ChevronDownIcon
