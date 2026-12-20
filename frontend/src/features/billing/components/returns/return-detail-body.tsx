@@ -40,14 +40,14 @@ export function RecordInformation({ detail }: { detail: ReturnDetail }) {
   </section>;
 }
 
-/** Reason badges (TailAdmin light-background Error). Shared by every view that shows a return. */
-/** Reason names as light-background Error badges in a wrapping container. */
-export function ReasonBadgeList({ names, tone = "error" }: { names: string[]; tone?: "error" | "neutral" }) {
-  return <div className="flex min-w-0 flex-wrap gap-2">{names.map(name => <Badge key={name} variant={tone} className="max-w-full whitespace-normal break-words text-center">{name}</Badge>)}</div>;
+/** Reason badges (TailAdmin light-background Warning). Shared by every view that shows a return reason. */
+/** Reason names as light-background Warning badges in a wrapping container. */
+export function ReasonBadgeList({ names }: { names: string[] }) {
+  return <div className="flex min-w-0 flex-wrap gap-2">{names.map(name => <Badge key={name} variant="warning" className="max-w-full whitespace-normal break-words text-center">{name}</Badge>)}</div>;
 }
 
 export function ReasonBadges({ detail, className }: { detail: ReturnDetail; className?: string }) {
-  return <div aria-label="Motivos de devolución" className={"flex flex-wrap gap-2 " + (className ?? "")}>{detail.motivos?.length ? detail.motivos.map(reason => <Badge key={reason.id} variant="error" title={reason.descripcion || undefined}>{reason.nombre}</Badge>) : <Badge variant="error">{detail.motivo || "Sin información"}</Badge>}</div>;
+  return <div aria-label="Motivos de devolución" className={"flex flex-wrap gap-2 " + (className ?? "")}>{detail.motivos?.length ? detail.motivos.map(reason => <Badge key={reason.id} variant="warning" title={reason.descripcion || undefined}>{reason.nombre}</Badge>) : <Badge variant="warning">{detail.motivo || "Sin información"}</Badge>}</div>;
 }
 
 /** Observation with theme-aware tokens: muted label, high-contrast content on a soft surface. */

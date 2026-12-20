@@ -238,7 +238,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
                 {editId && detail && <div className="space-y-4 text-sm">
                   {changes.motivos && <>
                     {addedReasons.length > 0 && <SummaryBlock label="Motivos agregados"><ReasonBadgeList names={addedReasons} /></SummaryBlock>}
-                    {removedReasons.length > 0 && <SummaryBlock label="Motivos retirados"><ReasonBadgeList names={removedReasons} tone="neutral" /></SummaryBlock>}
+                    {removedReasons.length > 0 && <SummaryBlock label="Motivos retirados"><ReasonBadgeList names={removedReasons} /></SummaryBlock>}
                   </>}
                   {changes.observacion !== undefined && <>
                     <SummaryBlock label="Observación anterior"><ExpandableText text={detail.observacion || "Sin observación"} /></SummaryBlock>
