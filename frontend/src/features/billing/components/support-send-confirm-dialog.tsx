@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 import { formatSize } from "../support-types";
 
+import type { deriveSupportUploadState } from "../support-upload-state";
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -13,13 +15,15 @@ type Props = {
   sending: boolean;
   items: readonly FileImportItem[];
   gateError: string | null;
+  uploadState?: ReturnType<typeof deriveSupportUploadState>;
 };
 
 /** Presentation only: validation belongs to useFileImport; sending belongs to the page. */
-export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sending, items, gateError }: Props) {
+export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sending, items, gateError, uploadState }: Props) {
   const invalid = items.some(item => item.status === "invalid");
   const error = gateError ?? (invalid ? "Corrija o quite los archivos con error para poder enviar." : null);
   const ready = items.some(item => item.status === "selected" || item.status === "failed");
+  const loading = uploadState?.uploadingRequired.map(slot => `${slot.title} se está cargando. Espera a que finalice.`).join(" ");
   return (
     <Dialog open={open} onOpenChange={next => { if (!sending) onOpenChange(next); }}>
       <DialogContent aria-busy={sending} className="flex max-h-[90dvh] min-w-0 flex-col gap-6 overflow-hidden shadow-theme-sm sm:max-w-[900px]">
@@ -42,16 +46,17 @@ export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sendin
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{formatSize(item.file.size)}</p>
                 </div>
                 <span className={`flex w-full min-w-0 items-center gap-1.5 break-words text-xs sm:w-auto sm:max-w-[35%] ${item.status === "selected" ? "text-green-600 dark:text-green-400" : item.status === "invalid" || item.status === "failed" ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>
-                  {item.status === "selected" ? <><CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />Listo para enviar</> : item.status === "invalid" || item.status === "failed" ? <><XCircle aria-hidden="true" className="size-4 shrink-0" />{item.message ?? "Error del documento"}</> : item.status === "uploading" ? "Enviando…" : "Enviado"}
+                  {item.status === "selected" ? <><CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />Listo para enviar</> : item.status === "invalid" || item.status === "failed" ? <><XCircle aria-hidden="true" className="size-4 shrink-0" />{item.status === "failed" ? `Error de carga: ${item.slotId.split(":")[0]}` : item.message ?? "Error del documento"}</> : item.status === "uploading" || uploadState?.slots.find(slot => slot.id === item.slotId)?.state === "uploading" ? "Cargando…" : "Cargado correctamente"}
                 </span>
               </li>
             ))}
           </ul>
         </section>
+        {loading && <InlineAlert variant="info">{loading}</InlineAlert>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         <footer className="flex shrink-0 flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button type="button" size="xl" variant="outline" disabled={sending} onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button type="button" size="xl" disabled={sending || !!error || !ready} onClick={onConfirm}>{sending && <Spinner aria-hidden="true" />}{sending ? "Enviando…" : "Enviar soportes"}</Button>
+          <Button type="button" size="xl" disabled={sending || !!error || !ready || (uploadState !== undefined && !uploadState.canConfirm)} onClick={onConfirm}>{sending && <Spinner aria-hidden="true" />}{sending ? "Enviando…" : "Enviar soportes"}</Button>
         </footer>
       </DialogContent>
     </Dialog>

@@ -22,6 +22,8 @@ import { SupportSendConfirmDialog } from "../components/support-send-confirm-dia
 import { errorMessage } from "../sync-format";
 import { supportTypesFor, MAX_OTHER_SUPPORTS, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
+import { deriveSupportUploadState, uploadFailureMessage } from "../support-upload-state";
+
 type Outcome = "idle" | "found" | "not-found" | "error";
 
 const description = "Consulte una admisión o transacción y gestione sus soportes documentales.";
@@ -73,10 +75,12 @@ function NormalSupportDeliveryPage() {
   const files = useFileImport({ slots, validateContent: (file, slot) => validatePdf(file, slot.maxBytes ?? Number.MAX_SAFE_INTEGER) });
   const items = files.items;
   // Reflect the import panel's existing required-slot state, without revalidating files.
-  const missingSupports = slots.filter(slot => slot.required && !slot.satisfied && !items.some(item => item.slotId === slot.id && (item.status === "selected" || item.status === "success" || item.status === "failed")));
+  const uploadState = deriveSupportUploadState(slots, items, record?.soportes ?? []);
+  const missingSupports = uploadState.missingRequired;
   const confirmationError = !uploadAllowed
     ? record?.motivo_no_elegible ?? "El registro ya no admite el envío de soportes."
     : files.hasInvalid ? "Corrija o quite los archivos con error para poder enviar."
+    : uploadState.failedRequired.length > 0 ? uploadState.failedRequired.map(slot => uploadFailureMessage(slot.title)).join(" ")
     : missingSupports.length > 0 ? `Falta adjuntar los documentos obligatorios: ${missingSupports.map(slot => slot.title).join(", ")}.`
     : null;
 
@@ -127,12 +131,14 @@ function NormalSupportDeliveryPage() {
     busy.current = true;
     setSending(true);
     let failures = 0;
+    const completed = items.map(item => ({ ...item }));
     // Files that are neither stored nor part of this run keep the batch open: it is delivered only when none is left.
     const outstanding = items.filter((item) => item.status !== "success" && !targets.some((target) => target.id === item.id)).length;
     const previouslySent = items.some((item) => item.status === "success");
     try {
       // Re-validate the record with the backend right before sending.
       const fresh = await getSupportRecord(record.tipo, record.id);
+      if (fresh.id !== record.id || fresh.tipo !== record.tipo) throw new Error("No se pudo validar el registro.");
       setRecord(fresh);
       if (!fresh.elegible) {
         toast.error(fresh.motivo_no_elegible ?? "El registro ya no admite el envío de soportes.");
@@ -144,24 +150,54 @@ function NormalSupportDeliveryPage() {
       for (const item of targets) {
         files.patch(item.id, { status: "uploading", message: undefined });
         try {
-          await uploadSupport(record.tipo, record.id, item.slotId.split(":")[0] as SupportTypeCode, item.file);
+          const result = await uploadSupport(record.tipo, record.id, item.slotId.split(":")[0] as SupportTypeCode, item.file);
           stored += 1;
-          files.patch(item.id, { status: "success", message: "Enviado y almacenado correctamente." });
+          Object.assign(completed.find(candidate => candidate.id === item.id)!, { status: "success", persistedId: result.id });
+          files.patch(item.id, { status: "success", persistedId: result.id, message: "Enviado y almacenado correctamente." });
         } catch (cause) {
           failures += 1;
-          files.patch(item.id, { status: "failed", message: errorMessage(cause, "No se pudo enviar el archivo.") });
+          files.patch(item.id, { status: "failed", message: uploadFailureMessage(item.slotId.split(":")[0]), detail: [errorMessage(cause, "No se pudo enviar el archivo.")] });
         }
       }
-      // The record is delivered only when the whole batch is stored (or already stored earlier).
+      // Verify references only after every request resolves. A visual success is not delivery authorization.
+      let verified: SupportRecord | null = null;
       if (failures === 0 && outstanding === 0) {
+        const markUnconfirmed = (affected: FileImportItem[]) => {
+          for (const item of affected) {
+            failures += 1;
+            // Keep the reference for diagnostics; retry calls the idempotent upload API with the same file.
+            files.patch(item.id, { status: "failed", message: uploadFailureMessage(item.slotId.split(":")[0]) });
+          }
+        };
+        let confirmed: SupportRecord | null = null;
         try {
-          if (stored > 0 || fresh.soportes.length > 0) await deliverSupports(record.tipo, record.id);
-        } catch (cause) {
-          failures += 1;
-          toast.error(errorMessage(cause, "Los archivos se almacenaron, pero no se pudo registrar la entrega."));
+          confirmed = await getSupportRecord(record.tipo, record.id);
+        } catch {
+          markUnconfirmed(completed.filter(item => item.status === "success"));
+          if (failures === 0) failures += 1;
         }
-      }
-      await refresh(record).catch(() => undefined);
+        if (confirmed) {
+          const sameRecord = confirmed.id === record.id && confirmed.tipo === record.tipo;
+          if (sameRecord) setRecord(confirmed);
+          const state = deriveSupportUploadState(slots.map(slot => ({ ...slot, satisfied: false })), completed, sameRecord ? confirmed.soportes : []);
+          const affected = completed.filter(item => item.status === "success" && (!sameRecord || !confirmed.soportes.some(support => support.id === item.persistedId && support.tipo_soporte === item.slotId.split(":")[0])));
+          markUnconfirmed(affected);
+          if (sameRecord && state.canDeliver && affected.length === 0) verified = confirmed;
+          else {
+            if (failures === 0) failures += 1;
+            toast.error(state.missingRequired.map(slot => uploadFailureMessage(slot.title)).join(" ") || "No se pudo confirmar la persistencia de los soportes.");
+          }
+        }
+        if (verified) {
+          try {
+            await deliverSupports(record.tipo, record.id);
+          } catch (cause) {
+            failures += 1;
+            toast.error(errorMessage(cause, "Los archivos se almacenaron, pero no se pudo registrar la entrega."));
+          }
+          await refresh(record).catch(() => undefined);
+        }
+      } else await refresh(record).catch(() => undefined);
       if (failures === 0 && outstanding === 0) {
         toast.success("Los soportes fueron enviados y almacenados correctamente.");
       } else if (failures === 0) {
@@ -241,7 +277,7 @@ function NormalSupportDeliveryPage() {
         </>
       )}
       <SupportSendConfirmDialog open={confirmOpen} onOpenChange={(open) => { if (!sending) setConfirmOpen(open); }}
-        items={items.filter(item => item.status !== "success")} gateError={confirmationError}
+        items={items} gateError={confirmationError} uploadState={uploadState}
         sending={sending} onConfirm={() => void send(files.pending)} />
       <ConfirmDialog open={otherToRemove !== null} onOpenChange={(open) => { if (!open) setOtherToRemove(null); }} title="Eliminar categoría OTROS"
         description="Se eliminará esta tarjeta OTROS y el archivo seleccionado. Los documentos ya almacenados no se ven afectados." variant="danger" confirmLabel="Eliminar categoría"

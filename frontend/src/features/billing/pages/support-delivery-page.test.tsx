@@ -47,7 +47,15 @@ async function attachMandatory(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => {
   hasPermission.mockReturnValue(true);
   vi.mocked(api.searchSupportRecord).mockResolvedValue(record);
-  vi.mocked(api.getSupportRecord).mockResolvedValue(record);
+  vi.mocked(api.getSupportRecord).mockImplementation(async () => {
+    const supports = await Promise.all(vi.mocked(api.uploadSupport).mock.calls.map(async (call, index) => {
+      try {
+        const result = await vi.mocked(api.uploadSupport).mock.results[index]?.value;
+        return result ? { id: result.id, tipo_soporte: call[2], consecutivo: 1, nombre_archivo: result.nombre_archivo, tamano_bytes: 30, fecha_envio: null, usuario_envia: null } : null;
+      } catch { return null; }
+    }));
+    return { ...record, soportes: supports.filter(s => s !== null) };
+  });
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -147,13 +155,13 @@ it("rejects a fake PDF per file and blocks sending", async () => {
 
 it("confirms, sends once, refreshes the record and reports success", async () => {
   const user = userEvent.setup();
-  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s1", nombre_archivo: "HEV_79307.pdf" });
+  vi.mocked(api.uploadSupport).mockImplementation(async (_kind, _id, type) => ({ id: `s-${type}`, nombre_archivo: `${type}_79307.pdf` }));
   const sent = { ...record, estado_gestion: "Entregado", elegible: false, usuario_envia: "Ana Perez",
-    soportes: [{ id: "s1", tipo_soporte: "HEV", consecutivo: 1, nombre_archivo: "HEV_79307.pdf", tamano_bytes: 30, fecha_envio: "2026-12-02T10:00:00Z", usuario_envia: "Ana Perez" }] } as SupportRecord;
+    soportes: [{ id: "s-HEV", tipo_soporte: "HEV", consecutivo: 1, nombre_archivo: "HEV_79307.pdf", tamano_bytes: 30, fecha_envio: "2026-12-02T10:00:00Z", usuario_envia: "Ana Perez" }] } as SupportRecord;
   mount();
   await search(user);
   await screen.findByRole("heading", { name: "Admisión 79307" });
-  vi.mocked(api.getSupportRecord).mockResolvedValueOnce(record).mockResolvedValue(sent);
+  vi.mocked(api.getSupportRecord).mockResolvedValueOnce(record).mockResolvedValue({ ...sent, soportes: ["HEV", "LDP", "CRC"].map(tipo_soporte => ({ ...sent.soportes[0], id: `s-${tipo_soporte}`, tipo_soporte })) } as SupportRecord);
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
@@ -163,7 +171,9 @@ it("confirms, sends once, refreshes the record and reports success", async () =>
   await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(3));
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "HEV", expect.any(File));
   expect(await screen.findByText("Los soportes fueron enviados y almacenados correctamente.")).toBeVisible();
-  expect(await screen.findByText(/Ana Perez/)).toBeVisible();
+  expect(await screen.findAllByText(/Ana Perez/)).toHaveLength(3);
+  expect(api.deliverSupports).toHaveBeenCalledTimes(1);
+  expect(api.getSupportRecord).toHaveBeenCalledWith("admision", "r1");
 });
 
 it("never reports success when the backend rejects the upload", async () => {
@@ -176,7 +186,7 @@ it("never reports success when the backend rejects the upload", async () => {
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
-  expect(await screen.findAllByText("El almacenamiento de soportes no está disponible.")).not.toHaveLength(0);
+  expect(await screen.findAllByText("No se pudo cargar HEV. Vuelve a adjuntarlo.")).not.toHaveLength(0);
   expect(screen.queryByText("Los soportes fueron enviados y almacenados correctamente.")).not.toBeInTheDocument();
 });
 
@@ -245,19 +255,15 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   await user.upload(screen.getByLabelText("Seleccionar PDF para HAM"), pdf("h", "ham.pdf"));
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
-  expect(await screen.findAllByText("El PDF está incompleto o dañado.")).not.toHaveLength(0);
+  expect(await screen.findAllByText("No se pudo cargar CRC. Vuelve a adjuntarlo.")).not.toHaveLength(0);
   expect(api.uploadSupport).toHaveBeenCalledTimes(3);
   expect(api.deliverSupports).not.toHaveBeenCalled();
   // Retry: only the failed CRC goes again; then the batch is closed once.
-  vi.mocked(api.uploadSupport).mockClear();
+
   vi.mocked(api.uploadSupport).mockResolvedValue({ id: "CRC", nombre_archivo: "CRC.pdf" });
-  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("crc.pdf")).toBeVisible();
-  expect(within(dialog).queryByText(/LDP/)).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Enviar soportes" }));
+  await user.click(screen.getByRole("button", { name: "Reintentar crc.pdf" }));
   await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
-  expect(api.uploadSupport).toHaveBeenCalledTimes(1);
+  expect(api.uploadSupport).toHaveBeenCalledTimes(4);
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
 });
 
@@ -297,17 +303,19 @@ it("retries one failed file from its card without resending stored files, delive
   expect(api.uploadSupport).toHaveBeenCalledTimes(3);
   expect(api.deliverSupports).not.toHaveBeenCalled();
   // Retry CRC only: it now succeeds, but TAP is still failed, so the record is not delivered yet.
-  vi.mocked(api.uploadSupport).mockClear();
-  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "x", nombre_archivo: "x.pdf" });
+  vi.mocked(api.uploadSupport).mockImplementation(async (_kind, _id, type) => ({ id: type, nombre_archivo: `${type}.pdf` }));
   await user.click(screen.getByRole("button", { name: "Reintentar crc.pdf" }));
-  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(4));
   expect(api.uploadSupport).toHaveBeenCalledWith("admision", "r1", "CRC", expect.any(File));
   expect(api.deliverSupports).not.toHaveBeenCalled();
   // Retry the last failed file: the batch is complete and the record is delivered once.
   await user.click(await screen.findByRole("button", { name: "Reintentar tap.pdf" }));
   await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
-  expect(api.uploadSupport).toHaveBeenCalledTimes(2);
+  expect(api.uploadSupport).toHaveBeenCalledTimes(5);
   expect(api.uploadSupport).toHaveBeenLastCalledWith("admision", "r1", "TAP", expect.any(File));
+
+  expect(vi.mocked(api.uploadSupport).mock.calls.map(call => call[2])).toEqual(["CRC", "TAP", "LDP", "CRC", "TAP"]);
+  expect(vi.mocked(api.getSupportRecord).mock.invocationCallOrder.at(-2)).toBeLessThan(vi.mocked(api.deliverSupports).mock.invocationCallOrder[0]);
 });
 
 it("shows the initial empty state until a record is found, then hides it", async () => {
@@ -370,7 +378,7 @@ it.each([true, false])("sends a transaction with HEV attached=%s, keeping HEV op
   const user = userEvent.setup();
   const transaction: SupportRecord = { ...record, tipo: "transaccion" };
   vi.mocked(api.searchSupportRecord).mockResolvedValue(transaction);
-  vi.mocked(api.getSupportRecord).mockResolvedValue(transaction);
+  vi.mocked(api.getSupportRecord).mockImplementation(async () => ({ ...transaction, soportes: ["LDP", ...(withHev ? ["HEV"] : [])].map(type => ({ id: "s1", tipo_soporte: type, consecutivo: 1, nombre_archivo: "file.pdf", tamano_bytes: 30, fecha_envio: null, usuario_envia: null })) } as SupportRecord));
   vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s1", nombre_archivo: "file.pdf" });
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
@@ -582,4 +590,54 @@ it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("shows read-only record a
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   expect(within(await screen.findByRole("dialog")).getAllByRole("listitem")).toHaveLength(2);
+});
+
+it("keeps uploading LDP attached while CRC waits and blocks duplicate confirmation", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.uploadSupport).mockImplementation(() => new Promise(() => {}));
+  mount(); await search(user); await attachMandatory(user);
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.dblClick(within(dialog).getByRole("button", { name: "Enviar soportes" }));
+  expect(await within(dialog).findByText("LDP se está cargando. Espera a que finalice.")).toBeVisible();
+  expect(within(dialog).queryByText(/Falta adjuntar/)).toBeNull();
+  expect(within(dialog).getByText("Listo para enviar")).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "Enviando…" })).toBeDisabled();
+  expect(api.uploadSupport).toHaveBeenCalledTimes(1);
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+});
+
+it.each(["id mismatch", "other record", "refetch failure", "missing type"] as const)("blocks unconfirmed persistence (%s) and retries idempotently", async scenario => {
+  const user = userEvent.setup();
+  const stored: SupportRecord = { ...record, soportes: (["LDP", "CRC"] as const).map(type => ({
+    id: type, tipo_soporte: type, consecutivo: 1, nombre_archivo: type + ".pdf", tamano_bytes: 30, fecha_envio: null, usuario_envia: null,
+  })) };
+  vi.mocked(api.uploadSupport).mockImplementation(async (_kind, _id, type) => ({ id: type, nombre_archivo: type + ".pdf" }));
+  const bad = scenario === "other record" ? { ...stored, id: "another" }
+    : scenario === "missing type" ? { ...stored, soportes: stored.soportes.slice(1) }
+    : { ...stored, soportes: stored.soportes.map(s => s.tipo_soporte === "LDP" ? { ...s, id: "wrong" } : s) };
+  vi.mocked(api.getSupportRecord).mockResolvedValue(stored).mockResolvedValueOnce(record);
+  if (scenario === "refetch failure") vi.mocked(api.getSupportRecord).mockRejectedValueOnce(new Error("Refresh unavailable"));
+  else vi.mocked(api.getSupportRecord).mockResolvedValueOnce(bad);
+  mount(); await search(user); await attachMandatory(user);
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
+  expect(await screen.findByText("No se pudo cargar LDP. Vuelve a adjuntarlo.")).toBeVisible();
+  expect(api.deliverSupports).not.toHaveBeenCalled();
+  expect(api.uploadSupport).toHaveBeenCalledTimes(2);
+  expect(api.deleteSupport).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Falta adjuntar/)).toBeNull();
+  const bothAffected = scenario === "other record" || scenario === "refetch failure";
+  if (bothAffected) {
+    expect(screen.getByText("No se pudo cargar CRC. Vuelve a adjuntarlo.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reintentar crc.pdf" }));
+    await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(3));
+    expect(api.deliverSupports).not.toHaveBeenCalled();
+  }
+  await user.click(screen.getByRole("button", { name: "Reintentar ldp.pdf" }));
+  await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.uploadSupport).mock.calls.map(call => call[2])).toEqual(bothAffected ? ["LDP", "CRC", "CRC", "LDP"] : ["LDP", "CRC", "LDP"]);
+  expect(api.uploadSupport).toHaveBeenLastCalledWith("admision", "r1", "LDP", expect.objectContaining({ name: "ldp.pdf" }));
+  expect(vi.mocked(api.getSupportRecord).mock.invocationCallOrder.at(-2)).toBeLessThan(vi.mocked(api.deliverSupports).mock.invocationCallOrder[0]);
+  expect(api.deleteSupport).not.toHaveBeenCalled();
 });

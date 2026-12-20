@@ -7,6 +7,8 @@ import type { FileImportItem } from "@/components/shared/file-import";
 import { formatSize } from "../support-types";
 import { SupportSendConfirmDialog } from "./support-send-confirm-dialog";
 
+import { deriveSupportUploadState } from "../support-upload-state";
+
 afterEach(cleanup);
 const name = `${"documento-muy-largo".repeat(15)}.pdf`;
 const item = (status: FileImportItem["status"] = "selected"): FileImportItem => ({ id: "1", slotId: "OTROS:2", file: new File(["%PDF-1.4"], name), status });
@@ -59,4 +61,16 @@ it("cancels without sending", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   expect(onOpenChange).toHaveBeenCalledWith(false);
   expect(onConfirm).not.toHaveBeenCalled();
+});
+ 
+it("announces required upload as information, never an error", () => {
+  const ldp = { ...item("uploading"), slotId: "LDP" };
+  const state = deriveSupportUploadState([{ id: "LDP", title: "LDP", required: true }], [ldp], []);
+  mount([ldp], { sending: true, uploadState: state });
+  const notice = screen.getByRole("status");
+  expect(notice).toHaveTextContent("LDP se está cargando. Espera a que finalice.");
+  expect(notice.className).not.toMatch(/red|error/);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Cargando…")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Enviando…" })).toBeDisabled();
 });

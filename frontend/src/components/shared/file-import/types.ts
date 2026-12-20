@@ -20,6 +20,8 @@ export type FileImportItem = {
   message?: string;
   /** 0-100. Omit for an indeterminate bar while `uploading`. */
   progress?: number;
+  /** Backend reference returned by the owning module's upload API. */
+  persistedId?: string;
   /** Extra result lines (for example processing warnings). */
   detail?: readonly string[];
 };
