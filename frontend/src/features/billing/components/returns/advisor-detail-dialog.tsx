@@ -1,10 +1,13 @@
+import { FileText, History, ExternalLink } from "lucide-react";
+import { ReturnDialogShell } from "./return-dialog-shell";
+import { ReturnDialogSection as Section } from "./return-dialog-presentation";
+import { DetailDialogSections } from "./detail-dialog-sections";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { billingSupports } from "../../resources";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InlineAlert } from "@/components/shared/inline-alert";
-import { EventTimeline, ReturnSummary, RecordInformation, ReturnReasons } from "./return-detail-body";
+import { EventTimeline } from "./return-detail-body";
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
 
@@ -20,28 +23,22 @@ export function AdvisorDetailDialog({ id, onClose }: Props) {
 
   return (
     <>
-    <Dialog open={Boolean(id) && !historyOpen} onOpenChange={(open) => { if (!open) closeAll(); }}>
-      <DialogContent className="flex max-h-[90vh] min-w-0 flex-col overflow-hidden sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>Detalle de la devolución</DialogTitle>
-          <DialogDescription>Consulta los documentos devueltos, versiones recibidas y trazabilidad del proceso</DialogDescription>
-        </DialogHeader>
+    <ReturnDialogShell open={Boolean(id) && !historyOpen} onOpenChange={(open) => { if (!open) closeAll(); }}
+      title="Detalle de la devolución" description="Consulta los documentos devueltos, versiones recibidas y trazabilidad del proceso"
+      headerIcon={<FileText aria-hidden="true" />} footer={detail && editable && <div className="flex min-w-0 flex-wrap justify-end gap-3"><Button size="lg" type="button" onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(detail.id)}`)}><ExternalLink aria-hidden="true" />Gestionar en Envío de Soportes</Button></div>}>
         {loading && !detail && <p>Cargando…</p>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         {detail && (
-          <div className="min-h-0 min-w-0 space-y-6 overflow-y-auto overflow-x-hidden pr-4">
-            <ReturnSummary detail={detail} />
-            <RecordInformation detail={detail} />
-            <ReturnReasons detail={detail} />
-            <section className="space-y-3"><h3 className="font-semibold">Trazabilidad del proceso</h3><EventTimeline events={detail.eventos} /></section>
+          <>
+            <DetailDialogSections detail={detail} />
+            <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
             <div className="flex flex-wrap items-center gap-4">
-              <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}>Historial completo</Button>
-              {editable ? <Button type="button" onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(detail.id)}`)}>Gestionar en Envío de Soportes</Button> : <InlineAlert variant="info">Esta devolución ya no admite cambios.</InlineAlert>}
-            </div>
-          </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}><History aria-hidden="true" />Historial completo</Button>
+              {!editable && <InlineAlert variant="info">Esta devolución ya no admite cambios.</InlineAlert>}
+            </div></Section>
+          </>
         )}
-      </DialogContent>
-    </Dialog>
+    </ReturnDialogShell>
     <ReturnHistoryDialog cycles={cycles} open={Boolean(id) && historyOpen} onClose={closeAll} onBack={() => setHistoryOpen(false)} onView={view} />
     </>
   );

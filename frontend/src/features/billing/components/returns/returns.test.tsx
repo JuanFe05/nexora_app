@@ -67,7 +67,13 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   else { mountAux(); await user.click((await screen.findAllByRole("button", { name: /Consultar detalle admisión 79308/ }))[0]); }
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByRole("heading", { name: "Detalle de la devolución" })).toBeVisible();
-  expect(dialog.getByText("Admisión 79308")).toBeVisible();
+  const content = screen.getByRole("dialog");
+  expect(content).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+  expect(content.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
+  expect(Array.from(content.querySelectorAll("h3"), node => node.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro", "Trazabilidad del proceso"]);
+  expect(content.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+  expect(dialog.getByRole("heading", { name: "Información del creador" }).closest("section")?.parentElement).toHaveClass("md:grid-cols-2");
+  expect(dialog.getByText("Documento ilegible")).toHaveClass("bg-amber-50", "text-amber-700");
   expect(dialog.getByText("Sin factura")).toBeVisible();
   expect(dialog.getAllByText("Sin información").length).toBeGreaterThan(0);
   expect(dialog.getAllByText("Revisar soportes")).toHaveLength(1);
@@ -78,6 +84,8 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   const events = dialog.getByRole("list", { name: "Trazabilidad del proceso" });
   const items = within(events).getAllByRole("listitem");
   expect(items).toHaveLength(2);
+  expect(items[0]).toHaveClass("rounded-lg", "bg-gray-50", "text-sm", "dark:bg-white/5");
+  expect(items[0].querySelector("svg.lucide-history")).not.toBeNull();
   expect(items[0]).toHaveTextContent("Devolución creada");
   expect(items[0]).toHaveTextContent("Pendiente");
   expect(items[1]).toHaveTextContent("Soportes reenviados");
@@ -423,13 +431,17 @@ it("auxiliar reviews a resent return and accepts the correction", async () => {
   expect(await screen.findByRole("dialog", { name: "Detalle de la devolución" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Aceptar corrección" }));
   await waitFor(() => expect(api.acceptReturn).toHaveBeenCalledWith("d1"));
-  expect(screen.getByRole("button", { name: "Nueva devolución" })).toBeVisible();
+  const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
+  expect(within(footer).getByRole("button", { name: "Nueva devolución" })).toHaveClass("h-(--control-height)");
+  expect(within(footer).getByRole("button", { name: "Aceptar corrección" })).toHaveClass("h-(--control-height)");
 });
 
 it("advisor consultation links to support delivery without upload controls", async () => {
  vi.mocked(api.getReturn).mockResolvedValue(detail("PENDIENTE"));
  render(<MemoryRouter><ToastProvider><AdvisorReturns openId="d1" /></ToastProvider></MemoryRouter>);
- expect(await screen.findByRole("button", {name:"Gestionar en Envío de Soportes"})).toBeVisible();
+ const manage = await screen.findByRole("button", {name:"Gestionar en Envío de Soportes"});
+ expect(manage).toHaveClass("h-(--control-height)");
+ expect(manage.closest('[data-slot="dialog-footer"]')).not.toBeNull();
  expect(screen.queryByLabelText("Seleccionar PDF corregido para HEV")).toBeNull();
  expect(api.uploadReturnCorrection).not.toHaveBeenCalled();
 });
