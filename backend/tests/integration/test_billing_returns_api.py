@@ -35,7 +35,7 @@ async def people(client, seeder, db_session, admin):
     reviewer_id, reviewer = (await make_user(seeder, db_session, client, "auxreview",
         "AUX_FACTURACION"))
     repository = SqlAlchemyAdministrationRepository(db_session)
-    for action in ("preauditar", "editar", "aprobar", "rechazar", "cancelar"):
+    for action in ("preauditar", "editar", "aprobar", "cancelar"):
         permission = await repository.get_permission_by_code(f"facturacion.devoluciones.{action}")
         await repository.set_user_permission(reviewer_id, permission.id, "otorgado", aux_id)
 
@@ -122,7 +122,7 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
         assert (await client.get(url + "/history", headers=actor)).status_code == 200
         assert (await client.get(f"{RETURNS}/counts", headers=actor)).json() == {
             "creadas": 1, "historial": 0, "mias": 0, "gestionadas": 0}
-    for action in ("approve", "no-procede", "cancel"):
+    for action in ("approve", "cancel"):
         denied = await client.post(url + "/" + action, headers=world["reviewer"],
                                    json={"observacion": "x"})
         assert denied.status_code == 403
@@ -152,8 +152,8 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
     assert (await client.get(second, headers=world["reviewer"])).status_code == 200
     assert (await client.patch(second + "/review", headers=world["reviewer"],
                                json={"observacion": "revisada"})).status_code == 200
-    assert (await client.post(second + "/no-procede", headers=world["reviewer"],
-                              json={"observacion": "no procede"})).status_code == 200
+    assert (await client.post(second + "/cancel", headers=world["reviewer"],
+                              json={"observacion": "cancelada"})).status_code == 200
     for actor, expected in ((world["reviewer"], 2), (world["aux"], 2), (third, 2),
                             (world["manager"], 2), (admin, 2)):
         history = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
@@ -868,7 +868,7 @@ async def test_resend_requires_every_applicable_support_in_the_cycle(client, wor
 
 
 @pytest.mark.parametrize("action,state,notice", [
-    ("no-procede", "NO_PROCEDE", "DEVOLUCION_NO_PROCEDE"),
+
     ("cancel", "CANCELADA", "DEVOLUCION_CANCELADA"),
 ])
 async def test_negative_preaudit_decisions(client, world, admin, action, state, notice):
@@ -926,17 +926,17 @@ async def test_review_edit_approval_idempotency_and_creator_guard(client, world,
 
     registered = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
     url = f"{RETURNS}/{registered.json()['id']}"
-    for action in ("approve", "no-procede", "cancel"):
+    for action in ("approve", "cancel"):
         denied = (await client.post(f"{url}/{action}", headers=world["aux"], json={
             "observacion": "x"}))
         assert denied.status_code == 403
     creator = (await client.get(url, headers=world["aux"])).json()["creada_por_id"]
     repository = SqlAlchemyAdministrationRepository(db_session)
-    for slug in ("preauditar", "editar", "aprobar", "rechazar", "cancelar"):
+    for slug in ("preauditar", "editar", "aprobar", "cancelar"):
         permission = await repository.get_permission_by_code(f"facturacion.devoluciones.{slug}")
         await repository.set_user_permission(UUID(creator), permission.id, "otorgado", UUID(creator)
             )
-    for action in ("approve", "no-procede", "cancel"):
+    for action in ("approve", "cancel"):
         denied = (await client.post(f"{url}/{action}", headers=world["aux"], json={
             "observacion": "x"}))
         assert denied.status_code == 403
@@ -964,13 +964,14 @@ async def test_review_edit_approval_idempotency_and_creator_guard(client, world,
 
 
 @pytest.mark.parametrize("action,state", [
-    ("approve", "APROBADA"), ("no-procede", "NO_PROCEDE"), ("cancel", "CANCELADA"),
+    ("approve", "APROBADA"), ("cancel", "CANCELADA"),
 ])
 async def test_transaction_review_contract(client, world, admin, billing_db, action, state):
     record = (await find(client, admin, "277924", "transaccion")).json()
     for support in ("LDP", "HEV", "OPF", "PDX"):
         sent = await client.post(
             f"/api/v1/billing/supports/transaccion/{record['id']}/files",
+
             headers={**admin, "Content-Type": "application/pdf"},
             params={"soporte": support, "nombre": "x.pdf", "entregar": "false"},
             content=pdf(support),
@@ -1056,3 +1057,19 @@ async def test_counters_match_tables_when_the_source_record_is_unresolvable(clie
             assert listed.json()["total"] == counts[view], (actor, view, counts)
     assert return_id in [r["id"] for r in (await client.get(
         RETURNS, headers=world["aux"], params={"vista": "creadas"})).json()["items"]]
+
+
+async def test_removed_no_procede_route_has_no_effect(client, world):
+    registered = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert registered.status_code == 201
+    url = f"{RETURNS}/{registered.json()['id']}"
+    before = (await client.get(url, headers=world["reviewer"])).json()
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["reviewer"])).json()
+    notices = (await client.get(NOTICES, headers=world["aux"])).json()
+    response = await client.post(url + "/no-procede", headers=world["reviewer"],
+                                 json={"observacion": "Nota"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert (await client.get(url, headers=world["reviewer"])).json() == before
+    assert (await client.get(f"{RETURNS}/counts", headers=world["reviewer"])).json() == counts
+    assert (await client.get(NOTICES, headers=world["aux"])).json() == notices

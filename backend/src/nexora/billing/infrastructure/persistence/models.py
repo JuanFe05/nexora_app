@@ -334,7 +334,7 @@ class ReturnModel(_Audit, Base):
             "estado IN ('PENDIENTE','EN_GESTION','REENVIADA','ACEPTADA','CERRADA')", name="estado"
         ),
         CheckConstraint(
-            "estado_revision IN ('PENDIENTE_REVISION','APROBADA','NO_PROCEDE','CANCELADA')",
+            "estado_revision IN ('PENDIENTE_REVISION','APROBADA','CANCELADA')",
             name="estado_revision",
         ),
         CheckConstraint("ciclo >= 1", name="ciclo"),

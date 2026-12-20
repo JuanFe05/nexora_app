@@ -27,9 +27,9 @@ La vista por_revisar ya no existe; devuelve 422.
 Corregir muestra **Mis devoluciones** y **Gestionadas**, restringidas a aprobadas asignadas
 al asesor (salvo la supervisión administrativa existente). Los permisos de asesor y auxiliar
 se acumulan para acceder al detalle, sin ampliar las vistas del asesor.
-Un revisor con crear puede registrar devoluciones, pero nunca editar, aprobar, rechazar ni
+Un revisor con crear puede registrar devoluciones, pero nunca editar, aprobar ni
 cancelar sus propias creaciones: la separación se valida por identificador de usuario.
-Gestionar no concede crear, editar, aprobar, rechazar, cancelar ni reasignar; cada acción
+Gestionar no concede crear, editar, aprobar, cancelar ni reasignar; cada acción
 conserva su permiso específico.
 Cada panel conserva filtros borrador/aplicados, resultados y página al cambiar de pestaña.
 Cada pestaña muestra una tarjeta **Filtros de consulta** y una tabla **Resultados**, con el mismo
@@ -187,7 +187,7 @@ recibe eventos destinados a otro usuario ni eventos de ese alcance si no tiene d
 |---|---|
 | Crear pendiente de revisión | Revisores distintos al creador: `notification.created`. Alcance `AUXILIAR`: `return.created`. No avisa al asesor. |
 | Aprobar devolución | Asesor asignado: `notification.created`, `return.created`, `return.assigned`. Alcance `AUXILIAR`: `return.created`. |
-| No procede / Cancelar devolución | Creador: `notification.created`, `return.updated`. Alcance `AUXILIAR`: `return.updated`. |
+| Cancelar devolución | Creador: `notification.created`, `return.updated`. Alcance `AUXILIAR`: `return.updated`. |
 | Primera corrección (`PENDIENTE` → `EN_GESTION`) | Creador, asesor y alcance `AUXILIAR`: `return.updated`. No crea otra notificación. |
 | Reenviar | Creador: `notification.created`, `return.resent`. Asesor y alcance `AUXILIAR`: `return.resent`. |
 | Aceptar | Asesor: `notification.created`, `return.accepted`. Creador y alcance `AUXILIAR`: `return.accepted`. |
@@ -249,15 +249,20 @@ El creador nunca revisa su propia devolución ni modifica después sus motivos u
 - `POST /billing/returns/{id}/approve`: permiso `facturacion.devoluciones.aprobar`;
   revalida elegibilidad y cambia a `APROBADA`. Solo entonces se notifica al asesor y
   el estado mostrado pasa a Devuelto (sin modificar el estado almacenado).
-- `POST /billing/returns/{id}/no-procede`: permiso `facturacion.devoluciones.rechazar`.
 - `POST /billing/returns/{id}/cancel`: permiso `facturacion.devoluciones.cancelar`.
 
-Las últimas dos acciones requieren `{observacion}` no vacía, registran `NO_PROCEDE`
-o `CANCELADA`, notifican al creador y conservan historial sin contactar al asesor.
-Estas acciones requieren un revisor distinto al creador. La nota de No procede y Cancelar
+Cancelar requiere `{observacion}` no vacía, registra `CANCELADA`, notifica al creador
+y conserva historial sin contactar al asesor. Requiere un revisor distinto al creador.
+La nota de Cancelar
 se conserva en el evento de auditoría y en la notificación al creador, no en la devolución.
 La migración 0024 elimina las tres columnas de metadatos y su CHECK de coherencia;
 conserva el estado de revisión, su CHECK de valores permitidos y su índice. Su downgrade
 restaura solo el esquema: usa creador y fecha de creación para los ciclos no pendientes,
 no recupera los datos reales eliminados. Los eventos conservan acción, actor, fecha y nota.
 Los asesores solo pueden consultar y corregir ciclos aprobados asignados a su usuario.
+
+La migración 0025 convierte los estados históricos `NO_PROCEDE` a `CANCELADA` sin
+reescribir los eventos de auditoría. El CHECK admite únicamente `PENDIENTE_REVISION`,
+`APROBADA` y `CANCELADA`. El permiso de No procede desaparece del catálogo, roles y
+excepciones individuales. Su downgrade restaura el permiso y el CHECK más amplio,
+pero no recupera asignaciones eliminadas ni los estados anteriores.

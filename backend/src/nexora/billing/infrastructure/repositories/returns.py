@@ -104,7 +104,7 @@ class ReturnRepository:
             return or_(pending, and_(approved, ReturnModel.status.in_(ACTIVE)))
         if view == "historial":
             return or_(and_(approved, ReturnModel.status.in_(FINISHED)),
-                       ReturnModel.review_status.in_(("NO_PROCEDE", "CANCELADA")))
+                       (ReturnModel.review_status == "CANCELADA"))
         return and_(approved, ReturnModel.status.in_(VIEWS[view]))
 
     @classmethod
@@ -446,8 +446,8 @@ class ReturnRepository:
             )
         elif tipo in {"return.resent", "return.accepted", "return.closed"}:
             cause = tipo
-        elif tipo == "return.updated" and row.review_status in {"NO_PROCEDE", "CANCELADA"}:
-            cause = "return.rejected" if row.review_status == "NO_PROCEDE" else "return.cancelled"
+        elif tipo == "return.updated" and row.review_status == "CANCELADA":
+            cause = "return.cancelled"
         if cause:
             from nexora.billing.infrastructure.realtime.publisher import radicador_changed
 

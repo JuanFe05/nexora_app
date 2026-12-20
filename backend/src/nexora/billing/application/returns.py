@@ -258,9 +258,6 @@ class ReturnService:
         await self._repo.realtime(row, "return.assigned", [row.assigned_to], auxiliary=False)
         return row
 
-    async def reject(self, return_id: UUID, user_id: UUID, note: str):
-        return await self._decide(return_id, user_id, note, "NO_PROCEDE")
-
     async def cancel(self, return_id: UUID, user_id: UUID, note: str):
         return await self._decide(return_id, user_id, note, "CANCELADA")
 
@@ -272,10 +269,7 @@ class ReturnService:
         row.review_status = state
         self._repo.event(row.id, state, user_id, note)
         await self._repo.flush()
-        title = (
-            "Devolución marcada como no procede"
-            if state == "NO_PROCEDE" else "Devolución cancelada"
-        )
+        title = "Devolución cancelada"
         await self._repo.notify(row.created_by, f"DEVOLUCION_{state}", title, note,
             DETAIL_ROUTE.format(id=row.id))
         await self._repo.realtime(row, "return.updated", [row.created_by])

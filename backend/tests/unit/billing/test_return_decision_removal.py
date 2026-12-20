@@ -11,7 +11,7 @@ from nexora.billing.infrastructure.repositories.returns import ReturnRepository
 
 
 @pytest.mark.parametrize("method,state", [("approve", "APROBADA"),
-                                         ("reject", "NO_PROCEDE"), ("cancel", "CANCELADA")])
+                                         ("cancel", "CANCELADA")])
 @pytest.mark.parametrize("kind", ["ADMISION", "TRANSACCION"])
 async def test_review_without_metadata(method, state, kind):
     creator, reviewer, advisor = uuid4(), uuid4(), uuid4()
@@ -43,6 +43,19 @@ async def test_review_without_metadata(method, state, kind):
         repo.assignable_advisors.assert_awaited_once_with(advisor)
         assert repo.notify.await_args.args[0] == advisor
         assert repo.realtime.await_count == 2
+
+
+def test_no_procede_is_not_an_available_decision():
+    from nexora.billing.presentation.http.v1.returns_router import returns_router
+    from nexora.identity_access.domain.value_objects.access_catalog import (
+        PERMISSION_CATALOG, ROLE_DEFAULT_PERMISSIONS,
+    )
+
+    assert not hasattr(ReturnService, "reject")
+    assert all(not route.path.endswith("/no-procede") for route in returns_router.routes)
+    assert "facturacion.devoluciones.rechazar" not in {p.code for p in PERMISSION_CATALOG}
+    assert all("facturacion.devoluciones.rechazar" not in permissions
+               for permissions in ROLE_DEFAULT_PERMISSIONS.values())
 
 
 def test_projection_contains_only_retained_review_fields():

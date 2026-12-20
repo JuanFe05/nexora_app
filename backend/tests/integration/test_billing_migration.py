@@ -13,6 +13,9 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
 from nexora.bootstrap.settings import Settings
+from tests.integration.test_billing_api import admin, billing_db
+
+__all__ = ["admin", "billing_db"]
 
 SCHEMA = "billing"
 TABLES = {
@@ -414,7 +417,8 @@ def test_return_preaudit_migration_backfills_legacy_returns(
 def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) -> None:
     config = Config("alembic.ini")
     config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
-    assert ScriptDirectory.from_config(config).get_heads() == ["0024_drop_return_decision"]
+    scripts = ScriptDirectory.from_config(config)
+    assert scripts.get_heads() == [scripts.get_current_head()]
     removed = {"_".join(parts) for parts in (
         ("id", "usuario", "decide"), ("fecha", "decision"), ("observacion", "decision"),
     )}
@@ -428,7 +432,8 @@ def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) ->
         checks = inspector.get_check_constraints("devoluciones", schema=SCHEMA)
         state_check = next(c for c in checks if c["name"] == "ck_devoluciones_estado_revision")
         assert all(s in state_check["sqltext"] for s in (
-            "PENDIENTE_REVISION", "APROBADA", "NO_PROCEDE", "CANCELADA"))
+            "PENDIENTE_REVISION", "APROBADA", "CANCELADA"))
+        assert "NO_PROCEDE" not in state_check["sqltext"]
         assert not any(c["name"].endswith("decision_coherente") for c in checks)
         index = next(i for i in inspector.get_indexes("devoluciones", schema=SCHEMA)
                      if i["name"] == "ix_devoluciones_estado_revision")
@@ -438,7 +443,7 @@ def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) ->
     try:
         with engine.begin() as connection:
             for cycle, state in enumerate(
-                ("PENDIENTE_REVISION", "APROBADA", "NO_PROCEDE", "CANCELADA"), 1
+                ("PENDIENTE_REVISION", "APROBADA", "CANCELADA"), 1
             ):
                 connection.execute(text(
                     "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
@@ -446,7 +451,7 @@ def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) ->
                     "id_usuario_asignado) VALUES (:id, 'ADMISION', :r, :c, 'test', 'PENDIENTE', "
                     ":s, :u, :u)"
                 ), {"id": uuid4(), "r": record, "c": cycle, "s": state, "u": creator})
-        command.downgrade(config, "-1")
+        command.downgrade(config, "0023_support_delivered_events")
         inspector = inspect(engine)
         columns = {c["name"]: c for c in inspector.get_columns("devoluciones", schema=SCHEMA)}
         assert all(columns[name]["nullable"] for name in removed)
@@ -458,7 +463,7 @@ def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) ->
                 "observacion_" "decision FROM billing.devoluciones WHERE id_registro = :r "
                 "ORDER BY ciclo"
             ), {"r": record}).all()
-        assert len(rows) == 4
+        assert len(rows) == 3
         for state, created_at, actor, at, note in rows:
             assert note is None
             if state == "PENDIENTE_REVISION":
@@ -560,3 +565,57 @@ def test_drop_legacy_returns(
     assert {"estados_devoluciones", "motivos_devoluciones"} <= set(
         inspect(engine).get_table_names(schema=SCHEMA)
     )
+
+
+async def test_remove_no_procede_converts_rows_and_removes_permission(billing_db):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    migration = scripts.get_revision("0025_remove_no_procede").module
+    connection = await billing_db.connection()
+
+    def apply(sync_connection, direction):
+        with Operations.context(MigrationContext.configure(sync_connection)):
+            getattr(migration, direction)()
+
+    await connection.run_sync(apply, "downgrade")
+    permission = (await billing_db.execute(text(
+        "SELECT id FROM iam.permiso WHERE codigo = 'facturacion.devoluciones.rechazar'"
+    ))).scalar_one()
+    user = (await billing_db.execute(text("SELECT id FROM iam.usuario LIMIT 1"))).scalar_one()
+    role = (await billing_db.execute(text("SELECT id FROM iam.rol LIMIT 1"))).scalar_one()
+    await billing_db.execute(text(
+        "INSERT INTO iam.rol_permiso (rol_id, permiso_id) VALUES (:r, :p)"
+    ), {"r": role, "p": permission})
+    await billing_db.execute(text(
+        "INSERT INTO iam.permiso_usuario (usuario_id, permiso_id, tipo) "
+        "VALUES (:u, :p, 'revocado')"
+    ), {"u": user, "p": permission})
+    return_id = uuid4()
+    await billing_db.execute(text(
+        "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
+        "ciclo, motivo_general, estado, estado_revision, id_usuario_crea, id_usuario_asignado) "
+        "VALUES (:id, 'ADMISION', :record, 1, 'legacy', 'PENDIENTE', 'NO_PROCEDE', :u, :u)"
+    ), {"id": return_id, "record": uuid4(), "u": user})
+    await billing_db.execute(text(
+        "INSERT INTO billing.devoluciones_eventos (id_evento, id_devolucion, accion, "
+        "id_usuario, detalle) VALUES (:event, :id, 'NO_PROCEDE', :u, 'Original')"
+    ), {"event": uuid4(), "id": return_id, "u": user})
+    await connection.run_sync(apply, "upgrade")
+    assert (await billing_db.execute(text(
+        "SELECT estado_revision FROM billing.devoluciones WHERE id_devolucion = :id"
+    ), {"id": return_id})).scalar_one() == "CANCELADA"
+    assert (await billing_db.execute(text(
+        "SELECT accion, detalle FROM billing.devoluciones_eventos WHERE id_devolucion = :id"
+    ), {"id": return_id})).one() == ("NO_PROCEDE", "Original")
+    for table, column in (("rol_permiso", "permiso_id"), ("permiso_usuario", "permiso_id"),
+                          ("permiso", "id")):
+        assert (await billing_db.execute(text(
+            f"SELECT count(*) FROM iam.{table} WHERE {column} = :p"
+        ), {"p": permission})).scalar_one() == 0
+    check = (await billing_db.execute(text(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'ck_devoluciones_estado_revision'"
+    ))).scalar_one()
+    assert "NO_PROCEDE" not in check

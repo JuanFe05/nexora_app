@@ -16,7 +16,7 @@ def _service(rows):
     return service
 
 
-@pytest.mark.parametrize("decision", ["NO_PROCEDE", "CANCELADA"])
+@pytest.mark.parametrize("decision", ["CANCELADA"])
 async def test_advisor_history_skips_hidden_cycles_without_failing(decision):
     advisor, hidden_id, new_id = uuid4(), uuid4(), uuid4()
     rows = {

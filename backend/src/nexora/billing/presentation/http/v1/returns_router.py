@@ -536,15 +536,6 @@ async def approve(
     return await _action(session, service.approve(return_id, principal.user.id))
 
 
-@returns_router.post("/{return_id}/no-procede", summary="Marcar como no procede")
-async def reject(
-    return_id: UUID, body: DecisionIn, service: ServiceDep, session: SessionDep,
-    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(
-        "facturacion.devoluciones.rechazar"))],
-):
-    return await _action(session, service.reject(return_id, principal.user.id, body.observacion))
-
-
 @returns_router.post("/{return_id}/cancel", summary="Cancelar devolución")
 async def cancel(
     return_id: UUID, body: DecisionIn, service: ServiceDep, session: SessionDep,
