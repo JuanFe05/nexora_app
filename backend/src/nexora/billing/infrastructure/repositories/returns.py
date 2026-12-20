@@ -429,10 +429,28 @@ class ReturnRepository:
                        tipo_registro=row.record_type, numero=str(head["numero"]),
                        estado=row.status,
                        id_notificacion=str(notification_id) if notification_id else None)
+        if tipo.startswith("return."):
+            data["id_registro"] = str(row.record_id)
         for user in set(users):
             await append(self._session, tipo, data, user_id=user)
         if auxiliary:
             await append(self._session, tipo, data, scope="AUXILIAR")
+        # Resource invalidation is independent of return recipients. Approval's
+        # created + assigned pair and a new cycle's created + closed pair dedupe.
+        cause = None
+        if tipo == "return.created":
+            cause = (
+                "return.approved" if row.review_status == "APROBADA"
+                else "return.new_cycle" if row.cycle > 1 else "return.created"
+            )
+        elif tipo in {"return.resent", "return.accepted", "return.closed"}:
+            cause = tipo
+        elif tipo == "return.updated" and row.review_status in {"NO_PROCEDE", "CANCELADA"}:
+            cause = "return.rejected" if row.review_status == "NO_PROCEDE" else "return.cancelled"
+        if cause:
+            from nexora.billing.infrastructure.realtime.publisher import radicador_changed
+
+            await radicador_changed(self._session, row.record_type, row.record_id, cause)
 
     async def notify(self, user_id: UUID, kind: str, title: str, message: str, route: str) -> None:
         return_id = UUID(route.rsplit("=", 1)[-1])

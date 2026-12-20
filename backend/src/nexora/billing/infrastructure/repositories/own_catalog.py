@@ -22,6 +22,7 @@ from nexora.billing.infrastructure.persistence.models import (
     ReturnReasonModel,
     ReturnStatusModel,
 )
+from nexora.billing.infrastructure.realtime.publisher import catalog_changed
 
 
 def own_catalog_model(
@@ -70,6 +71,7 @@ class SqlAlchemyOwnCatalogRepository:
                 insert(model).values(**_values(data)).returning(*_columns(model))
             )
             row = dict(result.mappings().one())
+            await catalog_changed(self._session, catalog, "created")
             await self._session.commit()
         except IntegrityError as exc:
             await self._session.rollback()
@@ -94,6 +96,7 @@ class SqlAlchemyOwnCatalogRepository:
                 await self._session.rollback()
                 raise CatalogItemNotFoundError
             row = dict(row)
+            await catalog_changed(self._session, catalog, "updated")
             await self._session.commit()
         except IntegrityError as exc:
             await self._session.rollback()
@@ -114,6 +117,7 @@ class SqlAlchemyOwnCatalogRepository:
             if result.first() is None:
                 await self._session.rollback()
                 raise CatalogItemNotFoundError
+            await catalog_changed(self._session, catalog, "deleted")
             await self._session.commit()
         except IntegrityError as exc:
             await self._session.rollback()

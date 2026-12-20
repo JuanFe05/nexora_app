@@ -1,10 +1,11 @@
 """Persist execution history and publish entity transaction results."""
 
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import case, func, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.dml import Update
 
@@ -19,7 +20,10 @@ from nexora.billing.domain.sync import (
     SyncStatus,
 )
 from nexora.billing.infrastructure.persistence.models import SyncRunDetailModel, SyncRunModel
+from nexora.billing.infrastructure.realtime.publisher import radicador_changed
 from nexora.billing.infrastructure.sync.checkpoint_repository import complete, complete_cycle
+
+logger = logging.getLogger(__name__)
 
 _MAX_MESSAGE = 2000
 
@@ -139,13 +143,36 @@ class RunRepository:
                     await complete(session, run_id, run.started_at or now)
                     for entity, p in plans.items():
                         await complete_cycle(session, entity, run_id, p)
-            await session.execute(
+            finished = await session.execute(
                 update(SyncRunModel)
                 .where(SyncRunModel.id == run_id, SyncRunModel.status == SyncStatus.RUNNING)
                 .values(
                     status=status, finished_at=now, error_message=message and message[:_MAX_MESSAGE]
-                )
+                ).returning(SyncRunModel.id)
             )
+            # Entity results and the rows they count commit together before finish.
+            # Only a genuine RUNNING -> final transition publishes, even on retries.
+            if finished.scalar_one_or_none() is not None:
+                changed = await session.scalar(select(SyncRunDetailModel.id).where(
+                    SyncRunDetailModel.run_id == run_id,
+                    SyncRunDetailModel.entity.in_(
+                        [SyncEntity.ADMISIONES, SyncEntity.TRANSACCIONES]
+                    ),
+                    (SyncRunDetailModel.inserted_count + SyncRunDetailModel.updated_count
+                     + SyncRunDetailModel.deleted_count) > 0,
+                ).limit(1))
+                if changed is not None:
+                    # The event is a notification: isolate it so that a failure to publish it
+                    # can never roll back or block the finish of the run.
+                    try:
+                        async with session.begin_nested():
+                            await radicador_changed(session, None, None, "sync")
+                    except Exception:
+                        logger.warning(
+                            "Could not publish the synchronization event for run %s",
+                            run_id,
+                            exc_info=True,
+                        )
             if interrupted:
                 for before, after in (
                     (EntityStatus.RUNNING, EntityStatus.FAILED),

@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError
@@ -489,8 +490,9 @@ def test_drop_legacy_returns(
                 ))
         command.upgrade(config, "head")
     with engine.connect() as connection:
+        # The head moves with every new migration: compare against the real head, not a literal.
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0022_billing_return_preaudit"
+            ScriptDirectory.from_config(config).get_current_head()
         )
     assert {"estados_devoluciones", "motivos_devoluciones"} <= set(
         inspect(engine).get_table_names(schema=SCHEMA)

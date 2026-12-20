@@ -364,7 +364,7 @@ async def test_edit_validation_and_permissions(client, world):
     ).status_code == 403
 
 
-async def test_reassign_return(client, world, admin):
+async def test_reassign_return(client, world, admin, billing_db):
     return_id = await create(client, world)
     url = f"{RETURNS}/{return_id}"
     candidates = await client.get(f"{RETURNS}/assignable-advisors", headers=admin)
@@ -374,6 +374,11 @@ async def test_reassign_return(client, world, admin):
     # The other advisor is an eligible active assignee.
     target = me["usuario"]["id"]
     assert target in [a["id"] for a in candidates.json()]
+    before = (await client.get(url, headers=admin)).json()
+    cycles = (await client.get(url + "/history", headers=admin)).json()
+    cursor = (await billing_db.execute(text(
+        "SELECT max(id) FROM billing.eventos_tiempo_real"
+    ))).scalar_one()
     invalid = await client.patch(
         url, headers=admin, json={"id_asesor": "00000000-0000-0000-0000-000000000001"}
     )
@@ -381,6 +386,18 @@ async def test_reassign_return(client, world, admin):
     response = await client.patch(url, headers=admin, json={"id_asesor": target})
     assert response.status_code == 200, response.text
     assert old != target
+    after = (await client.get(url, headers=admin)).json()
+    assert after["creada_por_id"] == before["creada_por_id"]
+    assert after["eventos"][:-1] == before["eventos"]
+    history = (await client.get(url + "/history", headers=admin)).json()
+    assert len(history) == len(cycles)
+    assert history[:-1] == cycles[:-1]  # Previous cycles remain historical.
+    assert history[-1]["creada_por_id"] == cycles[-1]["creada_por_id"]
+    assert history[-1]["id"] == cycles[-1]["id"]
+    assert (await billing_db.execute(text(
+        "SELECT count(*) FROM billing.eventos_tiempo_real "
+        "WHERE id > :cursor AND tipo = 'radicador.changed'"
+    ), {"cursor": cursor})).scalar_one() == 0
     for who, total in (("adv", 0), ("other", 1)):
         assert (await client.get(RETURNS, headers=world[who], params={"vista": "mias"})).json()[
             "total"

@@ -92,16 +92,20 @@ async def test_concurrent_create_commits_one_return_notification_and_event_set(
     assert {e["datos"]["id_notificacion"] for e in notifications} == {
         notice["id"], admin_notices["items"][0]["id"],
     }
+    creation_cursor = (await billing_db.execute(text(
+        "SELECT max(id) FROM billing.eventos_tiempo_real"
+    ))).scalar_one()
     approved = await client.post(f"{RETURNS}/{return_id}/approve", headers=world["reviewer"])
     assert approved.status_code == 200, approved.text
     approved_events = (await billing_db.execute(text(
         "SELECT tipo, id_usuario, alcance FROM billing.eventos_tiempo_real "
         "WHERE id > :cursor ORDER BY id"
-    ), {"cursor": events[-1]["id"]})).mappings().all()
+    ), {"cursor": creation_cursor})).mappings().all()
     assert [(e["tipo"], e["id_usuario"], e["alcance"]) for e in approved_events] == [
         ("notification.created", people[2], None),
         ("return.created", people[2], None),
         ("return.created", None, "AUXILIAR"),
+        ("radicador.changed", None, "CATALOGOS"),
         ("return.assigned", people[2], None),
     ]
     advisor_notices = (await client.get(NOTICES, headers=world["adv"])).json()
@@ -212,7 +216,7 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
         assert set(row["datos"]) == {
             "tipo", "id_devolucion", "ciclo", "tipo_registro", "numero", "estado",
             "id_notificacion"
-        }
+        } | ({"id_registro"} if row["tipo"].startswith("return.") else set())
         assert row["datos"]["id_devolucion"] == return_id
     notice = (await client.get(NOTICES, headers=world["adv"])).json()["items"][0]
     await client.post(f"{NOTICES}/{notice['id']}/read", headers=world["adv"])
@@ -419,3 +423,152 @@ async def test_endpoint_header_replay_and_headers(client, world, billing_db, peo
     assert (await anext(frames)).startswith(f"id: {rows[2]['id']}\nevent: return.assigned\n")
     await frames.aclose()
     assert broker.subscribers == set()
+
+
+async def test_resource_change_live_replay_and_rollback(client, world, billing_db, people, admin):
+    class Database:
+        async def session(self):
+            yield billing_db
+
+    from nexora.identity_access.infrastructure.persistence.administration_repository import (
+        SqlAlchemyAdministrationRepository,
+    )
+
+    repository = SqlAlchemyAdministrationRepository(billing_db)
+    permission = await repository.get_permission_by_code("facturacion.catalogos.ver")
+    # Two authorized users, plus an explicitly revoked user.
+    await repository.set_user_permission(people[2], permission.id, "otorgado", people[0])
+    denied_id = UUID((await client.get(
+        "/api/v1/auth/me", headers=world["other"]
+    )).json()["usuario"]["id"])
+    await repository.set_user_permission(denied_id, permission.id, "revocado", people[0])
+    admin_id = UUID((await client.get(
+        "/api/v1/auth/me", headers=admin
+    )).json()["usuario"]["id"])
+    broker = Broker(Database())
+    allowed = broker.subscribe(people[2], False)
+    second = broker.subscribe(admin_id, True)
+    denied = broker.subscribe(denied_id, False)
+    cursor = (await billing_db.execute(text(
+        "SELECT coalesce(max(id), 0) FROM billing.eventos_tiempo_real"
+    ))).scalar_one()
+    response = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert response.status_code == 201, response.text
+    return_id = response.json()["id"]
+    expected = {"tipo_registro": "ADMISION", "id_registro": world["record"]["id"],
+                "causa": "return.created"}
+    for sub in (allowed, second):
+        rows = await broker.replay(billing_db, sub, cursor)
+        resource = [r for r in rows if r["tipo"] == "radicador.changed"]
+        assert len(resource) == 1
+        assert resource[0]["datos"] == expected
+        assert resource[0]["alcance"] == "CATALOGOS"
+        assert resource[0]["id_usuario"] is None
+    assert await broker.replay(billing_db, denied, cursor) == []
+    await broker.poll_once()
+    for sub in (allowed, second):
+        queued = []
+        while not sub.queue.empty():
+            queued.append(sub.queue.get_nowait())
+        assert [r["datos"] for r in queued if r["id"] > cursor
+                and r["tipo"] == "radicador.changed"] == [expected]
+    assert denied.queue.empty()
+    for who, total in (("aux", 1), ("third", 0)):
+        mine = (await client.get(
+            RETURNS, headers=world[who], params={"vista": "mias"}
+        )).json()
+        assert mine["total"] == total
+        assert (await client.get(
+            RETURNS + "/counts", headers=world[who]
+        )).json()["mias"] == total
+    stored = (await billing_db.execute(text(
+        "SELECT datos FROM billing.eventos_tiempo_real "
+        "WHERE tipo = 'return.created' AND datos->>'id_devolucion' = :id"
+    ), {"id": return_id})).scalars().all()
+    assert len(stored) == 1 and stored[0]["id_registro"] == world["record"]["id"]
+    before = await broker.replay(billing_db, second, cursor)
+    failed = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert failed.status_code == 409
+    assert await broker.replay(billing_db, second, cursor) == before
+    approved = await client.post(f"{RETURNS}/{return_id}/approve", headers=world["reviewer"])
+    assert approved.status_code == 200, approved.text
+    rows = await broker.replay(billing_db, second, before[-1]["id"])
+    assert [r["datos"]["causa"] for r in rows if r["tipo"] == "radicador.changed"] == [
+        "return.approved"
+    ]
+    await complete_cycle(client, world, return_id)
+    for operation, actor in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
+        cursor = (await billing_db.execute(text(
+            "SELECT max(id) FROM billing.eventos_tiempo_real"
+        ))).scalar_one()
+        response = await client.post(f"{RETURNS}/{return_id}/{operation}", headers=world[actor])
+        assert response.status_code == 200, response.text
+        rows = await broker.replay(billing_db, second, cursor)
+        assert len([r for r in rows if r["tipo"] == "radicador.changed"]) == 1
+
+
+async def test_catalog_crud_resource_events(client, billing_db, admin):
+    url = "/api/v1/billing/catalogs/estados-gestion"
+    body = {"codigo": "RESOURCE_TEST", "nombre": "Resource test",
+            "descripcion": None, "activo": True}
+    created = await client.post(url, headers=admin, json=body)
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+    updated = await client.put(f"{url}/{item_id}", headers=admin,
+                               json={**body, "nombre": "Resource updated"})
+    assert updated.status_code == 200, updated.text
+    deleted = await client.delete(f"{url}/{item_id}", headers=admin)
+    assert deleted.status_code == 204, deleted.text
+    rows = (await billing_db.execute(text(
+        "SELECT alcance, id_usuario, datos FROM billing.eventos_tiempo_real "
+        "WHERE tipo = 'catalog.changed' ORDER BY id"
+    ))).mappings().all()
+    assert [r["datos"] for r in rows] == [
+        {"catalogo": "estados-gestion", "causa": cause}
+        for cause in ("created", "updated", "deleted")
+    ]
+    assert all(r["alcance"] == "CATALOGOS" and r["id_usuario"] is None for r in rows)
+
+
+async def test_transaction_resource_identifies_only_its_record(
+    client, world, billing_db, admin, people,
+):
+    from tests.integration.test_billing_supports_api import find
+
+    await billing_db.execute(text(
+        "UPDATE billing.transacciones SET numero_factura = NULL"
+    ))
+    record = (await find(client, admin, "277923", "transaccion")).json()
+    for support in ("LDP", "HEV", "OPF", "PDX"):
+        response = await client.post(
+            f"/api/v1/billing/supports/transaccion/{record['id']}/files",
+            headers={**admin, "Content-Type": "application/pdf"},
+            params={"soporte": support, "nombre": "x.pdf", "entregar": "false"},
+            content=pdf(support),
+        )
+        assert response.status_code == 201, response.text
+    assert (await client.post(
+        f"/api/v1/billing/supports/transaccion/{record['id']}/deliver", headers=admin
+    )).status_code == 204
+    await billing_db.execute(text(
+        "UPDATE billing.transacciones SET id_usuario_envia = :u WHERE id_transaccion = :id"
+    ), {"u": people[2], "id": UUID(record["id"])})
+    response = await client.post(RETURNS, headers=world["aux"], json={
+        **create_body(world), "tipo": "transaccion", "id_registro": record["id"],
+    })
+    assert response.status_code == 201, response.text
+    rows = (await billing_db.execute(text(
+        "SELECT alcance, id_usuario, datos FROM billing.eventos_tiempo_real "
+        "WHERE tipo = 'radicador.changed'"
+    ))).mappings().all()
+    assert len(rows) == 1
+    assert rows[0]["datos"] == {"tipo_registro": "TRANSACCION",
+                               "id_registro": record["id"], "causa": "return.created"}
+    assert rows[0]["alcance"] == "CATALOGOS" and rows[0]["id_usuario"] is None
+    for who, total in (("aux", 1), ("third", 0)):
+        assert (await client.get(
+            RETURNS, headers=world[who], params={"vista": "mias"}
+        )).json()["total"] == total
+        assert (await client.get(
+            RETURNS + "/counts", headers=world[who]
+        )).json()["mias"] == total
