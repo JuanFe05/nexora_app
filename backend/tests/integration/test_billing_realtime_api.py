@@ -15,9 +15,9 @@ from tests.integration.test_billing_returns_api import (
     RETURNS,
     admin,
     billing_db,
+    complete_cycle,
     create,
     create_body,
-    complete_cycle,
     people,
     upload,
     world,
@@ -183,9 +183,23 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
     assert (
         await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
     ).status_code == 200
-    assert (
-        await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
-    ).status_code == 200
+    url = f"{RETURNS}/{return_id}"
+    before = (await client.get(url, headers=world["aux"])).json()
+    history = (await client.get(url + "/history", headers=world["aux"])).json()
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json()
+    notices = (await client.get(NOTICES, headers=world["adv"])).json()
+    events = await broker.replay(billing_db, sub, cursor)
+    denied = await client.post(url + "/accept", headers=world["aux"])
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": "No puede revisar una devolución que usted registró."}
+    assert (await client.get(url, headers=world["aux"])).json() == before
+    assert (await client.get(url + "/history", headers=world["aux"])).json() == history
+    assert (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json() == counts
+    assert (await client.get(NOTICES, headers=world["adv"])).json() == notices
+    assert await broker.replay(billing_db, sub, cursor) == events
+    # The reviewer also holds facturacion.devoluciones.crear, but is not the creator.
+    accepted = await client.post(url + "/accept", headers=world["reviewer"])
+    assert accepted.status_code == 200, accepted.text
     assert (
         await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
     ).status_code == 200
@@ -213,7 +227,8 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
 async def test_edit_and_reassign_event_recipients(client, world, billing_db, people, admin):
     broker = Broker(None)
     old = broker.subscribe(people[2], False)
-    creator = broker.subscribe(people[0], False)
+    # AUX_FACTURACION holds crear: mirror the endpoint's Facturador classification.
+    creator = broker.subscribe(people[0], True)
     auxiliary = broker.subscribe(uuid4(), True)
     target = (await client.get("/api/v1/auth/me", headers=world["other"])).json()["usuario"]["id"]
 
@@ -226,8 +241,10 @@ async def test_edit_and_reassign_event_recipients(client, world, billing_db, peo
     assert response.status_code == 200, response.text
     rows = await broker.replay(billing_db, old, cursor)
     assert [r["tipo"] for r in rows] == ["notification.created", "return.updated"]
-    assert [r["tipo"] for r in await broker.replay(billing_db, creator, cursor)] == [
-        "return.updated"
+    # A Facturador creator receives both its direct event and the global-scope event.
+    creator_rows = await broker.replay(billing_db, creator, cursor)
+    assert [(r["tipo"], r["id_usuario"], r["alcance"]) for r in creator_rows] == [
+        ("return.updated", people[0], None), ("return.updated", None, "AUXILIAR")
     ]
     assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, cursor)] == [
         "return.updated"
@@ -240,11 +257,12 @@ async def test_edit_and_reassign_event_recipients(client, world, billing_db, peo
     assert [r["tipo"] for r in await broker.replay(billing_db, new, cursor)] == [
         "notification.created", "return.assigned", "return.updated"
     ]
-    assert [r["tipo"] for r in await broker.replay(billing_db, old, cursor)] == [
-        "notification.created", "return.updated"
-    ]
-    assert [r["tipo"] for r in await broker.replay(billing_db, creator, cursor)] == [
-        "return.updated"
+    assert await broker.replay(billing_db, old, cursor) == []
+    # Current assignment revokes even events previously delivered to this advisor.
+    assert await broker.replay(billing_db, old, 0) == []
+    creator_rows = await broker.replay(billing_db, creator, cursor)
+    assert [(r["tipo"], r["id_usuario"], r["alcance"]) for r in creator_rows] == [
+        ("return.updated", people[0], None), ("return.updated", None, "AUXILIAR")
     ]
     assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, cursor)] == [
         "return.updated"
@@ -259,7 +277,8 @@ async def test_generator_ready_replay_dedup_heartbeat_and_cleanup(monkeypatch):
 
     broker = Broker(None)
     sub = broker.subscribe(uuid4(), False)
-    row = {"id": 42, "tipo": "return.created", "datos": {"tipo": "return.created"}}
+    row = {"id": 42, "tipo": "return.created", "alcance": None,
+           "id_usuario": sub.user_id, "datos": {"tipo": "return.created"}}
     await sub.queue.put(row)
     gen = stream_frames(Request(), broker, sub, [row], 41)
     assert await anext(gen) == "event: ready\ndata: {}\n\n"
@@ -353,7 +372,7 @@ async def test_endpoint_replays_multiple_batches(people, billing_db, monkeypatch
         ids.append(await append(billing_db, "return.updated", payload("return.updated"),
                                 user_id=people[2]))
     principal = SimpleNamespace(user=SimpleNamespace(id=people[2]),
-                                has_permission=lambda _: False)
+                                roles={"AUX_ASESORES"}, has_permission=lambda _: False)
     response = await stream(request, principal, billing_db, after=None,
                             last_event_id=str(ids[0]))
     frames = response.body_iterator
@@ -386,7 +405,8 @@ async def test_endpoint_header_replay_and_headers(client, world, billing_db, peo
     rows = await broker.replay(billing_db, sub, 0)
     broker.unsubscribe(sub)
     principal = SimpleNamespace(
-        user=SimpleNamespace(id=people[2]), has_permission=lambda _: False
+        user=SimpleNamespace(id=people[2]), roles={"AUX_ASESORES"},
+        has_permission=lambda _: False
     )
     response = await stream(Request(), principal, billing_db, after=None,
                             last_event_id=str(rows[0]["id"]))
