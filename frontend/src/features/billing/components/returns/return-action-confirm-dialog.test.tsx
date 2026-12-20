@@ -8,7 +8,7 @@ import {ReturnActionConfirmDialog} from "./return-action-confirm-dialog";
 afterEach(cleanup);
 it("requires a trimmed note with a 2000 character limit and keeps cancel first", async()=>{
  const confirm=vi.fn(); const user=userEvent.setup();
- function Harness(){const [note,setNote]=useState("");return <ReturnActionConfirmDialog open onOpenChange={()=>{}} title="No procede" description="Confirme la operación. Los cambios quedarán registrados en la auditoría." requireNote note={note} onNoteChange={setNote} onConfirm={confirm} variant="danger"/>;}
+ function Harness(){const [note,setNote]=useState("");return <ReturnActionConfirmDialog open onOpenChange={()=>{}} title="Cancelar devolución" description="Confirme la operación. Los cambios quedarán registrados en la auditoría." requireNote note={note} onNoteChange={setNote} onConfirm={confirm} variant="danger"/>;}
  render(<Harness/>);
  expect(screen.getAllByRole("button").map(b=>b.textContent)).toEqual(["Cancelar","Confirmar"]);
  await waitFor(()=>expect(screen.getByRole("button",{name:"Cancelar"})).toHaveFocus());

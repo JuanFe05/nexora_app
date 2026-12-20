@@ -1,8 +1,8 @@
 import type { RecordKind, SupportTypeCode } from "./support-types";
 
 export type ReturnStatus = "PENDIENTE" | "EN_GESTION" | "REENVIADA" | "ACEPTADA" | "CERRADA";
-export type ReturnReviewStatus = "PENDIENTE_REVISION" | "APROBADA" | "NO_PROCEDE" | "CANCELADA";
-export const RETURN_REVIEW_LABELS: Record<ReturnReviewStatus, string> = { PENDIENTE_REVISION: "Pendiente de revisión", APROBADA: "Aprobada", NO_PROCEDE: "No procede", CANCELADA: "Cancelada" };
+export type ReturnReviewStatus = "PENDIENTE_REVISION" | "APROBADA" | "CANCELADA";
+export const RETURN_REVIEW_LABELS: Record<ReturnReviewStatus, string> = { PENDIENTE_REVISION: "Pendiente de revisión", APROBADA: "Aprobada", CANCELADA: "Cancelada" };
 export type ReturnView = "creadas" | "historial" | "mias" | "gestionadas";
 export type ReturnCounts = Partial<Record<ReturnView, number>>;
 export type ReturnAdvisor = { id: string; nombre: string };

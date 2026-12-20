@@ -3,12 +3,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { ReturnActionConfirmDialog } from "./return-action-confirm-dialog";
-import { FileText, Pencil, Check, Ban, X, UserRound, CalendarDays } from "lucide-react";
+import { FileText, Pencil, Check, Ban, UserRound, CalendarDays } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { useAuth } from "@/features/auth/use-auth";
 import { PERMISSIONS } from "@/features/auth/permissions";
-import { approve, cancel, editReview, rejectNoProcede, listReturnReasons } from "../../api/returns-api";
+import { approve, cancel, editReview, listReturnReasons } from "../../api/returns-api";
 import type { ReturnReason } from "../../return-types";
 import { errorMessage } from "../../sync-format";
 import { formatDateTime } from "../../format-datetime";
@@ -19,7 +19,7 @@ import { ReturnDialogShell } from "./return-dialog-shell";
 import { RecordInfoGrid, ReturnDialogSection as Section } from "./return-dialog-presentation";
 
 
-const actions = { edit: "Guardar cambios", approve: "Aprobar devolución", reject: "No procede", cancel: "Cancelar devolución" };
+const actions = { edit: "Guardar cambios", approve: "Aprobar devolución", cancel: "Cancelar devolución" };
 type Action = keyof typeof actions;
 
 export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false }: { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void }) {
@@ -37,8 +37,8 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
   const lock = useRef(false);
   useEffect(() => { setEditing(false); setNote(""); setActionError(null); setConfirmation(null); }, [id]);
   const canReview = Boolean(detail?.puede_revisar && !detail.bloqueada_para_creador && !detail.es_propia && !readOnly && detail.estado_revision === "PENDIENTE_REVISION");
-  const allowed = (action: Action) => canReview && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, reject: PERMISSIONS.facturacionDevolucionesRechazar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]);
-  const visibleAction = (action: Action) => allowed(action) || Boolean(detail?.es_propia && detail.estado_revision === "PENDIENTE_REVISION" && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, reject: PERMISSIONS.facturacionDevolucionesRechazar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]));
+  const allowed = (action: Action) => canReview && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]);
+  const visibleAction = (action: Action) => allowed(action) || Boolean(detail?.es_propia && detail.estado_revision === "PENDIENTE_REVISION" && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]));
   const previous = detail?.motivos?.map(r => r.id) ?? [];
   const dirty = observation.trim() !== (detail?.observacion ?? "").trim() || picked.length !== previous.length || picked.some(value => !previous.includes(value));
   async function beginEdit() {
@@ -54,11 +54,10 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
   }
   async function confirm() {
     if (!detail || !confirmation || !allowed(confirmation) || lock.current) return;
-    if ((confirmation === "reject" || confirmation === "cancel") && (!note.trim() || note.length > 2000)) return;
+    if (confirmation === "cancel" && (!note.trim() || note.length > 2000)) return;
     lock.current = true; setBusy(true); setActionError(null);
     try {
       if (confirmation === "approve") await approve(detail.id);
-      else if (confirmation === "reject") await rejectNoProcede(detail.id, { observacion: note.trim() });
       else if (confirmation === "cancel") await cancel(detail.id, { observacion: note.trim() });
       else await editReview(detail.id, { motivos: picked, observacion: observation.trim() });
       setConfirmation(null); setEditing(false); setNote(""); toast.success("La devolución fue actualizada correctamente."); onChanged(); await reload();
@@ -72,8 +71,7 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
       <Button size="lg" disabled={busy || !dirty || !picked.length || !observation.trim() || observation.length > 2000} onClick={() => request("edit")}>Guardar cambios</Button>
     </div> : <div className="flex min-w-0 flex-wrap justify-end gap-3">
       {visibleAction("edit") && <Button size="lg" variant="outline" disabled={busy || !allowed("edit")} onClick={beginEdit}><Pencil aria-hidden="true" />Editar</Button>}
-      {(["approve", "reject", "cancel"] as const).map(a => visibleAction(a) && <Button key={a} size="lg" variant={a === "cancel" ? "destructive" : a === "reject" ? "outline" : "default"} disabled={busy || !allowed(a)} onClick={() => request(a)}>{a === "approve" ? <Check aria-hidden="true" /> : <Ban aria-hidden="true" />}{actions[a]}</Button>)}
-      <Button size="lg" variant="outline" disabled={busy} onClick={onClose}><X aria-hidden="true" />Cerrar</Button>
+      {(["approve", "cancel"] as const).map(a => visibleAction(a) && <Button key={a} size="lg" variant={a === "cancel" ? "destructive" : "default"} disabled={busy || !allowed(a)} onClick={() => request(a)}>{a === "approve" ? <Check aria-hidden="true" /> : <Ban aria-hidden="true" />}{actions[a]}</Button>)}
     </div>}>
     {loading && <p>Cargando…</p>}{error && <InlineAlert variant="error">{error}</InlineAlert>}
     {detail && <>
@@ -92,9 +90,9 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
           <div className="flex items-start gap-2"><UserRound aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Usuario que realizó la devolución</p><p className="font-medium">{detail.creada_por || "—"}</p></div></div>
           <div className="flex items-start gap-2"><CalendarDays aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Fecha de creación</p><p className="font-medium">{formatDateTime(detail.fecha_creacion)}</p></div></div>
         </Section>
-        <Section title="Motivos de devolución">{editing ? <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} disabled={busy} /> : <div className="flex flex-wrap gap-2">{(detail.motivos ?? []).map(reason => <Badge key={reason.id} className="max-w-full whitespace-normal break-words bg-error-50 text-error-600 dark:bg-error-500/15 dark:text-error-400">{reason.nombre}</Badge>)}</div>}</Section>
+        <Section title="Motivos de devolución">{editing ? <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} disabled={busy} /> : <div className="flex flex-wrap gap-2">{(detail.motivos ?? []).map(reason => <Badge key={reason.id} variant="warning" className="max-w-full whitespace-normal break-words">{reason.nombre}</Badge>)}</div>}</Section>
       </div>
       <Section title="Observaciones del registro">{editing ? <Textarea rows={4} className="min-h-28 max-h-80 resize-y" aria-label="Observación de la devolución" maxLength={2000} value={observation} disabled={busy} onChange={e => setObservation(e.target.value)} /> : <p className="rounded-lg bg-gray-50 p-4 text-sm leading-relaxed whitespace-pre-wrap break-words dark:bg-white/5">{detail.observacion || "Sin observaciones"}</p>}</Section>
     </>}{actionError && <div className="min-w-0 break-words"><InlineAlert variant="error">{actionError}</InlineAlert></div>}
-  </ReturnDialogShell><ReturnActionConfirmDialog open={confirmation !== null} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }} title={confirmation ? actions[confirmation] : "Confirmar"} description="Confirme la operación. Los cambios quedarán registrados en la auditoría." variant={confirmation === "reject" || confirmation === "cancel" ? "danger" : "default"} requireNote={confirmation === "reject" || confirmation === "cancel"} note={note} onNoteChange={setNote} onConfirm={() => void confirm()} pending={busy} pendingLabel="Guardando…" /></>;
+  </ReturnDialogShell><ReturnActionConfirmDialog open={confirmation !== null} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }} title={confirmation ? actions[confirmation] : "Confirmar"} description="Confirme la operación. Los cambios quedarán registrados en la auditoría." variant={confirmation === "cancel" ? "danger" : "default"} requireNote={confirmation === "cancel"} note={note} onNoteChange={setNote} onConfirm={() => void confirm()} pending={busy} pendingLabel="Guardando…" /></>;
 }

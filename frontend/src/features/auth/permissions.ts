@@ -35,7 +35,6 @@ export const PERMISSIONS = {
   facturacionDevolucionesPreauditar: "facturacion.devoluciones.preauditar",
   facturacionDevolucionesEditar: "facturacion.devoluciones.editar",
   facturacionDevolucionesAprobar: "facturacion.devoluciones.aprobar",
-  facturacionDevolucionesRechazar: "facturacion.devoluciones.rechazar",
   facturacionDevolucionesCancelar: "facturacion.devoluciones.cancelar",
   facturacionDevolucionesCrear: "facturacion.devoluciones.crear",
   facturacionDevolucionesCorregir: "facturacion.devoluciones.corregir",

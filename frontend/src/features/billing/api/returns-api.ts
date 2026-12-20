@@ -8,7 +8,6 @@ import type {
 const base = "/billing/returns";
 
 export function approve(id: string) { return httpClient.post(`${base}/${id}/approve`); }
-export function rejectNoProcede(id: string, body: { observacion: string }) { return httpClient.post(`${base}/${id}/no-procede`, { body }); }
 export function cancel(id: string, body: { observacion: string }) { return httpClient.post(`${base}/${id}/cancel`, { body }); }
 export function editReview(id: string, body: { motivos?: string[]; observacion?: string }) { return httpClient.patch(`${base}/${id}/review`, { body }); }
 
