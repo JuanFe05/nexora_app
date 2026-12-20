@@ -4,11 +4,38 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import text
 
+# Catalog scope uses current active roles and direct grants minus revocations.
 # Recipient UUID alone is not authority for a historical return event. Keep this
 # predicate shared by replay and delivery, and apply it before the replay LIMIT.
 # SQL concatenates only this trusted constant; every external value is bound.
 _AUTHORIZED = """
-(id_usuario = CAST(:u AS uuid) OR (alcance = 'AUXILIAR' AND :a))
+(id_usuario = CAST(:u AS uuid) OR (alcance = 'AUXILIAR' AND :a)
+ OR (alcance = 'CATALOGOS' AND EXISTS (
+    SELECT 1 FROM iam.usuario u WHERE u.id = CAST(:u AS uuid) AND u.estado = 'activo'
+    AND (
+        EXISTS (SELECT 1 FROM iam.asignacion_rol ar JOIN iam.rol r ON r.id = ar.rol_id
+                WHERE ar.usuario_id = u.id AND r.estado = 'activo'
+                  AND r.codigo = 'ADMINISTRADOR')
+        OR (
+            NOT EXISTS (SELECT 1 FROM iam.permiso_usuario pu
+                        JOIN iam.permiso p ON p.id = pu.permiso_id
+                        WHERE pu.usuario_id = u.id AND pu.tipo = 'revocado'
+                          AND p.codigo = 'facturacion.catalogos.ver')
+            AND (
+                EXISTS (SELECT 1 FROM iam.permiso_usuario pu
+                        JOIN iam.permiso p ON p.id = pu.permiso_id
+                        WHERE pu.usuario_id = u.id AND pu.tipo = 'otorgado'
+                          AND p.codigo = 'facturacion.catalogos.ver')
+                OR EXISTS (
+                    SELECT 1 FROM iam.asignacion_rol ar JOIN iam.rol r ON r.id = ar.rol_id
+                    JOIN iam.rol_permiso rp ON rp.rol_id = r.id
+                    JOIN iam.permiso p ON p.id = rp.permiso_id
+                    WHERE ar.usuario_id = u.id AND r.estado = 'activo'
+                      AND p.codigo = 'facturacion.catalogos.ver')
+            )
+        )
+    )
+ )))
 AND (:a OR datos->>'id_devolucion' IS NULL OR EXISTS (
     SELECT 1 FROM billing.devoluciones d
     WHERE CAST(d.id_devolucion AS text) = datos->>'id_devolucion'
@@ -25,7 +52,7 @@ class Subscription:
     dropped: bool = False
 
     def matches(self, row):
-        return str(row["id_usuario"]) == self.user_id or (
+        return row["alcance"] == "CATALOGOS" or str(row["id_usuario"]) == self.user_id or (
             row["alcance"] == "AUXILIAR" and self.auxiliary
         )
 
@@ -53,10 +80,12 @@ class Broker:
         return [dict(row) for row in rows]
 
     async def authorized(self, sub, row, session=None):
-        """Recheck even queued/prefetched rows against a fresh committed assignment."""
+        """Recheck queued/prefetched rows against current permission or assignment."""
         if not sub.matches(row):
             return False
-        if sub.auxiliary or not row["datos"].get("id_devolucion"):
+        if row["alcance"] != "CATALOGOS" and (
+            sub.auxiliary or not row["datos"].get("id_devolucion")
+        ):
             return True
         if session is None:
             async for current in self.database.session():

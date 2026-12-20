@@ -20,7 +20,7 @@ export const MAX_OTHER_SUPPORTS = 3;
 const MANDATORY: Record<RecordKind, readonly SupportTypeCode[]> = { admision: ["LDP", "CRC"], transaccion: ["LDP"] };
 const ALLOWED: Record<RecordKind, readonly SupportTypeCode[]> = {
   admision: SUPPORT_TYPES.map((type) => type.code),
-  transaccion: ["LDP", "OPF", "PDX"],
+  transaccion: ["LDP", "OPF", "HEV", "PDX"],
 };
 
 export type SupportTypeConfig = { code: SupportTypeCode; label: string; required: boolean; maxFiles: number };

@@ -351,7 +351,7 @@ it("reports a query error and allows consulting again", async () => {
   expect(api.searchSupportRecord).toHaveBeenCalledTimes(2);
 });
 
-it("shows only LDP, OPF and PDX for a transaction", async () => {
+it("shows only LDP, OPF, HEV and PDX for a transaction", async () => {
   const user = userEvent.setup();
   vi.mocked(api.searchSupportRecord).mockResolvedValue({ ...record, tipo: "transaccion", numero: "277923" });
   mount();
@@ -361,8 +361,36 @@ it("shows only LDP, OPF and PDX for a transaction", async () => {
   await user.click(screen.getByRole("button", { name: "Consultar" }));
   await screen.findByRole("heading", { name: "Transacción 277923" });
   const titles = screen.getAllByRole("region", { name: / – / }).map((node) => node.getAttribute("aria-label")?.split(" – ")[0]);
-  expect(titles).toEqual(["LDP", "OPF", "PDX"]);
+  expect(titles).toEqual(["LDP", "OPF", "HEV", "PDX"]);
+  expect(within(screen.getByRole("region", { name: /^HEV –/ })).getByText("(Opcional)")).toBeVisible();
   expect(screen.queryByLabelText("Seleccionar PDF para CRC")).not.toBeInTheDocument();
+});
+
+it.each([true, false])("sends a transaction with HEV attached=%s, keeping HEV optional", async withHev => {
+  const user = userEvent.setup();
+  const transaction: SupportRecord = { ...record, tipo: "transaccion" };
+  vi.mocked(api.searchSupportRecord).mockResolvedValue(transaction);
+  vi.mocked(api.getSupportRecord).mockResolvedValue(transaction);
+  vi.mocked(api.uploadSupport).mockResolvedValue({ id: "s1", nombre_archivo: "file.pdf" });
+  vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
+  mount();
+  await user.click(screen.getByRole("combobox", { name: "Tipo de registro" }));
+  await user.click(await screen.findByRole("option", { name: "Transacción" }));
+  await user.type(screen.getByLabelText("Número de admisión o transacción"), "79307");
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+  await screen.findByRole("heading", { name: "Transacción 79307" });
+  for (const code of ["CRC", "HUA", "HAM", "TAP", "FAT", "OTROS"]) expect(screen.queryByLabelText(`Seleccionar PDF para ${code}`)).toBeNull();
+  await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
+  if (withHev) await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+  await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(withHev ? 2 : 1);
+  if (withHev) expect(within(dialog).getByText("hev.pdf")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Enviar soportes" }));
+  await waitFor(() => expect(api.deliverSupports).toHaveBeenCalledWith("transaccion", "r1"));
+  expect(api.uploadSupport).toHaveBeenCalledTimes(withHev ? 2 : 1);
+  expect(api.uploadSupport).toHaveBeenCalledWith("transaccion", "r1", "LDP", expect.any(File));
+  if (withHev) expect(api.uploadSupport).toHaveBeenCalledWith("transaccion", "r1", "HEV", expect.any(File));
 });
 
 it("does not allow sending until every mandatory support is attached", async () => {

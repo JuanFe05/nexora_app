@@ -29,7 +29,7 @@ SUPPORT_TYPES = ("LDP", "CRC", "OPF", "HEV", "HUA", "HAM", "PDX", "TAP", "FAT", 
 #: Support types each record kind accepts, in display order. Transactions never take the rest.
 SUPPORTS_BY_KIND = {
     "admision": SUPPORT_TYPES,
-    "transaccion": ("LDP", "OPF", "PDX"),
+    "transaccion": ("LDP", "HEV", "OPF", "PDX"),
 }
 #: Types that must be stored before a record can be delivered.
 REQUIRED_SUPPORTS = {"admision": ("LDP", "CRC"), "transaccion": ("LDP",)}

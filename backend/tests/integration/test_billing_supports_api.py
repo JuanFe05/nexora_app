@@ -4,7 +4,9 @@ import pytest
 from sqlalchemy import text
 
 from tests.integration.test_billing_api import (
-    _operational_rows,
+    _operational_rows as _catalog_rows,
+)
+from tests.integration.test_billing_api import (
     admin,
     billing_db,
     role_headers,
@@ -123,10 +125,10 @@ async def test_otros_accepts_up_to_three_files_and_duplicates_are_rejected(
     assert not (folder / "OTROS_79307_4.pdf").exists()
 
 
-async def test_transactions_only_accept_ldp_opf_and_pdx(client, admin, billing_db, nas):
+async def test_transactions_only_accept_ldp_hev_opf_and_pdx(client, admin, billing_db, nas):
     await _operational_rows(billing_db)
     record = (await find(client, admin, "277923", "transaccion")).json()
-    for support in ("CRC", "HEV", "HUA", "HAM", "TAP", "FAT", "OTROS"):
+    for support in ("CRC", "HUA", "HAM", "TAP", "FAT", "OTROS"):
         rejected = await send(client, admin, record, "transaccion", support, pdf(support))
         assert rejected.status_code == 422
     assert (await send(client, admin, record, "transaccion", "LDP", pdf("l"))).status_code == 201
@@ -347,10 +349,11 @@ async def test_closed_source_status_only_blocks_admissions(client, admin, billin
     ).status_code == 201
 
 
-async def _unbilled_rows(billing_db):
-    """Seed rows and clear the invoice numbers, since invoiced records are not eligible."""
-    await _operational_rows(billing_db)
+async def _operational_rows(billing_db):
+    """Adapt catalog seeds for supports: both record kinds must be unbilled."""
+    await _catalog_rows(billing_db)
     await billing_db.execute(text("UPDATE billing.admisiones SET numero_factura = NULL"))
+    await billing_db.execute(text("UPDATE billing.transacciones SET numero_factura = NULL"))
 
 
 def sized_pdf(size: int) -> bytes:
@@ -358,9 +361,11 @@ def sized_pdf(size: int) -> bytes:
     return head + b"0" * (size - len(head) - len(tail)) + tail
 
 
-@pytest.mark.parametrize("size", [100 * 1024, 900 * 1024, 1024 * 1024, 3 * 1024 * 1024, 5 * 1024 * 1024])
+@pytest.mark.parametrize(
+    "size", [100 * 1024, 900 * 1024, 1024 * 1024, 3 * 1024 * 1024, 5 * 1024 * 1024],
+)
 async def test_accepts_pdfs_up_to_exactly_5_mib(client, admin, billing_db, nas, size):
-    await _unbilled_rows(billing_db)
+    await _operational_rows(billing_db)
     record = (await find(client, admin)).json()
     assert record["limite_bytes"] == 5 * 1024 * 1024
     response = await send(client, admin, record, "admision", "HEV", sized_pdf(size))
@@ -370,7 +375,7 @@ async def test_accepts_pdfs_up_to_exactly_5_mib(client, admin, billing_db, nas, 
 
 
 async def test_rejects_over_5_mib_and_empty_with_clear_messages(client, admin, billing_db, nas):
-    await _unbilled_rows(billing_db)
+    await _operational_rows(billing_db)
     record = (await find(client, admin)).json()
     big = await send(client, admin, record, "admision", "HEV", sized_pdf(5 * 1024 * 1024 + 1))
     assert big.status_code == 413
@@ -383,3 +388,116 @@ async def test_rejects_over_5_mib_and_empty_with_clear_messages(client, admin, b
     fake = await send(client, admin, record, "admision", "HEV", b"MZ %%EOF")
     assert fake.json()["detail"] == "Solo se permiten archivos PDF."
     assert [p for p in nas.rglob("*") if p.is_file()] == []
+
+
+async def test_transaction_hev_optional_storage_and_delivery_events(
+    client, admin, catalog_users, billing_db, nas,
+):
+    from uuid import UUID
+
+    from nexora.billing.infrastructure.realtime.broker import Broker
+
+    await _operational_rows(billing_db)
+    record = (await find(client, admin, "277923", "transaccion")).json()
+    await billing_db.execute(text(
+        "UPDATE billing.transacciones SET numero_factura = NULL, id_estado_gestion = "
+        "(SELECT id_estado_gestion FROM billing.estados_gestion WHERE codigo='PENDIENTE')"
+    ))
+    url = f"{BASE}/transaccion/{record['id']}"
+
+    async def events():
+        return (await billing_db.execute(text(
+            "SELECT * FROM billing.eventos_tiempo_real "
+            "WHERE tipo = 'support.delivered' ORDER BY id"
+        ))).mappings().all()
+
+    async def batch(kind, content):
+        return await client.post(
+            f"{url}/files", headers={**admin, "Content-Type": "application/pdf"},
+            params={"soporte": kind, "nombre": "x.pdf", "entregar": "false"},
+            content=content,
+        )
+
+    rejected = await client.post(f"{url}/deliver", headers=admin)
+    assert rejected.status_code == 409
+    assert await events() == []
+    for forbidden in ("CRC", "HUA", "HAM", "TAP", "FAT", "OTROS"):
+        response = await batch(forbidden, pdf(forbidden))
+        assert response.status_code == 422
+        assert response.json() == {
+            "detail": "Este tipo de soporte no corresponde al tipo de registro.",
+        }
+    for content in (b"", b"MZ %%EOF", b"%PDF-1.4 truncated"):
+        assert (await batch("HEV", content)).status_code == 422
+    assert (await find(client, admin, "277923", "transaccion")).json()["soportes"] == []
+    assert list(nas.iterdir()) == [] and await events() == []
+    assert (await batch("HEV", pdf("old"))).status_code == 201
+    missing = await client.post(f"{url}/deliver", headers=admin)
+    assert missing.status_code == 409
+    assert await events() == []
+    assert (await batch("HEV", pdf("new"))).status_code == 201
+    folder = nas / "EPS Norte" / "Transacciones" / "277923"
+    assert [p.name for p in folder.iterdir()] == ["HEV_277923.pdf"]
+    assert (folder / "HEV_277923.pdf").read_bytes() == pdf("new")
+    state = (await find(client, admin, "277923", "transaccion")).json()
+    assert [s["tipo_soporte"] for s in state["soportes"]] == ["HEV"]
+    assert state["estado_gestion"] == "Pendiente"
+    assert (await batch("LDP", pdf("ldp"))).status_code == 201
+    assert (await client.post(f"{url}/deliver", headers=admin)).status_code == 204
+    rows = await events()
+    assert len(rows) == 1
+    assert rows[0]["datos"] == {"tipo_registro": "TRANSACCION", "id_registro": record["id"]}
+    assert (await client.post(f"{url}/deliver", headers=admin)).status_code == 409
+    assert len(await events()) == 1
+
+    # The legacy upload-and-deliver path also emits, with HEV absent.
+    other = (await find(client, admin, "277924", "transaccion")).json()
+    assert (await send(client, admin, other, "transaccion", "LDP", pdf("other"))).status_code == 201
+    rows = await events()
+    assert len(rows) == 2
+    assert rows[1]["datos"] == {"tipo_registro": "TRANSACCION", "id_registro": other["id"]}
+
+    class Database:
+        async def session(self):
+            yield billing_db
+
+    broker = Broker(Database())
+    user = (await client.get("/api/v1/auth/me", headers=admin)).json()["usuario"]["id"]
+    allowed = broker.subscribe(UUID(user), False)
+    viewer = broker.subscribe(catalog_users[0], False)
+    denied = broker.subscribe(catalog_users[1], True)
+    assert [r["id"] for r in await broker.replay(billing_db, allowed, 0)] == [
+        r["id"] for r in rows
+    ]
+    assert await broker.replay(billing_db, denied, 0) == []
+    await broker.poll_once()
+    assert [allowed.queue.get_nowait()["id"] for _ in rows] == [r["id"] for r in rows]
+    assert denied.queue.empty()
+    assert [viewer.queue.get_nowait()["id"] for _ in rows] == [r["id"] for r in rows]
+    assert await broker.replay(billing_db, viewer, 0) == [dict(r) for r in rows]
+    from nexora.identity_access.infrastructure.persistence.administration_repository import (
+        SqlAlchemyAdministrationRepository,
+    )
+
+    repository = SqlAlchemyAdministrationRepository(billing_db)
+    permission = await repository.get_permission_by_code("facturacion.catalogos.ver")
+    await repository.set_user_permission(catalog_users[0], permission.id, "revocado", UUID(user))
+    assert await broker.replay(billing_db, viewer, 0) == []
+    assert not await broker.authorized(viewer, dict(rows[0]), billing_db)
+
+    lookup = await client.get(
+        "/api/v1/billing/returns/lookup", headers=admin,
+        params={"tipo": "transaccion", "numero": "277924"},
+    )
+    assert lookup.status_code == 200, lookup.text
+    assert lookup.json()["tipos_faltantes"] == ["HEV", "OPF", "PDX"]
+
+
+@pytest.fixture
+async def catalog_users(seeder):
+    viewer = await seeder.create_user(username="catalogview", email="catalogview@nexora.co")
+    await seeder.grant_role(
+        viewer, role_code="CATALOG_VIEWER", permissions=("facturacion.catalogos.ver",),
+    )
+    denied = await seeder.create_user(username="catalogdeny", email="catalogdeny@nexora.co")
+    return viewer, denied

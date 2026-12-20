@@ -14,9 +14,9 @@ describe("support types", () => {
     expect(types.filter((type) => type.maxFiles > 1).map((type) => [type.code, type.maxFiles])).toEqual([["OTROS", 3]]);
   });
 
-  it("lists only LDP, OPF and PDX for transactions with LDP mandatory", () => {
+  it("lists only LDP, OPF, HEV and PDX for transactions with LDP mandatory", () => {
     const types = supportTypesFor("transaccion");
-    expect(types.map((type) => type.code)).toEqual(["LDP", "OPF", "PDX"]);
+    expect(types.map((type) => type.code)).toEqual(["LDP", "OPF", "HEV", "PDX"]);
     expect(types.filter((type) => type.required).map((type) => type.code)).toEqual(["LDP"]);
   });
 });

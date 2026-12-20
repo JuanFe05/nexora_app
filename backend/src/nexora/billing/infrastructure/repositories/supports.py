@@ -217,3 +217,10 @@ class SupportRepository:
         row.management_status_id = delivered
         row.supports_delivered_at = now
         row.sent_by_user_id = user_id
+        from nexora.billing.infrastructure.realtime import outbox
+
+        await outbox.append(
+            self._session, "support.delivered",
+            {"tipo_registro": kind.record_type, "id_registro": str(record_id)},
+            scope="CATALOGOS",
+        )
