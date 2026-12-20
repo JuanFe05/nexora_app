@@ -132,3 +132,11 @@ it.each([403, 409])("retains API %s error inside detail without refreshing", asy
   expect(await within(screen.getByRole("dialog")).findByText("La decisión no está permitida.")).toBeVisible();
   expect(changed).not.toHaveBeenCalled();
 });
+
+it("uses es_propia to prevent decisions even when API review permission is true", async () => {
+ permissions.push("facturacion.devoluciones.editar");
+ vi.mocked(api.getReturn).mockResolvedValue({...detail, es_propia:true, puede_revisar:true}); mount();
+ expect(await screen.findByText("No puedes gestionar una devolución que creaste")).toBeVisible();
+ for (const name of ["Editar","Aprobar devolución","No procede","Cancelar"]) expect(screen.getByRole("button",{name})).toBeDisabled();
+ expect(api.approve).not.toHaveBeenCalled();
+});

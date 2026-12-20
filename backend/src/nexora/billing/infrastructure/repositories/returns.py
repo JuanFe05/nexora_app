@@ -31,7 +31,6 @@ ACTIVE = ("PENDIENTE", "EN_GESTION", "REENVIADA")
 FINISHED = ("ACEPTADA", "CERRADA")
 #: Views of the list: who looks at it and which statuses it shows.
 VIEWS = {
-    "por_revisar": ACTIVE,
     "creadas": ACTIVE,
     "historial": FINISHED,
     "mias": ("PENDIENTE", "EN_GESTION"),
@@ -43,9 +42,6 @@ VIEWS = {
 class ReturnFilters:
     view: str
     created_by: UUID | None = None
-    exclude_created_by: UUID | None = None
-    visible_to: UUID | None = None
-    include_pending: bool = False
     record_type: str | None = None
     number: str | None = None
     status: str | None = None
@@ -104,8 +100,6 @@ class ReturnRepository:
     def _view(view):
         pending = ReturnModel.review_status == "PENDIENTE_REVISION"
         approved = ReturnModel.review_status == "APROBADA"
-        if view == "por_revisar":
-            return pending
         if view == "creadas":
             return or_(pending, and_(approved, ReturnModel.status.in_(ACTIVE)))
         if view == "historial":
@@ -113,14 +107,17 @@ class ReturnRepository:
                        ReturnModel.review_status.in_(("NO_PROCEDE", "CANCELADA")))
         return and_(approved, ReturnModel.status.in_(VIEWS[view]))
 
-    @staticmethod
-    def visibility(user_id: UUID, include_pending: bool):
-        return or_(
-            ReturnModel.created_by == user_id,
-            ReturnModel.decision_by == user_id,
-            and_(include_pending, ReturnModel.review_status == "PENDIENTE_REVISION",
-                 ReturnModel.created_by != user_id),
-        )
+    @classmethod
+    def view_predicate(cls, filters: ReturnFilters):
+        # Only the creator-scoped personal view spans all lifecycle/review states.
+        # An assigned advisor's creator filter must not replace the view predicate.
+        predicate = (ReturnModel.created_by == filters.created_by
+                     if (filters.view == "mias" and filters.created_by is not None
+                         and filters.only_assigned_to is None)
+                     else cls._view(filters.view))
+        if filters.only_assigned_to is not None:
+            predicate = and_(predicate, ReturnModel.assigned_to == filters.only_assigned_to)
+        return predicate
 
     async def user_name(self, user_id: UUID) -> str:
         return (await self._session.execute(select(user_display_name(user_id)))).scalar_one()
@@ -322,15 +319,11 @@ class ReturnRepository:
         self, filters: ReturnFilters, *, limit: int, offset: int
     ) -> tuple[list[dict[str, Any]], int]:
         query, number = self._joined()
-        query = query.where(self._view(filters.view))
-        if filters.visible_to:
-            query = query.where(self.visibility(filters.visible_to, filters.include_pending))
+        query = query.where(self.view_predicate(filters))
         if filters.status:
             query = query.where(ReturnModel.status == filters.status)
         if filters.created_by:
             query = query.where(ReturnModel.created_by == filters.created_by)
-        if filters.exclude_created_by:
-            query = query.where(ReturnModel.created_by != filters.exclude_created_by)
         if filters.record_type:
             query = query.where(ReturnModel.record_type == filters.record_type)
         if filters.number:
@@ -363,19 +356,11 @@ class ReturnRepository:
             row.pop("_total")
         return rows, total
 
-    async def counts(self, *, only_assigned_to: UUID | None = None,
-        exclude_created_by: UUID | None = None, visible_to: UUID | None = None,
-        include_pending: bool = False) -> dict[str, int]:
+    async def counts(self, filters: list[ReturnFilters]) -> dict[str, int]:
         result = {}
-        for view in VIEWS:
-            query = select(func.count()).select_from(ReturnModel).where(self._view(view))
-            if visible_to:
-                query = query.where(self.visibility(visible_to, include_pending))
-            if only_assigned_to:
-                query = query.where(ReturnModel.assigned_to == only_assigned_to)
-            if view == "por_revisar" and exclude_created_by:
-                query = query.where(ReturnModel.created_by != exclude_created_by)
-            result[view] = (await self._session.execute(query)).scalar_one()
+        for scope in filters:
+            query = select(func.count()).select_from(ReturnModel).where(self.view_predicate(scope))
+            result[scope.view] = (await self._session.execute(query)).scalar_one()
         return result
 
     async def advisors(self) -> list[dict[str, Any]]:

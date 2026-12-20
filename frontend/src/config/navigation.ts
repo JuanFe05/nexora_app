@@ -152,7 +152,7 @@ export const navigation: NavigationSection[] = [
           {
             label: billingReturns.title,
             path: billingReturns.path,
-            anyPermission: [PERMISSIONS.facturacionDevolucionesCrear, PERMISSIONS.facturacionDevolucionesCorregir, PERMISSIONS.facturacionDevolucionesPreauditar],
+            anyPermission: [PERMISSIONS.facturacionDevolucionesCrear, PERMISSIONS.facturacionDevolucionesCorregir, PERMISSIONS.facturacionDevolucionesPreauditar, PERMISSIONS.facturacionDevolucionesGestionar],
           },
         ],
       },

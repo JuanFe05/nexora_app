@@ -27,6 +27,8 @@ export type ReturnsListProps = {
   statuses: readonly ReturnStatus[];
   actionLabel: string;
   onOpen: (id: string) => void;
+  readOnly?: boolean;
+  onReview?: (id: string) => void;
   onEdit?: (id: string) => void;
   /** Changing this value reloads the table (after a mutation). */
   refreshKey?: number;
@@ -35,11 +37,8 @@ export type ReturnsListProps = {
 };
 
 /** Filterable, server-paginated table of returns, shared by both profiles. */
-export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onEdit, refreshKey = 0, actions, advisors }: ReturnsListProps) {
+export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onEdit, refreshKey = 0, actions, advisors, readOnly = false, onReview }: ReturnsListProps) {
   const navigate = useNavigate();
-  const reviewing = view === "por_revisar";
-  const [company, setCompany] = useState("");
-  const [creator, setCreator] = useState("");
   const { initial, applied, setApplied } = useReturnsListState(view);
   const [kind, setKind] = useState<RecordKind | "">(initial.applied.tipo ?? "");
   const [number, setNumber] = useState(initial.applied.numero ?? "");
@@ -59,10 +58,10 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   function apply(event: React.FormEvent) {
     event.preventDefault();
     query.setPage(1);
-    setApplied({ vista: view, tipo: kind, numero: number.trim(), estado: status, desde: from, hasta: to, asesor: advisors ? advisor : "", ...(reviewing ? { empresa: company.trim(), creada_por: creator.trim() } : {}) });
+    setApplied({ vista: view, tipo: kind, numero: number.trim(), estado: status, desde: from, hasta: to, asesor: advisors ? advisor : "" });
   }
   function clear() {
-    setCompany(""); setCreator(""); setKind(""); setNumber(""); setStatus(""); setFrom(""); setTo(""); setAdvisor(""); query.setPage(1);
+    setKind(""); setNumber(""); setStatus(""); setFrom(""); setTo(""); setAdvisor(""); query.setPage(1);
     if (view === "mias" || view === "gestionadas") query.setPageSize(10);
     setApplied({ vista: view });
   }
@@ -70,7 +69,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   const statusItems = [{ value: ALL, label: "Todos" }, ...statuses.map((value) => ({ value, label: RETURN_STATUS_LABELS[value] }))];
   const kindItems = [{ value: ALL, label: "Todos" }, ...RECORD_KINDS];
 
-  let columns: DataTableColumn<ReturnRow>[] = [
+  const columns: DataTableColumn<ReturnRow>[] = [
     { id: "status", header: "Estado", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
     ...(detailed ? [{ id: "reviewStatus", header: "Estado de revisión", cell: (row: ReturnRow) => <ReturnReviewBadge status={row.estado_revision} /> }] : []),
     { id: "kind", header: "Tipo de registro", cell: row => row.tipo_registro === "ADMISION" ? "Admisión" : "Transacción" },
@@ -90,13 +89,6 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   ];
 
   if (detailed) columns.push({ id: "creator", header: "Auxiliar que registró", cell: row => row.creada_por ?? "—" });
-  if (reviewing) {
-    const order = ["reviewStatus", "kind", "number", "patient", "company", "creator", "date"];
-    columns = order.map(id => columns.find(c => c.id === id)!);
-    columns.find(c => c.id === "number")!.header = "Número de admisión o transacción";
-    columns.find(c => c.id === "date")!.header = "Fecha de registro";
-    columns.push({ id: "reasonCount", header: "Cantidad de motivos", cell: row => row.cantidad_motivos ?? row.motivos?.length ?? 0 });
-  }
 
   // Same pattern in every tab: values stay on one line, the table container scrolls when space runs out.
   const widths: Record<string, string> = detailed
@@ -111,15 +103,14 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
         <form aria-label="Filtros de consulta" onSubmit={apply} className="space-y-5">
           <div className={`grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 ${advisors ? "2xl:grid-cols-6" : "2xl:grid-cols-5"}`}>
             <Field controlId={`${view}-kind`} className="min-w-0"><FieldLabel>Tipo de registro</FieldLabel><Select value={kind || ALL} items={kindItems} onValueChange={(value) => setKind(value === ALL ? "" : (value as RecordKind))}>
-              <SelectTrigger id={`${view}-kind`} className="h-11 w-full"><SelectValue placeholder="Tipo de registro" /></SelectTrigger>
+              <SelectTrigger id={`${view}-kind`} className="w-full"><SelectValue placeholder="Tipo de registro" /></SelectTrigger>
               <SelectContent>{kindItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select></Field>
             <Field controlId={`${view}-number`} className="min-w-0"><FieldLabel>Número de admisión o transacción</FieldLabel><Input id={`${view}-number`} name="numero_registro" type="text" autoComplete="off" inputMode="numeric" spellCheck={false} placeholder="Número de admisión o transacción" value={number} maxLength={50} onChange={(event) => setNumber(event.target.value)} /></Field>
-            {reviewing && <><Field controlId={`${view}-company`}><FieldLabel>Empresa / EPS</FieldLabel><Input id={`${view}-company`} value={company} onChange={e => setCompany(e.target.value)} /></Field><Field controlId={`${view}-creator`}><FieldLabel>Auxiliar que registró</FieldLabel><Input id={`${view}-creator`} value={creator} onChange={e => setCreator(e.target.value)} /></Field></>}
-            {!reviewing && <Field controlId={`${view}-status`} className="min-w-0"><FieldLabel>Estado</FieldLabel><Select value={status || ALL} items={statusItems} onValueChange={(value) => setStatus(value === ALL ? "" : (value ?? ""))}>
-              <SelectTrigger id={`${view}-status`} className="h-11 w-full"><SelectValue placeholder="Estado" /></SelectTrigger>
+            <Field controlId={`${view}-status`} className="min-w-0"><FieldLabel>Estado</FieldLabel><Select value={status || ALL} items={statusItems} onValueChange={(value) => setStatus(value === ALL ? "" : (value ?? ""))}>
+              <SelectTrigger id={`${view}-status`} className="w-full"><SelectValue placeholder="Estado" /></SelectTrigger>
               <SelectContent>{statusItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-            </Select></Field>}
+            </Select></Field>
             <DateField id={`${view}-from`} label="Fecha inicial" value={from} onChange={setFrom} />
             <DateField id={`${view}-to`} label="Fecha final" value={to} onChange={setTo} />
             {advisors && <Field controlId={`${view}-advisor`} className="min-w-0"><FieldLabel>Asesor responsable</FieldLabel><Select value={advisor || ALL} items={[{ value: ALL, label: "Todos" }, ...advisors.map(a => ({ value: a.id, label: a.nombre }))]}
@@ -140,9 +131,10 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
         onPageSizeChange={query.setPageSize} search="" onSearchChange={query.setSearch} showSearch={false}
         getRowId={(row) => row.id} actionsPosition="start" rowActions={(row) => {
           const recordLabel = `${row.tipo_registro === "ADMISION" ? "admisión" : "transacción"} ${row.numero}`;
+          const reviewing = Boolean(onReview && row.estado_revision === "PENDIENTE_REVISION");
           return <div className="flex items-center gap-2">
-            <ActionIconButton label={`${reviewing ? "Revisar devolución" : "Consultar detalle"} ${recordLabel}`} tooltip={reviewing ? "Revisar devolución" : "Consultar detalle"} onClick={() => onOpen(row.id)}><Eye aria-hidden="true" /></ActionIconButton>
-            {view === "mias" && <ActionIconButton label={`${actionLabel} ${recordLabel}`} tooltip={actionLabel} onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(row.id)}`)}><FilePenLine aria-hidden="true" /></ActionIconButton>}
+            <ActionIconButton label={`${reviewing ? "Revisar devolución" : "Consultar detalle"} ${recordLabel}`} tooltip={reviewing && row.es_propia ? "No puedes gestionar una devolución que creaste" : reviewing ? "Revisar devolución" : "Consultar detalle"} disabled={reviewing && row.es_propia} onClick={() => reviewing ? onReview?.(row.id) : onOpen(row.id)}><Eye aria-hidden="true" /></ActionIconButton>
+            {view === "mias" && !readOnly && <ActionIconButton label={`${actionLabel} ${recordLabel}`} tooltip={actionLabel} onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(row.id)}`)}><FilePenLine aria-hidden="true" /></ActionIconButton>}
             {detailed && view === "creadas" && !row.estado_revision && onEdit && (row.estado === "PENDIENTE" || row.estado === "EN_GESTION") && <ActionIconButton label={`Editar devolución ${recordLabel}`} tooltip="Editar devolución" onClick={() => onEdit(row.id)}><Pencil aria-hidden="true" /></ActionIconButton>}
           </div>;
         }} />

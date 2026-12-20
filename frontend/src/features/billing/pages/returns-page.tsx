@@ -20,7 +20,6 @@ import type { ReturnAdvisor, ReturnCounts, ReturnStatus, ReturnView } from "../r
 
 const description = "Cree, corrija, reenvíe y revise las devoluciones documentales de admisiones y transacciones.";
 const views: { view: ReturnView; title: string; detailed: boolean; statuses: ReturnStatus[] }[] = [
-  { view: "por_revisar", title: "Devoluciones por revisar", detailed: true, statuses: [] },
   { view: "creadas", title: "Devoluciones creadas", detailed: true, statuses: ["PENDIENTE", "EN_GESTION", "REENVIADA"] },
   { view: "historial", title: "Historial", detailed: true, statuses: ["ACEPTADA", "CERRADA"] },
   { view: "mias", title: "Mis devoluciones", detailed: false, statuses: ["PENDIENTE", "EN_GESTION"] },
@@ -33,7 +32,9 @@ export default function ReturnsPage() {
   const auxiliar = hasPermission(PERMISSIONS.facturacionDevolucionesCrear);
   const advisor = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
   const preauditor = hasPermission(PERMISSIONS.facturacionDevolucionesPreauditar);
-  const visible = views.filter(v => v.view === "por_revisar" ? preauditor : v.detailed ? auxiliar : advisor);
+  const facturador = auxiliar || preauditor || hasPermission(PERMISSIONS.facturacionDevolucionesGestionar);
+  const visible = views.filter(v => facturador || (advisor && !v.detailed));
+  const [auxReadOnly, setAuxReadOnly] = useState(false);
   const [selectedReview, setSelectedReview] = useState<string | null>(null);
   const [counts, setCounts] = useState<ReturnCounts>({});
   const [advisors, setAdvisors] = useState<ReturnAdvisor[]>([]);
@@ -41,8 +42,8 @@ export default function ReturnsPage() {
   const [revision, setRevision] = useState(0);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | undefined>();
-  const [selectedAux, setSelectedAux] = useState<string | null>(auxiliar ? params.get("detalle") : null);
-  const [selectedAdvisor, setSelectedAdvisor] = useState<string | null>(!auxiliar && advisor ? params.get("detalle") : null);
+  const [selectedAux, setSelectedAux] = useState<string | null>(facturador ? params.get("detalle") : null);
+  const [selectedAdvisor, setSelectedAdvisor] = useState<string | null>(!facturador && advisor ? params.get("detalle") : null);
   const [createdRevision, setCreatedRevision] = useState(0);
   const [tab, setTab] = useState<string>(visible[0]?.view ?? "creadas");
   const detail = params.get("detalle");
@@ -57,10 +58,9 @@ export default function ReturnsPage() {
   }, [subscribe]);
   useEffect(() => {
     if (!detail) return;
-    if (auxiliar) { setSelectedAux(detail); setTab("creadas"); }
-    else if (preauditor) { setSelectedReview(detail); setTab("por_revisar"); }
+    if (facturador) { setAuxReadOnly(false); setSelectedAux(detail); setTab("creadas"); }
     else if (advisor) { setSelectedAdvisor(detail); setTab("mias"); }
-  }, [detail, auxiliar, advisor, preauditor]);
+  }, [detail, facturador, advisor]);
   const refresh = () => setRevision(r => r + 1);
   useEffect(() => {
     const controller = new AbortController();
@@ -82,14 +82,15 @@ export default function ReturnsPage() {
     {visible.length > 0 && <Tabs value={tab} onValueChange={value => { if (typeof value === "string") setTab(value); }}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
       {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
-        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "por_revisar" ? "Revisar devolución" : v.view === "mias" ? "Gestionar" : "Consultar"}
-          onOpen={v.view === "por_revisar" ? setSelectedReview : v.detailed ? setSelectedAux : setSelectedAdvisor} onEdit={v.view === "creadas" ? setEditing : undefined} refreshKey={revision}
+        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "mias" && !facturador ? "Gestionar" : "Consultar"}
+          readOnly={facturador && v.view === "mias"} onReview={v.view === "creadas" && preauditor ? setSelectedReview : undefined}
+          onOpen={facturador ? id => { setAuxReadOnly(v.view === "mias"); setSelectedAux(id); } : setSelectedAdvisor} onEdit={v.view === "creadas" && auxiliar ? setEditing : undefined} refreshKey={revision}
           advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
-          actions={v.view === "creadas" ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
+          actions={v.view === "creadas" && auxiliar ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}
-    {auxiliar && <><AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={() => { refresh(); if (!editing) { setCreatedRevision(r => r + 1); setTab("creadas"); } }} />
-      <AuxiliarDetailDialog id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
+    {facturador && <><AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={() => { refresh(); if (!editing) { setCreatedRevision(r => r + 1); setTab("creadas"); } }} />
+      <AuxiliarDetailDialog readOnly={auxReadOnly || (!auxiliar && !preauditor)} id={selectedAux} onClose={() => setSelectedAux(null)} onChanged={refresh} /></>}
     <PreauditReviewDialog id={selectedReview} onClose={() => setSelectedReview(null)} onChanged={refresh} />
     {advisor && <AdvisorDetailDialog id={selectedAdvisor} onClose={() => setSelectedAdvisor(null)} onChanged={refresh} />}
   </div>;

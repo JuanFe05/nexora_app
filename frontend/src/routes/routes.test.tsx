@@ -119,7 +119,8 @@ describe("Facturación", () => {
     auth.permissions = ["facturacion.devoluciones.preauditar"];
     vi.mocked(httpClient.get).mockRejectedValue(new Error("No disponible"));
     const router = mount("/operaciones/devoluciones");
-    expect(await screen.findByRole("tab", { name: /Devoluciones por revisar/ }, { timeout: 5000 })).toBeVisible();
+    expect(await screen.findByRole("tab", { name: /Devoluciones creadas/ }, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: /Devoluciones por revisar/ })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/operaciones/devoluciones");
   });
   it.each([false, true])("restricts correction-only access to return mode: %s", async returnMode => {
@@ -282,7 +283,6 @@ describe("Facturación", () => {
     await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
       `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${pastStart}&fecha_final=${pastEnd}`, { signal: expect.any(AbortSignal) },
     ));
-    ));
   });
 
   it("admisiones: los estados filtran la consulta; los inactivos no se ofrecen", async () => {
@@ -309,6 +309,7 @@ describe("Facturación", () => {
     await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
       expect.stringMatching(/^\/billing\/catalogs\/admisiones\?limit=10&offset=0&fecha_inicial=\d{4}-\d{2}-\d{2}&fecha_final=\d{4}-\d{2}-\d{2}&estado_origen=11111111-1111-1111-1111-111111111111&estado_gestion=22222222-2222-2222-2222-222222222222$/),
       { signal: expect.any(AbortSignal) },
+    ));
   });
 
   it.each(["admisiones", "transacciones"])("%s: los calendarios deshabilitan los días futuros y la consulta de fechas futuras no se envía", async (slug) => {

@@ -14,11 +14,13 @@ import { formatDateTime } from "../../format-datetime";
 import { ReturnsList } from "./returns-list";
 import { AdvisorReturns } from "./advisor-returns";
 import { AuxiliarReturns } from "./auxiliar-returns";
+import { AuxiliarDetailDialog } from "./auxiliar-detail-dialog";
 import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
 
 vi.mock("../../api/returns-api");
 
 const row: ReturnRow = {
+  es_propia: false,
   id: "d1", tipo_registro: "ADMISION", id_registro: "r1", ciclo: 1, estado: "REENVIADA", motivo_general: "Soportes ilegibles",
   fecha_creacion: "2026-12-01T13:00:00Z", fecha_reenvio: null, numero: "79308", numero_factura: null, empresa: "EPS Norte",
   paciente: "Sari Alegria", numero_documento: "1059984442", asignado_a: "Juan Perez", creada_por: "Ana Aux",
@@ -594,3 +596,15 @@ async function assertReturnUploadStructure() {
   expect(within(support).queryByText("Archivo recibido")).toBeNull();
   expect(screen.queryByRole("table", { name: "Soportes actuales" })).toBeNull();
 }
+
+it.each([false, true])("disables own acceptance and preserves other controls (readOnly=%s)", async readOnly => {
+ vi.mocked(api.getReturn).mockResolvedValue({...detail("REENVIADA"),es_propia:true});
+ render(<ToastProvider><AuxiliarDetailDialog id="d1" readOnly={readOnly} onClose={() => {}} onChanged={() => {}} /></ToastProvider>);
+ const accept = await screen.findByRole("button",{name:"Aceptar corrección"});
+ expect(accept).toBeDisabled();
+ const next = screen.getByRole("button",{name:"Nueva devolución"});
+ if (readOnly) expect(next).toBeDisabled(); else expect(next).toBeEnabled();
+ await userEvent.setup().click(accept);
+ expect(api.acceptReturn).not.toHaveBeenCalled();
+ expect(screen.getByText("No puedes gestionar una devolución que creaste")).toBeVisible();
+});

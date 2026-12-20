@@ -129,11 +129,13 @@ def _has_auxiliar_views(principal: AuthenticatedPrincipal) -> bool:
             or principal.has_permission(PREAUDIT))
 
 
+def _allowed_views(principal: AuthenticatedPrincipal) -> set[str]:
+    if _has_auxiliar_views(principal):
+        return _AUXILIAR_VIEWS | _ADVISOR_VIEWS
+    return set(_ADVISOR_VIEWS) if principal.has_permission(CORRECT) else set()
+
+
 async def get_read_service(service: ServiceDep, principal: Anyone) -> ReturnService:
-    if not _can_see_all(principal) and not _is_advisor(principal):
-        service.read_user = principal.user.id
-        service.read_pending = principal.has_permission(PREAUDIT)
-        service.read_assigned = principal.has_permission(CORRECT)
     return service
 
 
@@ -236,12 +238,7 @@ async def list_returns(
 ) -> dict[str, Any]:
     if vista not in VIEWS:
         raise HTTPException(422, "Vista no válida.")
-    allowed = set(_AUXILIAR_VIEWS) if _has_auxiliar_views(principal) else set()
-    if principal.has_permission(PREAUDIT):
-        allowed |= {"por_revisar"}
-    if principal.has_permission(CORRECT):
-        allowed |= _ADVISOR_VIEWS
-    if vista not in allowed:
+    if vista not in _allowed_views(principal):
         raise HTTPException(403, "No tiene permiso para esta vista.")
     supervisor = _is_supervisor(principal)
     record_type = None
@@ -250,17 +247,14 @@ async def list_returns(
     items, total = await ReturnRepository(session).list(
         ReturnFilters(
             view=vista,
-            visible_to=(principal.user.id if vista in _AUXILIAR_VIEWS
-                        and not _can_see_all(principal) else None),
-            include_pending=principal.has_permission(PREAUDIT),
-            created_by=creada_por or created_by,
-            exclude_created_by=principal.user.id if vista == "por_revisar" else None,
+            created_by=(principal.user.id if vista == "mias" and _has_auxiliar_views(principal)
+                        else creada_por or created_by),
             record_type=record_type,
             number=numero.strip() if numero else None,
             status=estado,
             assigned_to=asesor if (vista in _AUXILIAR_VIEWS or supervisor) else None,
             only_assigned_to=(
-                principal.user.id if vista in _ADVISOR_VIEWS and not supervisor else None
+                principal.user.id if vista in _ADVISOR_VIEWS and _is_advisor(principal) else None
             ),
             company=empresa,
             date_from=desde,
@@ -269,31 +263,23 @@ async def list_returns(
         limit=limit,
         offset=offset,
     )
+    for item in items:
+        item["es_propia"] = item["creada_por_id"] == principal.user.id
     return {"items": _plain(items), "total": total, "limit": limit, "offset": offset}
 
 
 @returns_router.get("/counts", summary="Contadores de cada vista visible para el usuario")
 async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
-    repository = ReturnRepository(session)
-    supervisor = _is_supervisor(principal)
-    own = None if supervisor else principal.user.id
-    result: dict[str, int] = {}
-    if _has_auxiliar_views(principal):
-        scoped = await repository.counts(
-            visible_to=None if _can_see_all(principal) else principal.user.id,
-            include_pending=principal.has_permission(PREAUDIT),
-        )
-        result |= {k: v for k, v in scoped.items() if k in _AUXILIAR_VIEWS}
-    if principal.has_permission(CORRECT):
-        result |= {
-            k: v
-            for k, v in (await repository.counts(only_assigned_to=own)).items()
-            if k in _ADVISOR_VIEWS
-        }
-    if principal.has_permission(PREAUDIT):
-        result["por_revisar"] = ((await repository.counts(exclude_created_by=principal.user.id))[
-            "por_revisar"])
-    return result
+    scopes = []
+    for view in _allowed_views(principal):
+        scopes.append(ReturnFilters(
+            view=view,
+            created_by=(principal.user.id if view == "mias"
+                        and _has_auxiliar_views(principal) else None),
+            only_assigned_to=(principal.user.id if view in _ADVISOR_VIEWS
+                              and _is_advisor(principal) else None),
+        ))
+    return await ReturnRepository(session).counts(scopes)
 
 
 @returns_router.get("/advisors", summary="Asesores responsables para filtrar")
@@ -336,6 +322,7 @@ async def detail(return_id: UUID, service: ReadServiceDep, principal: Anyone) ->
         result = await service.detail(
             return_id, principal.user.id, advisor=_is_advisor(principal)
         )
+        result["es_propia"] = result["creada_por_id"] == principal.user.id
         result["bloqueada_para_creador"] = result["creada_por_id"] == principal.user.id
         result["puede_revisar"] = (
             principal.has_permission(PREAUDIT) and not result["bloqueada_para_creador"]
@@ -472,7 +459,8 @@ async def _upload(
     content = bytearray()
     async for block in request.stream():
         if len(content) + len(block) > service.max_bytes:
-            raise HTTPException(413, f"El archivo supera el tamaño máximo permitido de {service.max_bytes // (1024 * 1024)} MB.")
+            raise HTTPException(413, "El archivo supera el tamaño máximo permitido de "
+                                f"{service.max_bytes // (1024 * 1024)} MB.")
         content.extend(block)
     try:
         result = await call(bytes(content))

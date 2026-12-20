@@ -352,13 +352,8 @@ class ReturnService:
                 "Se le ha asignado una devolución.",
                 route,
             )
-            await self._repo.notify(
-                previous,
-                "DEVOLUCION_REASIGNADA",
-                "Devolución reasignada",
-                "La devolución ya no está asignada a usted.",
-                route,
-            )
+            # No former-advisor notice: notify embeds return details and a detail
+            # link. Historical authorship remains in the audit event above.
             await self._repo.realtime(row, "return.assigned", [assignee], auxiliary=False)
         else:
             await self._repo.notify(
@@ -368,7 +363,7 @@ class ReturnService:
                 "Se han actualizado los motivos o la observación de la devolución.",
                 route,
             )
-        await self._repo.realtime(row, "return.updated", [row.created_by, assignee, previous])
+        await self._repo.realtime(row, "return.updated", [row.created_by, assignee])
         return row
 
     async def upload_by_type(
@@ -696,7 +691,7 @@ class ReturnService:
             raise ReturnError(
                 409, "Ya existe un archivo con el mismo nombre en el destino. No se sobrescribió."
             ) from None
-        except StorageUnavailableError as unavailable:
+        except StorageUnavailableError:
             raise ReturnError(
                 503,
                 "No fue posible guardar el archivo. Verifica la disponibilidad del almacenamiento.",
@@ -814,6 +809,8 @@ class ReturnService:
     # ----------------------------------------------------------------- review
     async def accept(self, return_id: UUID, user_id: UUID) -> Any:
         ret = await self._load(return_id, user_id, advisor=False, lock=True)
+        if ret.created_by == user_id:
+            raise ReturnError(403, "No puede revisar una devolución que usted registró.")
         if ret.status != "REENVIADA":
             raise ReturnError(409, "Solo se pueden aceptar devoluciones reenviadas.")
         for doc in await self._repo.documents(return_id):

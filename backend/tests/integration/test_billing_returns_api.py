@@ -115,14 +115,13 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
     url = f"{RETURNS}/{response.json()['id']}"
     before = (await client.get(url, headers=world["reviewer"])).json()
     for actor in (world["aux"], third):
-        assert (await client.get(RETURNS, headers=actor)).json()["total"] == 0
+        listed = (await client.get(RETURNS, headers=actor)).json()
+        assert listed["total"] == 1
+        assert listed["items"][0]["es_propia"] is False
+        assert (await client.get(url, headers=actor)).status_code == 200
+        assert (await client.get(url + "/history", headers=actor)).status_code == 200
         assert (await client.get(f"{RETURNS}/counts", headers=actor)).json() == {
-            "creadas": 0, "historial": 0}
-        for suffix in ("", "/history", "/files/00000000-0000-0000-0000-000000000001",
-                       "/folder-files/x.pdf", f"/original-files/{world['by_type']['HEV']}"):
-            denied = await client.get(url + suffix, headers=actor)
-            assert denied.status_code == 404
-            assert denied.json() == {"detail": "Devolución no encontrada."}
+            "creadas": 1, "historial": 0, "mias": 0, "gestionadas": 0}
     for action in ("approve", "no-procede", "cancel"):
         denied = await client.post(url + "/" + action, headers=world["reviewer"],
                                    json={"observacion": "x"})
@@ -133,7 +132,7 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
     assert denied.status_code == 403
     assert (await client.get(url, headers=world["reviewer"])).json() == before
     queue = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "por_revisar"})
-    assert queue.json()["total"] == 0
+    assert queue.status_code == 422
     for actor in (admin, world["manager"]):
         assert (await client.get(url, headers=actor)).status_code == 200
         assert (await client.get(url + "/history", headers=actor)).status_code == 200
@@ -146,23 +145,23 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
     second = f"{RETURNS}/{response.json()['id']}"
     creator = (await client.get(second, headers=world["aux"])).json()["creada_por_id"]
     filtered = await client.get(RETURNS, headers=third, params={"creada_por": creator})
-    assert filtered.json()["total"] == 0
-    assert (await client.get(second, headers=third)).status_code == 404
+    assert filtered.json()["total"] == 1
+    assert (await client.get(second, headers=third)).status_code == 200
     queue = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "por_revisar"})
-    assert queue.json()["total"] == 1
+    assert queue.status_code == 422
     assert (await client.get(second, headers=world["reviewer"])).status_code == 200
     assert (await client.patch(second + "/review", headers=world["reviewer"],
                                json={"observacion": "revisada"})).status_code == 200
     assert (await client.post(second + "/no-procede", headers=world["reviewer"],
                               json={"observacion": "no procede"})).status_code == 200
-    for actor, expected in ((world["reviewer"], 2), (world["aux"], 1), (third, 0),
+    for actor, expected in ((world["reviewer"], 2), (world["aux"], 2), (third, 2),
                             (world["manager"], 2), (admin, 2)):
         history = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
         assert history.json()["total"] == expected
         counts = (await client.get(f"{RETURNS}/counts", headers=actor)).json()
         assert counts["historial"] == expected and counts["creadas"] == 0
     assert (await client.get(second, headers=world["reviewer"])).status_code == 200
-    assert (await client.get(second, headers=third)).status_code == 404
+    assert (await client.get(second, headers=third)).status_code == 200
 
 
 async def test_pending_review_is_hidden_from_advisor(client, world):
@@ -257,7 +256,7 @@ async def test_existing_additional_document_keeps_versions(client, world, admin)
     sent = await upload(client, world, first_id, {"tipo_soporte": "OTROS"}, pdf("old-extra"))
     assert sent.status_code == 201, sent.text
     await complete_cycle(client, world, first_id)
-    for action, actor in (("resend", "adv"), ("accept", "aux"), ("close", "aux")):
+    for action, actor in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
         result = await client.post(f"{RETURNS}/{first_id}/{action}", headers=world[actor])
         assert result.status_code == 200, result.text
     return_id = await create(client, world)
@@ -387,7 +386,8 @@ async def test_reassign_return(client, world, admin):
             "total"
         ] == total
         notices = (await client.get(NOTICES, headers=world[who])).json()["items"]
-        assert any(n["tipo"] == "DEVOLUCION_REASIGNADA" for n in notices)
+        # Only the new advisor is notified: the former one loses every trace of the return.
+        assert any(n["tipo"] == "DEVOLUCION_REASIGNADA" for n in notices) is (who == "other")
 
 
 async def test_edit_in_management_preserves_versions_and_complete_audit(client, world):
@@ -526,9 +526,14 @@ async def test_permissions(client, world):
     return_id = await create(client, world)
     adv, other, aux = world["adv"], world["other"], world["aux"]
     assert (await client.post(RETURNS, headers=adv, json=create_body(world))).status_code == 403
-    assert (await client.get(f"{RETURNS}/{return_id}", headers=other)).status_code == 404
+    for suffix in ("", "/history", "/folder-files/x.pdf",
+                   f"/original-files/{world['by_type']['HEV']}",
+                   "/files/00000000-0000-0000-0000-000000000001"):
+        denied = await client.get(f"{RETURNS}/{return_id}{suffix}", headers=other)
+        assert denied.status_code == 404
+        assert denied.json() == {"detail": "Devolución no encontrada."}
     assert (await client.get(RETURNS, headers=adv, params={"vista": "creadas"})).status_code == 403
-    assert (await client.get(RETURNS, headers=aux, params={"vista": "mias"})).status_code == 403
+    assert (await client.get(RETURNS, headers=aux, params={"vista": "mias"})).json()["total"] == 1
     assert (await client.post(f"{RETURNS}/{return_id}/accept", headers=adv)).status_code == 403
     assert (await client.post(f"{RETURNS}/{return_id}/resend", headers=aux)).status_code == 403
     assert (await client.get(RETURNS)).status_code == 401
@@ -605,10 +610,15 @@ async def test_accept_then_close(client, world):
     assert (
         await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
     ).status_code == 409
-    accepted = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
+    before = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
+    denied = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": "No puede revisar una devolución que usted registró."}
+    assert (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json() == before
+    accepted = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["reviewer"])
     assert accepted.json()["estado"] == "ACEPTADA"
     assert (
-        await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
+        await client.post(f"{RETURNS}/{return_id}/accept", headers=world["reviewer"])
     ).status_code == 409
     closed = await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
     assert closed.json()["estado"] == "CERRADA"
@@ -667,34 +677,25 @@ async def test_admin_supervises_all_advisors_and_counts_follow_visibility(client
     adv, other, aux = world["adv"], world["other"], world["aux"]
     # Administrator sees every advisor's returns; other advisors still see only their own.
     everyone = (await client.get(RETURNS, headers=admin, params={"vista": "mias"})).json()
-    assert everyone["total"] == 1 and everyone["items"][0]["id"] == return_id
-    advisor_id = everyone["items"][0]["id_asignado"]
-    filtered = await client.get(
-        RETURNS, headers=admin, params={"vista": "mias", "asesor": advisor_id}
-    )
-    assert filtered.json()["total"] == 1
-    nobody = await client.get(
-        RETURNS,
-        headers=admin,
-        params={"vista": "mias", "asesor": "00000000-0000-0000-0000-000000000001"},
-    )
-    assert nobody.json()["total"] == 0
+    assert everyone["total"] == 0  # administrator's creator-scoped personal view
+    advisor_id = (await client.get(f"{RETURNS}/{return_id}", headers=admin)).json()["id_asignado"]
     assert (await client.get(RETURNS, headers=other, params={"vista": "mias"})).json()["total"] == 0
     assert (
         await client.get(RETURNS, headers=adv, params={"vista": "mias", "asesor": advisor_id})
     ).json()["total"] == 1
     # Counters: real, per visible view only.
     assert (await client.get(f"{RETURNS}/counts", headers=admin)).json() == {
-        "por_revisar": 0,
         "creadas": 1,
         "historial": 0,
-        "mias": 1,
+        "mias": 0,
         "gestionadas": 0,
     }
     await client.get("/api/v1/auth/me", headers=aux)
     assert (await client.get(f"{RETURNS}/counts", headers=aux)).json() == {
         "creadas": 1,
         "historial": 0,
+        "mias": 1,
+        "gestionadas": 0,
     }
     assert (await client.get(f"{RETURNS}/counts", headers=adv)).json() == {
         "mias": 1,
@@ -722,7 +723,7 @@ async def test_advisor_views_never_leak_to_auxiliar_after_other_requests(client,
     await client.get(RETURNS, headers=world["adv"], params={"vista": "mias"})
     assert (
         await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})
-    ).status_code == 403
+    ).status_code == 200
 
 
 async def test_legacy_upload_route(client, world):
@@ -745,7 +746,7 @@ async def test_same_support_can_be_corrected_in_a_later_cycle(client, world):
     response = await upload(client, world, first, document, pdf("cycle-one"))
     assert response.status_code == 201, response.text
     await complete_cycle(client, world, first)
-    for action, who in (("resend", "adv"), ("accept", "aux"), ("close", "aux")):
+    for action, who in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
         response = await client.post(f"{RETURNS}/{first}/{action}", headers=world[who])
         assert response.status_code in (200, 204), response.text
     second = await create(client, world)
@@ -808,7 +809,7 @@ async def test_radicador_management_status_follows_the_latest_return_cycle(clien
         await upload(client, world, new_id, doc, pdf(name))
     await complete_cycle(client, world, new_id)
     await client.post(f"{RETURNS}/{new_id}/resend", headers=world["adv"])
-    await client.post(f"{RETURNS}/{new_id}/accept", headers=world["aux"])
+    await client.post(f"{RETURNS}/{new_id}/accept", headers=world["reviewer"])
     assert await shown() == "Entregado"  # accepted
     await client.post(f"{RETURNS}/{new_id}/close", headers=world["aux"])
     assert await shown() == "Entregado"

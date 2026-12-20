@@ -37,7 +37,7 @@ export function createReturn(body: {
 
 export function listReturns(filters: ReturnFilters, signal?: AbortSignal) {
   const params = new URLSearchParams({ vista: filters.vista });
-  (["tipo", "numero", "estado", "asesor", "empresa", "creada_por", "desde", "hasta"] as const).forEach((key) => {
+  (["tipo", "numero", "estado", "asesor", "desde", "hasta"] as const).forEach((key) => {
     const value = filters[key];
     if (value) params.set(key, value);
   });

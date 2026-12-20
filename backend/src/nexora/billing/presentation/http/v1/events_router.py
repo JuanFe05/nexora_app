@@ -20,7 +20,8 @@ async def stream_frames(request, broker, sub, replay, cursor, *, replay_capped=F
         yield "event: ready\ndata: {}\n\n"
         for row in replay:
             if row["id"] > cursor:
-                yield frame(row)
+                if await broker.authorized(sub, row):
+                    yield frame(row)
                 cursor = row["id"]
         if replay_capped:
             # Reconnect from the last delivered ID rather than jumping over stored events.
@@ -32,7 +33,8 @@ async def stream_frames(request, broker, sub, replay, cursor, *, replay_capped=F
                 yield ": ping\n\n"
                 continue
             if row["id"] > cursor:
-                yield frame(row)
+                if await broker.authorized(sub, row):
+                    yield frame(row)
                 cursor = row["id"]
     finally:
         broker.unsubscribe(sub)
@@ -51,8 +53,9 @@ async def stream(
     except ValueError:
         raise HTTPException(422, "El identificador del evento no es válido.") from None
     broker = request.app.state.realtime_broker
-    sub = broker.subscribe(principal.user.id,
-                           principal.has_permission("facturacion.devoluciones.crear"))
+    from nexora.billing.presentation.http.v1.returns_router import _has_auxiliar_views
+
+    sub = broker.subscribe(principal.user.id, _has_auxiliar_views(principal))
     try:
         # Establish the live boundary before querying replay; queued duplicates are discarded.
         await broker.poll_once()

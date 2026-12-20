@@ -12,10 +12,10 @@ import { EventTimeline, ReturnSummary, RecordInformation, ReturnReasons } from "
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
 
-type Props = { id: string | null; onClose: () => void; onChanged: () => void };
+type Props = { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void };
 
 /** Auxiliar view of one return: documents, versions, trace, and the review actions. */
-export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
+export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false }: Props) {
   const toast = useToast();
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeAll = () => { setHistoryOpen(false); onClose(); };
@@ -29,7 +29,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
 
   async function run(action: () => Promise<unknown>, success: string) {
-    if (busy) return;
+    if (busy || readOnly) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -49,7 +49,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
 
   const canReject = picked.length > 0 && general.trim().length > 0;
 
-  if (detail?.estado_revision && detail.estado_revision !== "APROBADA") return <PreauditReviewDialog id={id} onClose={onClose} onChanged={onChanged} />;
+  if (detail?.estado_revision && detail.estado_revision !== "APROBADA") return <PreauditReviewDialog readOnly={readOnly} id={id} onClose={onClose} onChanged={onChanged} />;
 
   return (
     <>
@@ -75,24 +75,25 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged }: Props) {
               </section>
             )}
             {actionError && <InlineAlert variant="error">{actionError}</InlineAlert>}
+            {(readOnly || detail.es_propia) && <InlineAlert variant="info">{detail.es_propia ? "No puedes gestionar una devolución que creaste" : "Mis devoluciones es de solo lectura."}</InlineAlert>}
             <DialogFooter>
               {detail.estado === "REENVIADA" && !rejecting && (
                 <>
-                  <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(true)}>Nueva devolución</Button>
-                  <Button type="button" disabled={busy} onClick={() => run(() => acceptReturn(detail.id), "La corrección fue aceptada.")}>Aceptar corrección</Button>
+                  <Button type="button" variant="outline" disabled={busy || readOnly} onClick={() => setRejecting(true)}>Nueva devolución</Button>
+                  <Button type="button" disabled={busy || readOnly || detail.es_propia} onClick={() => { if (!detail.es_propia) void run(() => acceptReturn(detail.id), "La corrección fue aceptada."); }}>Aceptar corrección</Button>
                 </>
               )}
               {detail.estado === "REENVIADA" && rejecting && (
                 <>
-                  <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(false)}>Cancelar</Button>
-                  <Button type="button" disabled={busy || !canReject}
+                  <Button type="button" variant="outline" disabled={busy || readOnly} onClick={() => setRejecting(false)}>Cancelar</Button>
+                  <Button type="button" disabled={busy || readOnly || !canReject}
                     onClick={() => run(() => newReturn(detail.id, { motivos: picked, observacion: general.trim() }), "Se registró la nueva devolución.")}>
                     Registrar nueva devolución
                   </Button>
                 </>
               )}
               {detail.estado === "ACEPTADA" && (
-                <Button type="button" disabled={busy} onClick={() => run(() => closeReturn(detail.id), "La devolución fue cerrada.")}>Cerrar devolución</Button>
+                <Button type="button" disabled={busy || readOnly} onClick={() => run(() => closeReturn(detail.id), "La devolución fue cerrada.")}>Cerrar devolución</Button>
               )}
             </DialogFooter>
           </div>

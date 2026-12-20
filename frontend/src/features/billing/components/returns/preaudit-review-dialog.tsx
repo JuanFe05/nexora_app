@@ -20,7 +20,7 @@ import { ReturnReviewBadge } from "./return-status-badge";
 const actions = { edit: "Guardar cambios", approve: "Aprobar devolución", reject: "No procede", cancel: "Cancelar" };
 type Action = keyof typeof actions;
 
-export function PreauditReviewDialog({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false }: { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void }) {
   const { detail, error, loading, reload } = useReturnDetail(id);
   const { hasPermission } = useAuth();
   const toast = useToast();
@@ -34,8 +34,9 @@ export function PreauditReviewDialog({ id, onClose, onChanged }: { id: string | 
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   useEffect(() => { setEditing(false); setNote(""); setActionError(null); setConfirmation(null); }, [id]);
-  const canReview = Boolean(detail?.puede_revisar && !detail.bloqueada_para_creador && detail.estado_revision === "PENDIENTE_REVISION");
+  const canReview = Boolean(detail?.puede_revisar && !detail.bloqueada_para_creador && !detail.es_propia && !readOnly && detail.estado_revision === "PENDIENTE_REVISION");
   const allowed = (action: Action) => canReview && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, reject: PERMISSIONS.facturacionDevolucionesRechazar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]);
+  const visibleAction = (action: Action) => allowed(action) || Boolean(detail?.es_propia && detail.estado_revision === "PENDIENTE_REVISION" && hasPermission({ edit: PERMISSIONS.facturacionDevolucionesEditar, approve: PERMISSIONS.facturacionDevolucionesAprobar, reject: PERMISSIONS.facturacionDevolucionesRechazar, cancel: PERMISSIONS.facturacionDevolucionesCancelar }[action]));
   const previous = detail?.motivos?.map(r => r.id) ?? [];
   const dirty = observation.trim() !== (detail?.observacion ?? "").trim() || picked.length !== previous.length || picked.some(value => !previous.includes(value));
   async function beginEdit() {
@@ -69,6 +70,7 @@ export function PreauditReviewDialog({ id, onClose, onChanged }: { id: string | 
     </div> : <Button size="lg" variant="outline" disabled={busy} onClick={onClose}>Cerrar</Button>}>
     {loading && <p>Cargando…</p>}{error && <InlineAlert variant="error">{error}</InlineAlert>}
     {detail && <>
+      {detail.es_propia && <InlineAlert variant="info">No puedes gestionar una devolución que creaste</InlineAlert>}
       {detail.bloqueada_para_creador && <InlineAlert variant="info">La devolución quedó bloqueada: la revisión corresponde a otro auxiliar.</InlineAlert>}
       <Section title="Información del registro"><RecordInfoGrid items={[
         ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
@@ -85,8 +87,8 @@ export function PreauditReviewDialog({ id, onClose, onChanged }: { id: string | 
         <label className="block text-sm">Observaciones de la decisión<Textarea rows={4} className="min-h-28 max-h-80 resize-y" aria-label="Observaciones de la decisión" value={canReview ? note : detail.observacion_decision ?? ""} maxLength={2000} readOnly={!canReview} disabled={busy} onChange={e => setNote(e.target.value)} /></label>
         {detail.fecha_decision && <p>{formatDateTime(detail.fecha_decision)}</p>}
         {!editing && <div className="flex min-w-0 flex-wrap items-center gap-3">
-          {allowed("edit") && <Button size="lg" variant="ghost" disabled={busy} onClick={beginEdit}>Editar</Button>}
-          {(["approve", "reject", "cancel"] as const).map(a => allowed(a) && <Button key={a} size="lg" variant={a === "cancel" ? "outline" : a === "reject" ? "ghost" : "default"} className={a === "reject" ? "text-error-600 hover:bg-error-50 hover:text-error-700 dark:text-error-400 dark:hover:bg-error-500/15" : undefined} disabled={busy} onClick={() => request(a)}>{actions[a]}</Button>)}
+          {visibleAction("edit") && <Button size="lg" variant="ghost" disabled={busy || !allowed("edit")} onClick={beginEdit}>Editar</Button>}
+          {(["approve", "reject", "cancel"] as const).map(a => visibleAction(a) && <Button key={a} size="lg" variant={a === "cancel" ? "outline" : a === "reject" ? "ghost" : "default"} className={a === "reject" ? "text-error-600 hover:bg-error-50 hover:text-error-700 dark:text-error-400 dark:hover:bg-error-500/15" : undefined} disabled={busy || !allowed(a)} onClick={() => request(a)}>{actions[a]}</Button>)}
         </div>}
       </Section>
     </>}{actionError && <div className="min-w-0 break-words"><InlineAlert variant="error">{actionError}</InlineAlert></div>}
