@@ -61,8 +61,6 @@ export type ReturnRow = {
   estado_revision?: ReturnReviewStatus;
   id_creador?: string;
   cantidad_motivos?: number;
-  fecha_decision?: string | null;
-  observacion_decision?: string | null;
   id: string;
   tipo_registro: "ADMISION" | "TRANSACCION";
   id_registro: string;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/shared/toast/toast-provider";
@@ -19,13 +19,13 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function mount() { render(<ToastProvider><PreauditReviewDialog id="d1" onClose={() => {}} onChanged={changed} /></ToastProvider>); }
 it("renders compact sections and the shared fixed shell", async () => {
   mount();
-  expect(await screen.findByText("Decisión de preauditoría")).toBeVisible();
-  expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Motivos de devolución", "Observaciones del registro", "Información del creador", "Decisión de preauditoría"]);
+  expect(await screen.findByText("Información del registro")).toBeVisible();
+  expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
   expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
   const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
   expect(within(footer).getByRole("button", { name: "Cerrar" })).toBeVisible();
   expect(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
-  expect(Array.from(screen.getByRole("dialog").querySelectorAll("dt")).map(el => el.textContent)).toEqual(["Tipo de registro", "Número de admisión o transacción", "Paciente", "Documento de identificación", "Empresa / EPS", "Número de factura", "Fecha del registro", "Usuario que realizó la devolución", "Asesor asignado", "Estado de origen"]);
+  expect(Array.from(screen.getByRole("dialog").querySelectorAll("dt")).map(el => el.textContent)).toEqual(["Tipo de registro", "Documento de identificación", "Estado de origen", "Número de admisión o transacción", "Empresa / EPS", "Fecha del registro", "Paciente", "Número de factura", "Asesor asignado"]);
 });
 it("uses the same shell for create, with fixed header and footer", async () => {
   vi.mocked(api.listReturnReasons).mockResolvedValue([]);
@@ -45,28 +45,26 @@ it("removes original and folder document presentation even with available files"
     documentos_devoluciones: [{ nombre: "moved.pdf", tamano_bytes: 10, ruta_relativa: "EPS/Admisiones/123/Devoluciones/moved.pdf" }],
   });
   mount();
-  await screen.findByText("Decisión de preauditoría");
+  await screen.findByText("Información del registro");
   for (const text of ["Soportes originales enviados", "Documentos ubicados en la carpeta Devoluciones", "Aún no hay documentos en la carpeta Devoluciones.", "moved.pdf", "missing.pdf"]) expect(screen.queryByText(text)).toBeNull();
   expect(screen.queryByRole("button", { name: "Ver" })).toBeNull();
 });
 it("suppresses document actions when storage is unavailable", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: false });
   mount();
-  await screen.findByText("Decisión de preauditoría");
+  await screen.findByText("Información del registro");
   expect(screen.queryByText("No fue posible consultar el almacenamiento. Verifica su disponibilidad.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Ver" })).toBeNull();
 });
-it("keeps decided notes read-only and hides decision actions", async () => {
-  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, estado_revision: "APROBADA", observacion_decision: "Decisión guardada", fecha_decision: "2026-01-02T12:00:00Z" });
-  mount();
-  expect(await screen.findByLabelText("Observaciones de la decisión")).toHaveValue("Decisión guardada");
-  expect(screen.getByLabelText("Observaciones de la decisión")).toHaveAttribute("readonly");
-  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar"]) expect(screen.queryByRole("button", { name })).toBeNull();
+it("hides actions for completed reviews", async () => {
+ vi.mocked(api.getReturn).mockResolvedValue({ ...detail, estado_revision: "APROBADA" }); mount();
+ await screen.findByText("Información del registro");
+ for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar devolución"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 it("hides decision actions without matching permissions", async () => {
   permissions = []; mount();
-  await screen.findByText("Decisión de preauditoría");
-  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  await screen.findByText("Información del registro");
+  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar devolución"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 it("edits observation through confirmed review endpoint", async () => {
   permissions = ["facturacion.devoluciones.editar"];
@@ -103,20 +101,18 @@ it("discards edits without saving and restores the consult footer", async () => 
 it("keeps creator read-only even with decision permissions", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, bloqueada_para_creador: true }); mount();
   expect(await screen.findByText("La devolución quedó bloqueada: la revisión corresponde a otro auxiliar.")).toBeVisible();
-  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  for (const name of ["Editar", "Aprobar devolución", "No procede", "Cancelar devolución"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 it.each(["approve", "rejectNoProcede", "cancel"] as const)("confirms %s and enforces decision notes", async action => {
-  const user = userEvent.setup(); const label = { approve: "Aprobar devolución", rejectNoProcede: "No procede", cancel: "Cancelar" }[action];
+  const user = userEvent.setup(); const label = { approve: "Aprobar devolución", rejectNoProcede: "No procede", cancel: "Cancelar devolución" }[action];
   vi.mocked(api[action]).mockResolvedValue({}); mount();
   const button = await screen.findByRole("button", { name: label });
-  expect(button).toHaveClass(action === "approve" ? "bg-brand-500" : action === "cancel" ? "border-gray-300" : "text-error-600");
+  expect(button).toHaveClass(action === "approve" ? "bg-brand-500" : action === "cancel" ? "bg-red-500" : "border-gray-300");
   await user.click(button);
   expect(api[action]).not.toHaveBeenCalled();
   if (action !== "approve") {
-    expect(screen.getByText("Las observaciones son obligatorias.")).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    await user.type(screen.getByLabelText("Observaciones de la decisión"), "Justificación");
-    await user.click(screen.getByRole("button", { name: label }));
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Motivo de la operación"), "Justificación");
   }
   const confirmButton = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" });
   if (action !== "approve") expect(confirmButton).toHaveClass("bg-red-500");
@@ -137,6 +133,47 @@ it("uses es_propia to prevent decisions even when API review permission is true"
  permissions.push("facturacion.devoluciones.editar");
  vi.mocked(api.getReturn).mockResolvedValue({...detail, es_propia:true, puede_revisar:true}); mount();
  expect(await screen.findByText("No puedes gestionar una devolución que creaste")).toBeVisible();
- for (const name of ["Editar","Aprobar devolución","No procede","Cancelar"]) expect(screen.getByRole("button",{name})).toBeDisabled();
+ for (const name of ["Editar","Aprobar devolución","No procede","Cancelar devolución"]) expect(screen.getByRole("button",{name})).toBeDisabled();
  expect(api.approve).not.toHaveBeenCalled();
+});
+
+it("has only the four ordered cards and responsive layout", async () => {
+ mount(); await screen.findByText("Información del registro");
+ expect(screen.queryByText("Decisión de preauditoría")).toBeNull();
+ expect(screen.queryByLabelText("Observaciones de la decisión")).toBeNull();
+ expect(screen.getByText("Consulta y gestión de la devolución")).toBeVisible();
+ expect(screen.getByText("Información del creador").closest("section")?.parentElement).toHaveClass("grid", "md:grid-cols-2");
+ expect(screen.getByText("Información del registro").closest("section")?.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+ const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
+ for (const name of ["Aprobar devolución", "No procede", "Cancelar devolución", "Cerrar"]) {
+ const b=within(footer).getByRole("button",{name}); expect(b).toHaveClass("h-(--control-height)"); expect(b.querySelector("svg")).not.toBeNull();
+ }
+});
+
+it.each(["ADMISION", "TRANSACCION"] as const)("shows all reasons and source badge for %s", async tipo_registro => {
+ vi.mocked(api.getReturn).mockResolvedValue({...detail,tipo_registro,estado_origen:"PENDIENTE",motivos:[{id:"m1",nombre:"Falta soporte"},{id:"m2",nombre:"Datos incorrectos"}]}); mount();
+ expect(await screen.findByText(tipo_registro === "ADMISION" ? "Admisión" : "Transacción")).toBeVisible();
+ for(const name of ["Falta soporte","Datos incorrectos"]) expect(screen.getByText(name)).toHaveClass("bg-error-50","text-error-600");
+ expect(screen.getByText("Estado de origen").nextElementSibling?.querySelector('[data-slot="badge"]')).not.toBeNull();
+});
+it.each(["editar","aprobar","rechazar","cancelar"])("shows only the permitted %s action in the footer", async permission => {
+ permissions=["facturacion.devoluciones."+permission]; mount(); await screen.findByText("Información del registro");
+ const footer=screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
+ const names={editar:"Editar",aprobar:"Aprobar devolución",rechazar:"No procede",cancelar:"Cancelar devolución"};
+ expect(within(footer).getAllByRole("button").map(b=>b.textContent)).toEqual([names[permission as keyof typeof names],"Cerrar"]);
+});
+it("locks confirmation while pending and reloads once", async () => {
+ let resolve!: (value: {})=>void;
+ vi.mocked(api.approve).mockReturnValue(new Promise(r=>{resolve=r;}));
+ const user=userEvent.setup(); mount();
+ await user.click(await screen.findByRole("button",{name:"Aprobar devolución"}));
+ expect(screen.queryByRole("textbox")).toBeNull();
+ const popup=screen.getByRole("alertdialog");
+ await waitFor(()=>expect(within(popup).getByRole("button",{name:"Cancelar"})).toHaveFocus());
+ await user.click(within(popup).getByRole("button",{name:"Confirmar"}));
+ expect(within(popup).getByRole("button",{name:"Guardando…"})).toBeDisabled();
+ expect(within(popup).getByRole("button",{name:"Cancelar"})).toBeDisabled();
+ expect(api.approve).toHaveBeenCalledTimes(1); resolve({});
+ await screen.findByText("La devolución fue actualizada correctamente.");
+ expect(api.getReturn).toHaveBeenCalledTimes(2);
 });
