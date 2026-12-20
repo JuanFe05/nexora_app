@@ -105,6 +105,18 @@ class SupportService:
             raise SupportError(404, "Registro no encontrado.")
         return record
 
+    async def _validate_delivery(
+        self, kind: Kind, record_id: UUID, incoming_type: str | None = None
+    ) -> None:
+        """Validate persisted supports, optionally including a not-yet-written upload."""
+        stored = {row["tipo_soporte"] for row in await self._repo.list_supports(kind, record_id)}
+        if incoming_type is not None:
+            stored.add(incoming_type)
+        if not stored:
+            raise SupportError(409, "El registro no tiene soportes almacenados para entregar.")
+        if missing := [t for t in REQUIRED_SUPPORTS[kind.slug] if t not in stored]:
+            raise SupportError(409, f"Faltan soportes obligatorios: {', '.join(missing)}.")
+
     async def upload(
         self,
         kind: Kind,
@@ -131,8 +143,13 @@ class SupportService:
         all_supports = [
             row for t in SUPPORT_TYPES for row in await self._repo.existing(kind, record_id, t)
         ]
-        for row in existing if not deliver else ():
-            if row.sha256 == digest:  # batch retry of a file already stored: idempotent
+        if deliver:
+            # The record lock protects this check and all subsequent writes.
+            await self._validate_delivery(kind, record_id, support_type)
+        for row in existing:
+            if row.sha256 == digest:  # retry: no file, metadata or history write
+                if deliver:
+                    await self._repo.mark_delivered(kind, record_id, user_id, self._now())
                 return {"id": row.id, "nombre_archivo": row.file_name}
         if any(row.sha256 == digest for row in all_supports):
             raise SupportError(409, "Este archivo ya fue enviado para el registro.")
@@ -199,18 +216,15 @@ class SupportService:
         )
         if deliver:
             await self._repo.mark_delivered(kind, record_id, user_id, now)
+        await self._repo.flush()
         return {"id": row.id, "nombre_archivo": name}
 
     async def deliver(self, kind: Kind, record_id: UUID, user_id: UUID) -> None:
-        """Close a batch: mark the record delivered once at least one support is stored."""
+        """Close a batch only when all mandatory supports are persisted."""
         record = await self._record(kind, record_id, lock=True)
         if (reason := eligibility(record, kind.slug)) is not None:
             raise SupportError(409, reason)
-        stored = {row["tipo_soporte"] for row in await self._repo.list_supports(kind, record_id)}
-        if not stored:
-            raise SupportError(409, "El registro no tiene soportes almacenados para entregar.")
-        if missing := [t for t in REQUIRED_SUPPORTS[kind.slug] if t not in stored]:
-            raise SupportError(409, f"Faltan soportes obligatorios: {', '.join(missing)}.")
+        await self._validate_delivery(kind, record_id)
         await self._repo.mark_delivered(kind, record_id, user_id, self._now())
 
     async def delete(self, kind: Kind, record_id: UUID, support_id: UUID, user_id: UUID) -> None:

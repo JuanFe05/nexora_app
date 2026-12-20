@@ -179,6 +179,10 @@ class SupportRepository:
         self._session.add(row)
         return row
 
+    async def flush(self) -> None:
+        """Materialize database-generated support identifiers before returning them."""
+        await self._session.flush()
+
     async def delete_support(self, row: Any) -> None:
         await self._session.delete(row)
 

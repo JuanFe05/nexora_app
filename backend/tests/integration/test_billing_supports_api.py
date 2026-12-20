@@ -39,11 +39,14 @@ async def find(client, admin, number="79307", tipo="admision"):
     )
 
 
-async def send(client, admin, record, kind, support, content, name="x.pdf", mime="application/pdf"):
+async def send(
+    client, admin, record, kind, support, content,
+    name="x.pdf", mime="application/pdf", deliver=False,
+):
     return await client.post(
         f"{BASE}/{kind}/{record['id']}/files",
         headers={**admin, "Content-Type": mime},
-        params={"soporte": support, "nombre": name},
+        params={"soporte": support, "nombre": name, **({} if deliver else {"entregar": "false"})},
         content=content,
     )
 
@@ -80,21 +83,36 @@ async def test_upload_stores_pdf_in_record_folder_and_marks_delivered(
 ):
     await _operational_rows(billing_db)
     record = (await find(client, admin)).json()
-    first = await send(client, admin, record, "admision", "HEV", pdf("a"))
+    rejected = await send(client, admin, record, "admision", "HEV", pdf("a"), deliver=True)
+    assert rejected.status_code == 409
+    assert rejected.json() == {"detail": "Faltan soportes obligatorios: LDP, CRC."}
+    assert list(nas.iterdir()) == []
+    after = (await find(client, admin)).json()
+    assert after["soportes"] == [] and after["estado_gestion"] == "Pendiente"
+    assert not after["fecha_entrega_soportes"]
+    for query in (
+        "SELECT count(*) FROM billing.historial_envios_soportes",
+        "SELECT count(*) FROM billing.eventos_tiempo_real",
+    ):
+        assert (await billing_db.execute(text(query))).scalar() == 0
+    assert (await send(client, admin, record, "admision", "LDP", pdf("ldp"))).status_code == 201
+    first = await send(client, admin, record, "admision", "CRC", pdf("crc"), deliver=True)
     assert first.status_code == 201
-    assert (nas / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").read_bytes() == pdf("a")
     after = (await find(client, admin)).json()
     assert after["estado_gestion"] == "Entregado"
     assert after["usuario_envia"] and after["fecha_entrega_soportes"]
-    assert [s["nombre_archivo"] for s in after["soportes"]] == ["HEV_79307.pdf"]
-    assert after["elegible"] is False
-    history = (
-        await billing_db.execute(
-            text("SELECT accion, tipo_soporte FROM billing.historial_envios_soportes")
-        )
-    ).all()
-    assert history == [("ENVIO", "HEV")]
-    assert not [p for p in nas.rglob("*") if p.is_dir() and p.name in {"HEV", "OTROS"}]
+    assert sorted(s["tipo_soporte"] for s in after["soportes"]) == ["CRC", "LDP"]
+    assert first.json()["id"] == next(
+        s["id"] for s in after["soportes"] if s["tipo_soporte"] == "CRC"
+    )
+    assert len(list(nas.rglob("*.pdf"))) == 2
+    assert (await billing_db.execute(text(
+        "SELECT count(*) FROM billing.historial_envios_soportes"
+    ))).scalar() == 2
+    assert (await billing_db.execute(text(
+        "SELECT count(*) FROM billing.eventos_tiempo_real WHERE tipo='support.delivered'"
+    ))).scalar() == 1
+
 
 
 async def _return_admission(billing_db):
@@ -119,7 +137,7 @@ async def test_otros_accepts_up_to_three_files_and_duplicates_are_rejected(
         assert sent.status_code == 201
         assert (folder / f"OTROS_79307_{index}.pdf").exists()
     await _return_admission(billing_db)
-    assert (await send(client, admin, record, "admision", "OTROS", pdf("2"))).status_code == 409
+    assert (await send(client, admin, record, "admision", "OTROS", pdf("2"))).status_code == 201
     fourth = await send(client, admin, record, "admision", "OTROS", pdf("4"))
     assert fourth.status_code == 409
     assert not (folder / "OTROS_79307_4.pdf").exists()
@@ -237,6 +255,8 @@ async def test_download_and_delete_rules(client, admin, billing_db, nas):
     downloaded = await client.get(url, headers=admin)
     assert downloaded.status_code == 200 and downloaded.content == pdf("a")
     assert downloaded.headers["content-type"] == "application/pdf"
+    await send(client, admin, record, "admision", "LDP", pdf("ldp"))
+    await send(client, admin, record, "admision", "CRC", pdf("crc"), deliver=True)
     # Delivered records are not eligible: deletion is refused and nothing changes.
     assert (await client.delete(url, headers=admin)).status_code == 409
     assert (nas / "EPS Norte" / "Admisiones" / "79307" / "HEV_79307.pdf").exists()
@@ -452,7 +472,9 @@ async def test_transaction_hev_optional_storage_and_delivery_events(
 
     # The legacy upload-and-deliver path also emits, with HEV absent.
     other = (await find(client, admin, "277924", "transaccion")).json()
-    assert (await send(client, admin, other, "transaccion", "LDP", pdf("other"))).status_code == 201
+    assert (await send(
+        client, admin, other, "transaccion", "LDP", pdf("other"), deliver=True
+    )).status_code == 201
     rows = await events()
     assert len(rows) == 2
     assert rows[1]["datos"] == {"tipo_registro": "TRANSACCION", "id_registro": other["id"]}
@@ -501,3 +523,58 @@ async def catalog_users(seeder):
     )
     denied = await seeder.create_user(username="catalogdeny", email="catalogdeny@nexora.co")
     return viewer, denied
+
+
+@pytest.mark.parametrize("kind,number,support,missing", [
+    ("admision", "79307", "LDP", "CRC"),
+    ("transaccion", "277923", "HEV", "LDP"),
+])
+async def test_inline_delivery_missing_is_atomic(client, admin, billing_db, nas,
+                                                kind, number, support, missing):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin, number, kind)).json()
+    response = await send(client, admin, record, kind, support, pdf(support), deliver=True)
+    assert response.status_code == 409
+    assert response.json() == {"detail": f"Faltan soportes obligatorios: {missing}."}
+    after = (await find(client, admin, number, kind)).json()
+    assert after["soportes"] == []
+    assert after["estado_gestion"] == record["estado_gestion"]
+    assert after["fecha_entrega_soportes"] == record["fecha_entrega_soportes"]
+    assert list(nas.iterdir()) == []
+    for query in (
+        "SELECT count(*) FROM billing.historial_envios_soportes",
+        "SELECT count(*) FROM billing.eventos_tiempo_real",
+    ):
+        assert (await billing_db.execute(text(query))).scalar() == 0
+
+
+async def test_persisted_identity_scope_and_retries(client, admin, billing_db, nas):
+    await _operational_rows(billing_db)
+    record = (await find(client, admin, "277923", "transaccion")).json()
+    other = (await find(client, admin, "277924", "transaccion")).json()
+    first = await send(client, admin, record, "transaccion", "LDP", pdf("ldp"))
+    assert first.status_code == 201
+    state = (await find(client, admin, "277923", "transaccion")).json()
+    assert state["soportes"][0]["id"] == first.json()["id"]
+    retry = await send(client, admin, record, "transaccion", "LDP", pdf("ldp"))
+    assert retry.status_code == 201 and retry.json() == first.json()
+    for kind, target in (("transaccion", other), ("admision", record)):
+        url = f"{BASE}/{kind}/{target['id']}/files/{first.json()['id']}"
+        assert (await client.get(url, headers=admin)).status_code == 404
+        assert (await client.delete(url, headers=admin)).status_code == 404
+        response = await client.post(f"{BASE}/{kind}/{target['id']}/deliver", headers=admin)
+        assert response.status_code == (409 if kind == "transaccion" else 404)
+    complete = await send(client, admin, record, "transaccion", "LDP", pdf("ldp"), deliver=True)
+    assert complete.status_code == 201 and complete.json() == first.json()
+    retry = await send(client, admin, record, "transaccion", "LDP", pdf("ldp"), deliver=True)
+    assert retry.status_code == 409  # delivered eligibility is unchanged
+    state = (await find(client, admin, "277923", "transaccion")).json()
+    assert state["estado_gestion"] == "Entregado"
+    assert [s["id"] for s in state["soportes"]] == [first.json()["id"]]
+    assert [p.read_bytes() for p in nas.rglob("*.pdf")] == [pdf("ldp")]
+    assert (await billing_db.execute(text(
+        "SELECT count(*) FROM billing.historial_envios_soportes"
+    ))).scalar() == 1
+    assert (await billing_db.execute(text(
+        "SELECT count(*) FROM billing.eventos_tiempo_real WHERE tipo='support.delivered'"
+    ))).scalar() == 1

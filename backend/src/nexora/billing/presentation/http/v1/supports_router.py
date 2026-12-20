@@ -172,7 +172,12 @@ async def upload(
     principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(_UPLOAD))],
     soporte: Annotated[str, Query(min_length=2, max_length=10)],
     nombre: Annotated[str, Query(min_length=1, max_length=255)] = "soporte.pdf",
-    entregar: Annotated[bool, Query(description="false: no cierra la entrega (lotes)")] = True,
+    entregar: Annotated[
+        bool,
+        Query(description=(
+            "true: requiere todos los soportes obligatorios; false: guarda sin cerrar el lote"
+        )),
+    ] = True,
 ) -> dict[str, object]:
     kind = _kind(tipo)
     mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -181,7 +186,11 @@ async def upload(
     content = bytearray()
     async for block in request.stream():
         if len(content) + len(block) > service.max_bytes:
-            raise HTTPException(413, f"El archivo supera el tamaño máximo permitido de {service.max_bytes // (1024 * 1024)} MB.")
+            raise HTTPException(
+                413,
+                f"El archivo supera el tamaño máximo permitido de "
+                f"{service.max_bytes // (1024 * 1024)} MB.",
+            )
         content.extend(block)
     try:
         result = await service.upload(
@@ -203,7 +212,7 @@ async def upload(
 @supports_router.post(
     "/{tipo}/{record_id}/deliver",
     status_code=204,
-    summary="Cerrar el lote: marcar el registro como entregado (requiere soportes almacenados)",
+    summary="Cerrar el lote: requiere todos los soportes obligatorios almacenados",
 )
 async def deliver(
     tipo: KindPath,
