@@ -18,6 +18,7 @@ import { OwnCatalogDialog, type OwnCatalogRecord } from "../components/own-catal
 import { errorMessage } from "../sync-format";
 import { catalogColumnClass } from "../catalog-layout";
 import { DateRangeFilter, type DateRange } from "../components/date-range-filter";
+import { useBillingStateOptions } from "../use-billing-state-options";
 import { bogotaDay, formatDate, formatDateTime } from "../format-datetime";
 import { hasDateRange, isEditable, type BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
@@ -111,8 +112,16 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   // Default period: the last 7 Bogotá days; the user can change it and apply it explicitly.
   const [initialRange] = useState<DateRange>(() => ({ fecha_inicial: bogotaDay(-6), fecha_final: bogotaDay() }));
   const [range, setRange] = useState<DateRange>(initialRange);
+  const stateOptions = useBillingStateOptions(ranged);
+  // Empty state ids mean «Todos»; the backend receives them only when a state is selected.
+  const toFilters = (value: DateRange): Record<string, string> => ({
+    fecha_inicial: value.fecha_inicial,
+    fecha_final: value.fecha_final,
+    estado_origen: value.estado_origen ?? "",
+    estado_gestion: value.estado_gestion ?? "",
+  });
   const fetcher = useMemo(
-    () => createBillingFetcher<BillingRow>(resource, searchable, ranged ? range : {}),
+    () => createBillingFetcher<BillingRow>(resource, searchable, ranged ? toFilters(range) : {}),
     [resource, searchable, ranged, range],
   );
   const query = usePagedQuery({ fetcher });
@@ -127,7 +136,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
       <PageMeta description={description} />
       <PageHeader title={title} description={description} icon={DocumentTextIcon} />
       {ranged && (
-        <DateRangeFilter initial={initialRange} disabled={query.loading}
+        <DateRangeFilter initial={initialRange} disabled={query.loading} states={stateOptions}
           onApply={(next) => { setRange(next); query.setPage(1); }} />
       )}
       <DataTable
@@ -151,7 +160,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
             <ColumnVisibilityMenu columns={fields.map((field) => ({ id: field, label: fieldLabels[field] }))} value={visibleColumns} onChange={(value) => setHiddenColumns(fields.filter((field) => !value.includes(field)))} />
             <ExportMenu columns={exportColumns} visibleIds={visibleColumns} disabled={query.loading || Boolean(query.error) || query.total === 0}
               exportFile={async (selected, format, signal) => {
-                const file = await downloadCatalogExport(catalog.slug, { filters: range, search: query.search, columns: selected, format, signal });
+                const file = await downloadCatalogExport(catalog.slug, { filters: toFilters(range), search: query.search, columns: selected, format, signal });
                 if (signal.aborted) return;
                 downloadBlob(file, `${catalog.slug === "admisiones" ? "radicador-admisiones" : "radicador-transacciones"}_${range.fecha_inicial}_${range.fecha_final}.${format}`);
               }} />

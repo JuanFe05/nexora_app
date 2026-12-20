@@ -91,6 +91,8 @@ class BillingReadRepository(Protocol):
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
+        source_status_id: UUID | None = None,
+        management_status_id: UUID | None = None,
     ) -> ReadPage: ...
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage: ...

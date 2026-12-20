@@ -211,7 +211,22 @@ def _within(query: Select[Any], column: Any, date_from: date | None, date_to: da
     return query
 
 
-def _admissions(q: str | None, date_from: date | None, date_to: date | None) -> Select[Any]:
+def _states(query: Select[Any], model, source_status_id: Any, management_status_id: Any):
+    """Stored catalog states (`id_estado_origen`, `id_estado_gestion`); None means 'Todos'."""
+    if source_status_id is not None:
+        query = query.where(model.source_status_id == source_status_id)
+    if management_status_id is not None:
+        query = query.where(model.management_status_id == management_status_id)
+    return query
+
+
+def _admissions(
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    source_status_id: Any = None,
+    management_status_id: Any = None,
+) -> Select[Any]:
     model = AdmissionModel
     query = _operational(
         model,
@@ -220,12 +235,19 @@ def _admissions(q: str | None, date_from: date | None, date_to: date | None) -> 
         model.admission_date.label("fecha_admision"),
         model.invoice_number.label("numero_factura"),
     )
+    query = _states(query, model, source_status_id, management_status_id)
     return _within(query, model.admission_date, date_from, date_to).order_by(
         model.admission_date.desc(), model.id
     )
 
 
-def _transactions(q: str | None, date_from: date | None, date_to: date | None) -> Select[Any]:
+def _transactions(
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    source_status_id: Any = None,
+    management_status_id: Any = None,
+) -> Select[Any]:
     model = TransactionModel
     query = _operational(
         model,
@@ -236,6 +258,7 @@ def _transactions(q: str | None, date_from: date | None, date_to: date | None) -
         model.patient_paid_value.label("valor_liquidado_paciente"),
         model.entity_charge_value.label("valor_cargo_entidad"),
     )
+    query = _states(query, model, source_status_id, management_status_id)
     return _within(query, model.transaction_date, date_from, date_to).order_by(
         model.transaction_date.desc(), model.id
     )
@@ -296,12 +319,18 @@ class SqlAlchemyBillingReadRepository:
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
+        source_status_id: Any = None,
+        management_status_id: Any = None,
     ) -> ReadPage:
         match catalog:
             case Catalog.ADMISSIONS:
-                query = _admissions(q, date_from, date_to)
+                query = _admissions(
+                    q, date_from, date_to, source_status_id, management_status_id
+                )
             case Catalog.TRANSACTIONS:
-                query = _transactions(q, date_from, date_to)
+                query = _transactions(
+                    q, date_from, date_to, source_status_id, management_status_id
+                )
             case Catalog.COMPANIES:
                 query = _companies(q)
             case Catalog.PATIENTS:

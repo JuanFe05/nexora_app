@@ -54,6 +54,8 @@ class BillingQueries:
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
+        source_status_id: UUID | None = None,
+        management_status_id: UUID | None = None,
     ) -> ReadPage:
         searchable = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS, Catalog.COMPANIES, Catalog.PATIENTS}
         search = q if catalog in searchable else None
@@ -65,6 +67,8 @@ class BillingQueries:
             q=search,
             date_from=date_from if ranged else None,
             date_to=date_to if ranged else None,
+            source_status_id=source_status_id if ranged else None,
+            management_status_id=management_status_id if ranged else None,
         )
         if catalog in OPERATIONAL:
             return ReadPage(
@@ -79,6 +83,8 @@ class BillingQueries:
         q: str | None,
         date_from: date,
         date_to: date,
+        source_status_id: UUID | None = None,
+        management_status_id: UUID | None = None,
     ) -> AsyncIterator[list[dict[str, object]]]:
         """Every row of the same query the table uses (same filters, order and display rules)."""
         if catalog not in OPERATIONAL:
@@ -92,6 +98,8 @@ class BillingQueries:
                 q=q,
                 date_from=date_from,
                 date_to=date_to,
+                source_status_id=source_status_id,
+                management_status_id=management_status_id,
             )
             if not page.items:
                 return

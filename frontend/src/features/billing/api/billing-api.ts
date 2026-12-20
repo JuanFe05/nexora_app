@@ -32,9 +32,25 @@ export function createBillingFetcher<Row>(resource: string, searchable: boolean,
   return ({ q, limit, offset, signal }) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (searchable && q.trim()) params.set("q", q.trim());
-    for (const [name, value] of Object.entries(filters)) params.set(name, value);
+    for (const [name, value] of Object.entries(withoutEmpty(filters))) params.set(name, value);
     return httpClient.get<BillingPageResponse<Row>>(`/billing/${resource}?${params}`, { signal });
   };
+}
+
+/** Empty filter values mean "Todos": the parameter is omitted, never sent as an empty string. */
+export function withoutEmpty(filters: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ""));
+}
+
+/** Every row of a catalog, following the backend pages (limit 200), for selector options. */
+export async function getAllCatalogItems<Row>(slug: string, signal: AbortSignal): Promise<Row[]> {
+  const items: Row[] = [];
+  for (let offset = 0; ; ) {
+    const page = await httpClient.get<BillingPageResponse<Row>>(`/billing/catalogs/${slug}?limit=200&offset=${offset}`, { signal });
+    items.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0 || offset >= page.total) return items;
+  }
 }
 
 export type OwnCatalogInput = { codigo: string; nombre: string; descripcion: string | null; activo: boolean };
@@ -56,7 +72,7 @@ export function downloadCatalogExport(
   slug: string,
   options: { filters: Record<string, string>; search: string; columns: readonly ExportColumn[]; format: ExportFormat; signal: AbortSignal },
 ) {
-  const params = new URLSearchParams(options.filters);
+  const params = new URLSearchParams(withoutEmpty(options.filters));
   if (options.search.trim()) params.set("q", options.search.trim());
   params.set("formato", options.format);
   for (const column of options.columns) params.append("columnas", `${column.id}:${column.type}`);

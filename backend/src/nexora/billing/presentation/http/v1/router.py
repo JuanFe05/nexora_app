@@ -110,6 +110,12 @@ async def list_catalog(
     fecha_final: Annotated[
         date | None, Query(description="Obligatoria en admisiones y transacciones (inclusiva)")
     ] = None,
+    estado_origen: Annotated[
+        UUID | None, Query(description="Estado de origen almacenado; omitir = Todos")
+    ] = None,
+    estado_gestion: Annotated[
+        UUID | None, Query(description="Estado de gestión almacenado; omitir = Todos")
+    ] = None,
 ) -> ReadPage:
     try:
         selected = Catalog(catalog)
@@ -127,6 +133,8 @@ async def list_catalog(
         q=q,
         date_from=fecha_inicial,
         date_to=fecha_final,
+        source_status_id=estado_origen,
+        management_status_id=estado_gestion,
     )
 
 
@@ -147,6 +155,8 @@ async def export_catalog(
         list[str], Query(min_length=1, max_length=20, description="Repetibles como id:tipo")
     ],
     q: Annotated[str | None, Query(description="Misma búsqueda que la tabla")] = None,
+    estado_origen: Annotated[UUID | None, Query(description="Mismo filtro que la tabla")] = None,
+    estado_gestion: Annotated[UUID | None, Query(description="Mismo filtro que la tabla")] = None,
 ) -> StreamingResponse:
     try:
         selected_catalog = Catalog(catalog)
@@ -170,7 +180,12 @@ async def export_catalog(
     columns = list(selected.values())
     writer, media_type, extension = WRITERS[formato]
     rows = queries.export_catalog(
-        selected_catalog, q=q.strip() if q else None, date_from=fecha_inicial, date_to=fecha_final
+        selected_catalog,
+        q=q.strip() if q else None,
+        date_from=fecha_inicial,
+        date_to=fecha_final,
+        source_status_id=estado_origen,
+        management_status_id=estado_gestion,
     )
     chunks = labeled_chunks(columns, rows)
     first = await anext(chunks, None)  # fail before headers when the database is unavailable

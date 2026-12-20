@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import html from "../../index.html?raw";
 import { Suspense } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HelmetProvider } from "react-helmet-async";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -198,7 +199,7 @@ describe("Facturación", () => {
         : `/billing/${endpoint}?limit=10&offset=0`,
       { signal: expect.any(AbortSignal) },
     );
-    if (!isSync) expect(httpClient.get).toHaveBeenCalledTimes(1);
+    if (!isSync && !ranged) expect(httpClient.get).toHaveBeenCalledTimes(1);
     if (["catalogos/admisiones", "catalogos/transacciones", "catalogos/empresas", "catalogos/pacientes"].includes(path)) {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
@@ -259,7 +260,7 @@ describe("Facturación", () => {
     vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
     mount(`/facturacion/catalogos/${slug}`);
     const form = await screen.findByRole("form", { name: "Periodo de consulta" });
-    const first = String(vi.mocked(httpClient.get).mock.calls[0][0]);
+    const first = String(vi.mocked(httpClient.get).mock.calls.find(([url]) => String(url).startsWith(`/billing/catalogs/${slug}?`))![0]);
     const [, start, end] = /fecha_inicial=(\d{4}-\d{2}-\d{2})&fecha_final=(\d{4}-\d{2}-\d{2})/.exec(first)!;
     expect((Date.parse(end) - Date.parse(start)) / 86_400_000).toBe(6);
     const pastStart = bogotaDay(-30);
@@ -281,6 +282,33 @@ describe("Facturación", () => {
     await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
       `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${pastStart}&fecha_final=${pastEnd}`, { signal: expect.any(AbortSignal) },
     ));
+    ));
+  });
+
+  it("admisiones: los estados filtran la consulta; los inactivos no se ofrecen", async () => {
+    auth.roles = ["ADMINISTRADOR"];
+    auth.permissions = [billingPermissions[0]];
+    vi.mocked(httpClient.get).mockImplementation(async (url) => {
+      if (String(url).startsWith("/billing/catalogs/estados-origen?")) return { items: [{ id: "11111111-1111-1111-1111-111111111111", nombre: "Radicado" }], total: 1, limit: 200, offset: 0 };
+      if (String(url).startsWith("/billing/catalogs/estados-gestion?")) return { items: [{ id: "22222222-2222-2222-2222-222222222222", nombre: "En gestión", activo: true }, { id: "33333333-3333-3333-3333-333333333333", nombre: "Retirada", activo: false }], total: 2, limit: 200, offset: 0 };
+      return { items: [], total: 0, limit: 10, offset: 0 };
+    });
+    mount("/facturacion/catalogos/admisiones");
+    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
+    const user = userEvent.setup();
+    const origin = within(form).getByRole("combobox", { name: "Estado de origen" });
+    await waitFor(() => expect(origin).toBeEnabled());
+    await user.click(origin);
+    await user.click(await screen.findByRole("option", { name: "Radicado" }));
+    const management = within(form).getByRole("combobox", { name: "Estado de gestión" });
+    await waitFor(() => expect(management).toBeEnabled());
+    await user.click(management);
+    expect(screen.queryByRole("option", { name: "Retirada" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "En gestión" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^\/billing\/catalogs\/admisiones\?limit=10&offset=0&fecha_inicial=\d{4}-\d{2}-\d{2}&fecha_final=\d{4}-\d{2}-\d{2}&estado_origen=11111111-1111-1111-1111-111111111111&estado_gestion=22222222-2222-2222-2222-222222222222$/),
+      { signal: expect.any(AbortSignal) },
   });
 
   it.each(["admisiones", "transacciones"])("%s: los calendarios deshabilitan los días futuros y la consulta de fechas futuras no se envía", async (slug) => {
