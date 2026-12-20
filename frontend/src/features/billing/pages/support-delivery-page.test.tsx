@@ -450,7 +450,7 @@ it("the record number is a plain identifier field that Chrome cannot treat as a 
 });
 
 function returnDetail(overrides: Partial<ReturnDetail> = {}): ReturnDetail {
-  return { id: "d1", id_registro: "r1", numero: "79307", tipo_registro: "ADMISION", ciclo: 2, estado: "PENDIENTE",
+  return { id: "d1", id_registro: "r1", numero: "79307", tipo_registro: "ADMISION", ciclo: 2, estado: "PENDIENTE", es_propia: false,
     fecha_creacion: "2026-12-01T13:00:00Z", fecha_reenvio: null, creada_por: "Auxiliar", asignado_a: "Asesor",
     paciente: record.paciente, numero_documento: record.numero_documento, empresa: record.empresa, numero_factura: null,
     motivo_general: "", motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [],
