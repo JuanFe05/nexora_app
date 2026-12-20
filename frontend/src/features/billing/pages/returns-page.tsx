@@ -1,4 +1,4 @@
-import { useRealtime } from "@/features/realtime/use-realtime";
+import { useResourceSync } from "@/features/realtime/use-resource-sync";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PageHeader } from "@/components/shared/page-header";
@@ -47,15 +47,7 @@ export default function ReturnsPage() {
   const [createdRevision, setCreatedRevision] = useState(0);
   const [tab, setTab] = useState<string>(visible[0]?.view ?? "creadas");
   const detail = params.get("detalle");
-  const { subscribe } = useRealtime();
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribe("*", event => {
-      if (event.type !== "resync" && !event.type.startsWith("return.")) return;
-      clearTimeout(timer); timer = setTimeout(() => setRevision(r => r + 1), 300);
-    });
-    return () => { unsubscribe(); clearTimeout(timer); };
-  }, [subscribe]);
+  useResourceSync(["devoluciones"], () => setRevision(r => r + 1));
   useEffect(() => {
     if (!detail) return;
     if (facturador) { setAuxReadOnly(false); setSelectedAux(detail); setTab("creadas"); }

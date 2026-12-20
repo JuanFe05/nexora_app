@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useResourceSync } from "../realtime/use-resource-sync";
 import { getAllCatalogItems } from "./api/billing-api";
 import type { StateOption } from "./components/state-select";
 
@@ -13,6 +14,8 @@ type ManagementState = StateOption & { activo: boolean };
 export function useBillingStateOptions(enabled: boolean): BillingStates {
   const [states, setStates] = useState<BillingStates>({ origen: null, gestion: null });
 
+  const [revision, setRevision] = useState(0);
+  useResourceSync(enabled ? ["catalogo:estados-gestion", "catalogo:estados-origen"] : [], () => setRevision(r => r + 1));
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -25,7 +28,7 @@ export function useBillingStateOptions(enabled: boolean): BillingStates {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, revision]);
 
   return states;
 }

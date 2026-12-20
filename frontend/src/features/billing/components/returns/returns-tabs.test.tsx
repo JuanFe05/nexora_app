@@ -103,6 +103,18 @@ it("permits gestionar-only users to read four final tabs without management acti
   await user.click(screen.getByRole("tab", { name: /Mis devoluciones/ }));
   expect(screen.queryByRole("button", { name: /Gestionar admisión/ })).toBeNull();
 });
+it("shows a confirmed creation in the Facturador own panel and refetches counts", async () => {
+ permissions = [create]; const user = userEvent.setup(); mount();
+ await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
+ await user.click(screen.getByRole("button", {name:"Crear devolución"}));
+ const row = {es_propia:true,id:"new",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"PENDIENTE" as const,motivo_general:"New confirmed return",fecha_creacion:"2026-12-01",fecha_reenvio:null,numero:"10010",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:null,creada_por:"Facturador"};
+ vi.mocked(api.listReturns).mockImplementation(async filters => ({items:filters.vista === "mias" ? [row] : [],total:filters.vista === "mias" ? 1 : 0,limit:10,offset:0}));
+ await user.click(screen.getByRole("button", {name:"Confirmar creación simulada"}));
+ await waitFor(() => expect(api.getReturnCounts).toHaveBeenCalledTimes(2));
+ await user.click(screen.getByRole("tab", {name:/Mis devoluciones/}));
+ expect(await within(screen.getByRole("tabpanel")).findByText("New confirmed return")).toBeVisible();
+ expect(api.listReturns).toHaveBeenCalledTimes(8);
+});
 function mount() { render(<MemoryRouter><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>); }
 it.each([[[create]], [[correct]], [[create, correct]]])("shows only authorized tabs for %j", async (grants) => {
   permissions = grants;

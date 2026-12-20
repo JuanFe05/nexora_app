@@ -18,6 +18,7 @@ import { AuxiliarDetailDialog } from "./auxiliar-detail-dialog";
 import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
 
 vi.mock("../../api/returns-api");
+vi.mock("@/features/auth/use-auth", () => ({useAuth: () => ({user:{id:"advisor"},hasPermission:()=>true})}));
 
 const row: ReturnRow = {
   es_propia: false,
@@ -106,13 +107,13 @@ it("shows advisor company fallback and ordered columns and navigates to support 
 });
 
 it("restores advisor applied query and pagination from session storage and clears them", async () => {
-  sessionStorage.setItem("billing:returns:mias", JSON.stringify({applied:{vista:"mias",numero:"79308"},page:2,pageSize:25}));
+  sessionStorage.setItem("billing:returns:advisor:mias", JSON.stringify({applied:{vista:"mias",numero:"79308"},page:2,pageSize:25}));
   vi.mocked(api.listReturns).mockResolvedValue({...page([row]),total:80});
   render(<MemoryRouter><ToastProvider><ReturnsList title="Mis devoluciones" view="mias" detailed={false} statuses={["PENDIENTE"]} actionLabel="Gestionar" onOpen={vi.fn()} /></ToastProvider></MemoryRouter>);
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({vista:"mias",numero:"79308",limit:25,offset:25}),expect.any(AbortSignal)));
   expect(screen.getByLabelText("Número de admisión o transacción")).toHaveValue("79308");
   await userEvent.setup().click(screen.getByRole("button", {name:"Limpiar"}));
-  await waitFor(() => expect(sessionStorage.getItem("billing:returns:mias")).toBeNull());
+  await waitFor(() => expect(sessionStorage.getItem("billing:returns:advisor:mias")).toBeNull());
 });
 
 it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("keeps %s return mode read-only", async status => {

@@ -36,6 +36,13 @@ it("cleans up queued refresh and subscription on unmount", () => {
   emit("ADMISION"); hook.unmount(); tick(); emit("ADMISION"); tick();
   expect(reload).not.toHaveBeenCalled();
 });
+it("refreshes the right Radicador on changed events and both on a coarse change", () => {
+ const {bus,tick,reload} = setup("admisiones");
+ act(() => bus.emit({type:"radicador.changed",data:{tipo_registro:"TRANSACCION",id_registro:"r"}})); tick(); expect(reload).not.toHaveBeenCalled();
+ act(() => bus.emit({type:"radicador.changed",data:{tipo_registro:"ADMISION",id_registro:"r"}})); tick(); expect(reload).toHaveBeenCalledTimes(1);
+ act(() => bus.emit({type:"radicador.changed",data:{tipo_registro:null,id_registro:null}})); tick(); expect(reload).toHaveBeenCalledTimes(2);
+ act(() => bus.emit({type:"catalog.changed",data:{catalogo:"estados-gestion"}})); tick(); expect(reload).toHaveBeenCalledTimes(3);
+});
 it("works outside a realtime provider", () => {
   expect(() => renderHook(() => useSupportDeliveryRefresh("admisiones", vi.fn()))).not.toThrow();
 });

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useResourceSync } from "../../realtime/use-resource-sync";
 import { Navigate, useSearchParams } from "react-router";
 import { SupportReturnMode } from "./support-return-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -49,6 +50,19 @@ function NormalSupportDeliveryPage() {
   const [toDelete, setToDelete] = useState<StoredSupport | null>(null);
   const [deleting, setDeleting] = useState(false);
   const busy = useRef(false);
+  useResourceSync(record ? [`radicador:${record.tipo === "admision" ? "ADMISION" : "TRANSACCION"}`] : [], () => {
+    if (!record || busy.current) return;
+    const current = record;
+    void getSupportRecord(current.tipo, current.id).then(fresh => {
+      if (!busy.current) setRecord(previous => previous?.id === current.id && previous.tipo === current.tipo ? fresh : previous);
+    }).catch(() => undefined);
+  }, { eventFilter: event => {
+    if (!record || busy.current) return false;
+    if (event.type === "resync") return true;
+    if (event.type !== "support.delivered" && event.type !== "radicador.changed") return false;
+    const data = event.data;
+    return Boolean(data && typeof data === "object" && "tipo_registro" in data && "id_registro" in data && data.tipo_registro === (record.tipo === "admision" ? "ADMISION" : "TRANSACCION") && data.id_registro === record.id);
+  } });
 
   const canSend = hasPermission(PERMISSIONS.facturacionSoportesCargar);
   const canDelete = hasPermission(PERMISSIONS.facturacionSoportesEliminar) && !record?.numero_factura;

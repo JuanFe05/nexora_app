@@ -12,7 +12,7 @@ import { PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
 import { DocumentTextIcon } from "@/icons";
 import { useMemo, useState } from "react";
-import { useSupportDeliveryRefresh } from "../use-support-delivery-refresh";
+import { useResourceSync } from "../../realtime/use-resource-sync";
 import { downloadBlob, type ExportColumn } from "@/lib/table-export";
 import { createBillingFetcher, deleteOwnCatalogItem, downloadCatalogExport } from "../api/billing-api";
 import { OwnCatalogDialog, type OwnCatalogRecord } from "../components/own-catalog-dialog";
@@ -126,7 +126,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     [resource, searchable, ranged, range],
   );
   const query = usePagedQuery({ fetcher });
-  useSupportDeliveryRefresh(ranged ? catalog.slug : "", query.reload);
+  useResourceSync([catalog.slug === "admisiones" ? "radicador:ADMISION" : catalog.slug === "transacciones" ? "radicador:TRANSACCION" : `catalogo:${catalog.slug}`], query.reload);
   // Tracking the hidden ones keeps every column visible when the page switches between catalogs.
   const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
   const visibleColumns = fields.filter((field) => !hiddenColumns.includes(field));

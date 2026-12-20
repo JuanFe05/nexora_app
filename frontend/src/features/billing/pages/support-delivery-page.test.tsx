@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HelmetProvider } from "react-helmet-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -14,6 +14,36 @@ import { SupportRecordCard } from "../components/support-record-card";
 import type { ReturnDetail } from "../return-types";
 import { SupportSearchCard } from "../components/support-search-card";
 import SupportDeliveryPage from "./support-delivery-page";
+import { createRealtimeBus } from "../../realtime/realtime-bus";
+import { RealtimeContext } from "../../realtime/use-realtime";
+
+it("refetches only its own record without clearing selected files", async () => {
+ const bus = createRealtimeBus(), user = userEvent.setup();
+ render(<MemoryRouter><RealtimeContext.Provider value={{status:"online",subscribe:bus.subscribe}}><HelmetProvider><ToastProvider><SupportDeliveryPage /></ToastProvider></HelmetProvider></RealtimeContext.Provider></MemoryRouter>);
+ await search(user); await screen.findByLabelText("Seleccionar PDF para HEV");
+ await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
+ act(() => {bus.emit({type:"support.delivered",data:{tipo_registro:"TRANSACCION",id_registro:"r1"}});bus.emit({type:"radicador.changed",data:{tipo_registro:"ADMISION",id_registro:"other"}});});
+ await act(async () => {await new Promise(resolve => setTimeout(resolve,350));}); expect(api.getSupportRecord).not.toHaveBeenCalled();
+ act(() => {bus.emit({type:"support.delivered",data:{tipo_registro:"ADMISION",id_registro:"r1"}});bus.emit({type:"radicador.changed",data:{tipo_registro:"ADMISION",id_registro:"r1"}});});
+ await waitFor(() => expect(api.getSupportRecord).toHaveBeenCalledExactlyOnceWith("admision","r1"));
+ expect(screen.getAllByText("hev.pdf").length).toBeGreaterThan(0);
+});
+
+it("ignores own-record events while an upload run is busy", async () => {
+ const bus = createRealtimeBus(), user = userEvent.setup();
+ vi.mocked(api.getSupportRecord).mockResolvedValue(record);
+ vi.mocked(api.uploadSupport).mockImplementation(() => new Promise(() => {}));
+ render(<MemoryRouter><RealtimeContext.Provider value={{status:"online",subscribe:bus.subscribe}}><HelmetProvider><ToastProvider><SupportDeliveryPage /></ToastProvider></HelmetProvider></RealtimeContext.Provider></MemoryRouter>);
+ await search(user); await screen.findByLabelText("Seleccionar PDF para HEV");
+ await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"),pdf()); await attachMandatory(user);
+ await user.click(screen.getByRole("button",{name:"Enviar soportes"}));
+ await user.click(within(await screen.findByRole("dialog")).getByRole("button",{name:"Enviar soportes"}));
+ await waitFor(() => expect(api.uploadSupport).toHaveBeenCalledTimes(1));
+ const calls = vi.mocked(api.getSupportRecord).mock.calls.length;
+ act(() => {bus.emit({type:"support.delivered",data:{tipo_registro:"ADMISION",id_registro:"r1"}});bus.emit({type:"radicador.changed",data:{tipo_registro:"ADMISION",id_registro:"r1"}});});
+ await act(async () => {await new Promise(resolve => setTimeout(resolve,350));});
+ expect(api.getSupportRecord).toHaveBeenCalledTimes(calls);
+});
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn() }));
 vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission }) }));
