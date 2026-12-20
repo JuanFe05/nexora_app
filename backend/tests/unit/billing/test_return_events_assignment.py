@@ -104,7 +104,8 @@ async def test_reassignment_emits_no_former_advisor_notice_or_return_details():
         reasons_of=AsyncMock(return_value=[]),
         assignable_advisors=AsyncMock(return_value=True),
         user_name=AsyncMock(return_value="Same name"), event=Mock(),
-        flush=AsyncMock(), notify=AsyncMock(), realtime=AsyncMock())
+        flush=AsyncMock(), notify=AsyncMock(), realtime=AsyncMock(),
+        invalidate_returns=AsyncMock())
     service = ReturnService(repo, None, storage=None, root=None,
                             max_bytes=100, now=datetime.now)
     service._load = AsyncMock(return_value=row)
@@ -115,6 +116,9 @@ async def test_reassignment_emits_no_former_advisor_notice_or_return_details():
     assert repo.notify.call_args.args[0] == new
     assert repo.realtime.await_count == 2
     assert all(old not in call.args[2] for call in repo.realtime.call_args_list)
+    # The former advisor only learns that returns changed (no id, number, state or notice),
+    # so an open list drops the reassigned row without exposing its details.
+    repo.invalidate_returns.assert_awaited_once_with(old)
     repo.event.assert_called_once()
 
 

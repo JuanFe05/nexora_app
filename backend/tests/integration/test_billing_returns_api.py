@@ -405,6 +405,15 @@ async def test_reassign_return(client, world, admin, billing_db):
         notices = (await client.get(NOTICES, headers=world[who])).json()["items"]
         # Only the new advisor is notified: the former one loses every trace of the return.
         assert any(n["tipo"] == "DEVOLUCION_REASIGNADA" for n in notices) is (who == "other")
+    # The former advisor still gets one detail-free invalidation so an open list refreshes.
+    old_id = (await client.get("/api/v1/auth/me", headers=world["adv"])).json()["usuario"]["id"]
+    rows = (await billing_db.execute(text(
+        "SELECT tipo, datos FROM billing.eventos_tiempo_real "
+        "WHERE id > :cursor AND id_usuario = CAST(:u AS uuid) AND tipo LIKE 'return.%'"
+    ), {"cursor": cursor, "u": old_id})).all()
+    assert [r.tipo for r in rows] == ["return.updated"]
+    assert rows[0].datos["id_devolucion"] is None and rows[0].datos["numero"] is None
+    assert rows[0].datos["estado"] is None
 
 
 async def test_edit_in_management_preserves_versions_and_complete_audit(client, world):
@@ -1028,3 +1037,22 @@ async def test_approval_revalidates_invoice(client, world, billing_db):
     assert ((await client.get(url, headers=world["reviewer"])).json()["estado_revision"
         ] == "PENDIENTE_REVISION")
     assert (await client.get(NOTICES, headers=world["adv"])).json()["items"] == []
+
+
+async def test_counters_match_tables_when_the_source_record_is_unresolvable(client, world, billing_db):
+    """A return whose admission cannot be resolved is neither hidden from its table nor miscounted."""
+    return_id = await create(client, world)
+    orphaned = await billing_db.execute(
+        text("UPDATE billing.devoluciones SET id_registro = gen_random_uuid()"
+             " WHERE id_devolucion = CAST(:i AS uuid)"),
+        {"i": return_id},
+    )
+    assert orphaned.rowcount == 1
+    for actor in ("aux", "reviewer"):
+        counts = (await client.get(f"{RETURNS}/counts", headers=world[actor])).json()
+        for view in ("creadas", "mias", "historial", "gestionadas"):
+            listed = await client.get(RETURNS, headers=world[actor], params={"vista": view})
+            assert listed.status_code == 200, listed.text
+            assert listed.json()["total"] == counts[view], (actor, view, counts)
+    assert return_id in [r["id"] for r in (await client.get(
+        RETURNS, headers=world["aux"], params={"vista": "creadas"})).json()["items"]]

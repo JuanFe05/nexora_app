@@ -261,9 +261,14 @@ async def test_edit_and_reassign_event_recipients(client, world, billing_db, peo
     assert [r["tipo"] for r in await broker.replay(billing_db, new, cursor)] == [
         "notification.created", "return.assigned", "return.updated"
     ]
-    assert await broker.replay(billing_db, old, cursor) == []
-    # Current assignment revokes even events previously delivered to this advisor.
-    assert await broker.replay(billing_db, old, 0) == []
+    # The former advisor only gets a data-free invalidation so an open list refreshes by itself.
+    def only_invalidation(rows):
+        assert [(r["tipo"], r["datos"]["id_devolucion"], r["datos"]["numero"], r["datos"]["estado"])
+                for r in rows] == [("return.updated", None, None, None)]
+
+    only_invalidation(await broker.replay(billing_db, old, cursor))
+    # Current assignment still revokes every event carrying return data delivered earlier.
+    only_invalidation(await broker.replay(billing_db, old, 0))
     creator_rows = await broker.replay(billing_db, creator, cursor)
     assert [(r["tipo"], r["id_usuario"], r["alcance"]) for r in creator_rows] == [
         ("return.updated", people[0], None), ("return.updated", None, "AUXILIAR")

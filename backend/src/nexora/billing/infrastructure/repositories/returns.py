@@ -306,8 +306,10 @@ class ReturnRepository:
                 trx,
                 and_(ReturnModel.record_type == "TRANSACCION", ReturnModel.record_id == trx.id),
             )
-            .join(CompanyModel, CompanyModel.id == company_id)
-            .join(PatientModel, PatientModel.id == patient_id)
+            # Outer joins: a return whose source record or party cannot be resolved must still be
+            # listed, otherwise its tab counter and its table disagree.
+            .outerjoin(CompanyModel, CompanyModel.id == company_id)
+            .outerjoin(PatientModel, PatientModel.id == patient_id)
         )
         return query, number
 
@@ -355,7 +357,10 @@ class ReturnRepository:
     async def counts(self, filters: list[ReturnFilters]) -> dict[str, int]:
         result = {}
         for scope in filters:
-            query = select(func.count()).select_from(ReturnModel).where(self.view_predicate(scope))
+            # Same base set as list(): counter and table can never use different row sources.
+            base, _ = self._joined()
+            rows = base.where(self.view_predicate(scope)).subquery()
+            query = select(func.count()).select_from(rows)
             result[scope.view] = (await self._session.execute(query)).scalar_one()
         return result
 
@@ -447,6 +452,15 @@ class ReturnRepository:
             from nexora.billing.infrastructure.realtime.publisher import radicador_changed
 
             await radicador_changed(self._session, row.record_type, row.record_id, cause)
+
+    async def invalidate_returns(self, user_id: UUID) -> None:
+        """Tell one user that returns changed, carrying no return data (id, number or state).
+
+        Used for a former assignee who must refresh their lists but may no longer see the return.
+        """
+        from nexora.billing.infrastructure.realtime.outbox import append, payload
+
+        await append(self._session, "return.updated", payload("return.updated"), user_id=user_id)
 
     async def notify(self, user_id: UUID, kind: str, title: str, message: str, route: str) -> None:
         return_id = UUID(route.rsplit("=", 1)[-1])

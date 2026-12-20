@@ -353,6 +353,9 @@ class ReturnService:
             # No former-advisor notice: notify embeds return details and a detail
             # link. Historical authorship remains in the audit event above.
             await self._repo.realtime(row, "return.assigned", [assignee], auxiliary=False)
+            # Detail-free signal so the former advisor's open lists re-query and drop the row.
+            if previous is not None:
+                await self._repo.invalidate_returns(previous)
         else:
             await self._repo.notify(
                 assignee,
