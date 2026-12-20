@@ -15,6 +15,8 @@ export type HttpResult<T> = { data: T; headers: Headers };
 type AuthHandlers = {
   getAccessToken?: () => string | null | undefined;
   refreshSession?: () => Promise<void>;
+  /** Local invalidation after the single non-auth refresh/retry still returns 401. */
+  onUnauthorized?: () => void | Promise<void>;
   onForbidden?: () => void | Promise<void>;
   onActivity?: () => void;
   onServerActivity?: () => void;
@@ -44,8 +46,8 @@ function errorDetail(body: unknown): string {
   return messages.join("; ") || RESPONSE_ERROR;
 }
 
-export function createHttpClient({ baseUrl, getAccessToken, refreshSession, onForbidden, onActivity, onServerActivity, fetchImpl }: HttpClientConfig) {
-  let auth: AuthHandlers = { getAccessToken, refreshSession, onForbidden, onActivity, onServerActivity };
+export function createHttpClient({ baseUrl, getAccessToken, refreshSession, onUnauthorized, onForbidden, onActivity, onServerActivity, fetchImpl }: HttpClientConfig) {
+  let auth: AuthHandlers = { getAccessToken, refreshSession, onUnauthorized, onForbidden, onActivity, onServerActivity };
 
   async function request<T>(method: string, path: string, options: HttpOptions = {}, retried = false): Promise<HttpResult<T>> {
     const isAuthEndpoint = /^auth(?:\/|\?|$)/.test(path.replace(/^\/+/, ""));
@@ -79,6 +81,14 @@ export function createHttpClient({ baseUrl, getAccessToken, refreshSession, onFo
         throw new ApiError(401, "No autenticado", null, response.headers.get("Retry-After"));
       }
       return request<T>(method, path, options, true);
+    }
+    if (response.status === 401 && !isAuthEndpoint && retried) {
+      try {
+        // Clear locally even for non-JSON errors; never invoke server logout or replace the HTTP error.
+        await auth.onUnauthorized?.();
+      } catch {
+        // A consumer callback must not replace the HTTP error.
+      }
     }
     if (response.status === 403 && !isAuthEndpoint) {
       try {

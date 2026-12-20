@@ -410,6 +410,7 @@ export function createAuthSession(api: AuthApi, store: ReturnType<typeof createT
       return () => { expiredListeners.delete(listener); };
     },
     reloadPrincipal,
+    onUnauthorized: clear,
     onForbidden,
     watchPrincipal,
     subscribe: (listener: () => void) => {
@@ -451,14 +452,29 @@ export function createAuthSession(api: AuthApi, store: ReturnType<typeof createT
       if (current === generation) { broadcastLogout(); clear(); }
     },
     logout: async () => {
-      broadcastLogout();
+      // Detach the transport from the session watcher so clear() cannot close it before the logout broadcast.
+      const logoutChannel = channel;
+      channel = undefined;
+      if (logoutChannel) logoutChannel.onmessage = null;
+      // Local invalidation first cancels pending refresh work; the server revocation then runs with one retry.
       clear();
-      try {
-        await refreshFlight?.catch(() => undefined);
-        await api.logout();
-      } catch {
-        // Local logout remains unconditional, including when the server is unavailable.
+      let serverError: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await api.logout();
+          serverError = null;
+          break;
+        } catch (error) {
+          serverError = error;
+        }
       }
+      try {
+        logoutChannel?.postMessage({ type: "logout" });
+      } catch { /* Optional cross-tab transport. */ }
+      finally {
+        logoutChannel?.close();
+      }
+      if (serverError) console.warn("Logout del servidor no confirmado; estado local limpio.", serverError);
     },
     hasPermission: (permission: string) => state.status === "authenticated" && !state.passwordChangeRequired && state.permissions.includes(permission),
   };

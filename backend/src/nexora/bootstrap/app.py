@@ -9,7 +9,8 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from starlette.middleware.base import RequestResponseEndpoint
 
 from nexora.billing.infrastructure.realtime.broker import Broker
 from nexora.billing.infrastructure.realtime.listener import listen
@@ -218,6 +219,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Total-Count"],
     )
+
+    @app.middleware("http")
+    async def private_cache_control(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        response = await call_next(request)
+        prefix = settings.api_prefix.rstrip("/")
+        if request.url.path == prefix or request.url.path.startswith(f"{prefix}/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     _register_error_handlers(app)
     app.include_router(identity_access_router, prefix=settings.api_prefix)
     app.include_router(billing_router, prefix=settings.api_prefix)
