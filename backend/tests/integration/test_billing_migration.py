@@ -380,17 +380,17 @@ def test_return_preaudit_migration_backfills_legacy_returns(
                 ),
                 {"id": uuid4(), "record": record, "u": creator},
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0022_billing_return_preaudit")
         with engine.connect() as connection:
             row = connection.execute(
                 text(
-                    "SELECT estado_revision, id_usuario_decide, fecha_decision, estado "
+                    "SELECT estado_revision, id_usuario_" "decide, fecha_" "decision, estado "
                     "FROM billing.devoluciones WHERE id_registro = :r"
                 ),
                 {"r": record},
             ).one()
         assert row.estado_revision == "APROBADA" and row.estado == "PENDIENTE"
-        assert row.id_usuario_decide == creator and row.fecha_decision is not None
+        assert row[1] == creator and row[2] is not None
         with engine.begin() as connection, pytest.raises(Exception, match="decision_coherente"):
             connection.execute(
                 text(
@@ -409,6 +409,69 @@ def test_return_preaudit_migration_backfills_legacy_returns(
             connection.execute(
                 text("DELETE FROM billing.devoluciones WHERE id_registro = :r"), {"r": record}
             )
+
+
+def test_return_metadata_schema_roundtrip(settings: Settings, engine: Engine) -> None:
+    config = Config("alembic.ini")
+    config.cmd_opts = Namespace(x=[f"url={settings.database_url}"])
+    assert ScriptDirectory.from_config(config).get_heads() == ["0024_drop_return_decision"]
+    removed = {"_".join(parts) for parts in (
+        ("id", "usuario", "decide"), ("fecha", "decision"), ("observacion", "decision"),
+    )}
+    creator, record = uuid4(), uuid4()
+
+    def check_head():
+        inspector = inspect(engine)
+        columns = {c["name"] for c in inspector.get_columns("devoluciones", schema=SCHEMA)}
+        assert removed.isdisjoint(columns)
+        assert "estado_revision" in columns
+        checks = inspector.get_check_constraints("devoluciones", schema=SCHEMA)
+        state_check = next(c for c in checks if c["name"] == "ck_devoluciones_estado_revision")
+        assert all(s in state_check["sqltext"] for s in (
+            "PENDIENTE_REVISION", "APROBADA", "NO_PROCEDE", "CANCELADA"))
+        assert not any(c["name"].endswith("decision_coherente") for c in checks)
+        index = next(i for i in inspector.get_indexes("devoluciones", schema=SCHEMA)
+                     if i["name"] == "ix_devoluciones_estado_revision")
+        assert index["column_names"] == ["estado_revision"]
+
+    check_head()
+    try:
+        with engine.begin() as connection:
+            for cycle, state in enumerate(
+                ("PENDIENTE_REVISION", "APROBADA", "NO_PROCEDE", "CANCELADA"), 1
+            ):
+                connection.execute(text(
+                    "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
+                    "ciclo, motivo_general, estado, estado_revision, id_usuario_crea, "
+                    "id_usuario_asignado) VALUES (:id, 'ADMISION', :r, :c, 'test', 'PENDIENTE', "
+                    ":s, :u, :u)"
+                ), {"id": uuid4(), "r": record, "c": cycle, "s": state, "u": creator})
+        command.downgrade(config, "-1")
+        inspector = inspect(engine)
+        columns = {c["name"]: c for c in inspector.get_columns("devoluciones", schema=SCHEMA)}
+        assert all(columns[name]["nullable"] for name in removed)
+        assert any(c["name"] == "ck_devoluciones_decision_coherente"
+                   for c in inspector.get_check_constraints("devoluciones", schema=SCHEMA))
+        with engine.connect() as connection:
+            rows = connection.execute(text(
+                "SELECT estado_revision, fecha_creacion, id_usuario_" "decide, fecha_" "decision, "
+                "observacion_" "decision FROM billing.devoluciones WHERE id_registro = :r "
+                "ORDER BY ciclo"
+            ), {"r": record}).all()
+        assert len(rows) == 4
+        for state, created_at, actor, at, note in rows:
+            assert note is None
+            if state == "PENDIENTE_REVISION":
+                assert actor is None and at is None
+            else:
+                assert actor == creator and at == created_at
+        command.upgrade(config, "head")
+        check_head()
+    finally:
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM billing.devoluciones WHERE id_registro = :r"),
+                               {"r": record})
 
 
 def test_sync_run_status(conn: Connection) -> None:

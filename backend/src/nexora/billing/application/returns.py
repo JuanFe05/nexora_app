@@ -109,7 +109,7 @@ class ReturnService:
         if self.read_user is None:
             return True
         return (
-            row.created_by == self.read_user or row.decision_by == self.read_user
+            row.created_by == self.read_user
             or (self.read_pending and row.review_status == "PENDIENTE_REVISION")
             or (self.read_assigned and row.assigned_to == self.read_user
                 and row.review_status == "APROBADA")
@@ -250,7 +250,6 @@ class ReturnService:
             raise ReturnError(409,
                 "El asesor responsable ya no es válido; reasígnelo antes de aprobar.")
         row.review_status = "APROBADA"
-        row.decision_by, row.decision_at = user_id, self._now()
         row.status = "PENDIENTE"
         self._repo.event(row.id, "APROBADA", user_id)
         await self._repo.flush()
@@ -271,7 +270,6 @@ class ReturnService:
         if not note:
             raise ReturnError(422, "Las observaciones son obligatorias.")
         row.review_status = state
-        row.decision_by, row.decision_at, row.decision_note = user_id, self._now(), note
         self._repo.event(row.id, state, user_id, note)
         await self._repo.flush()
         title = (

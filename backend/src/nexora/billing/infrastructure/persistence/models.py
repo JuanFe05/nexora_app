@@ -337,10 +337,6 @@ class ReturnModel(_Audit, Base):
             "estado_revision IN ('PENDIENTE_REVISION','APROBADA','NO_PROCEDE','CANCELADA')",
             name="estado_revision",
         ),
-        CheckConstraint(
-            "(estado_revision = 'PENDIENTE_REVISION') = (fecha_decision IS NULL)",
-            name="decision_coherente",
-        ),
         CheckConstraint("ciclo >= 1", name="ciclo"),
         UniqueConstraint("tipo_registro", "id_registro", "ciclo", name="registro_ciclo"),
         {"schema": SCHEMA},
@@ -367,9 +363,6 @@ class ReturnModel(_Audit, Base):
     review_status: Mapped[str] = mapped_column(
         "estado_revision", String(20), nullable=False, server_default="APROBADA"
     )
-    decision_by: Mapped[UUID | None] = mapped_column("id_usuario_decide", PG_UUID(as_uuid=True))
-    decision_at: Mapped[datetime | None] = mapped_column("fecha_decision", _TS)
-    decision_note: Mapped[str | None] = mapped_column("observacion_decision", Text)
     created_by: Mapped[UUID] = mapped_column("id_usuario_crea", PG_UUID(as_uuid=True))
     assigned_to: Mapped[UUID] = mapped_column("id_usuario_asignado", PG_UUID(as_uuid=True))
     resent_at: Mapped[datetime | None] = mapped_column("fecha_reenvio", _TS)

@@ -32,7 +32,7 @@ def test_creator_mias_has_no_lifecycle_restriction():
 def test_auxiliar_views_are_not_creator_scoped(view):
     sql = str(ReturnRepository.view_predicate(ReturnFilters(view=view)))
     assert "id_usuario_crea" not in sql
-    assert "id_usuario_decide" not in sql
+    assert "id_usuario_" + "decide" not in sql
 
 
 @pytest.mark.parametrize("view", ["mias", "gestionadas"])

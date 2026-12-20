@@ -281,10 +281,6 @@ class ReturnRepository:
                 ReturnModel.review_status.label("estado_revision"),
                 ReturnModel.created_by.label("id_creador"),
                 ReturnModel.created_by.label("creada_por_id"),
-                ReturnModel.decision_at.label("fecha_decision"),
-                ReturnModel.decision_note.label("observacion_decision"),
-                ReturnModel.decision_by.label("id_decide"),
-                user_display_name(ReturnModel.decision_by).label("decidida_por"),
                 (select(func.count()).select_from(ReturnReasonLinkModel)
                  .where(ReturnReasonLinkModel.return_id == ReturnModel.id)
                  .correlate(ReturnModel).scalar_subquery()).label("cantidad_motivos"),

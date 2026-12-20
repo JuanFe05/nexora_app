@@ -9,7 +9,7 @@ usuario; el backend repite todas las validaciones.
 |---|---|---|
 | `facturacion.devoluciones.crear` | Auxiliar de facturación (`AUX_FACTURACION`) | Consultar registros, crear devoluciones, revisar, aceptar, registrar nueva devolución, cerrar, ver historial. |
 | `facturacion.devoluciones.gestionar` | Autorización explícita | Ver todas las devoluciones, listas, contadores y detalles; no concede acciones de escritura. |
-| `facturacion.devoluciones.preauditar` | Revisor | Consultar la cola pendiente de otros auxiliares y conservar acceso a las devoluciones que decidió. |
+| `facturacion.devoluciones.preauditar` | Revisor | Consultar devoluciones creadas e historial; las acciones requieren sus permisos específicos. |
 | `facturacion.devoluciones.reasignar` | Administradores o autorización explícita | Consultar asesores elegibles y reasignar devoluciones editables (requiere también crear para editar). |
 | `facturacion.devoluciones.corregir` | Asesores (`COOR_ASESORES`, `AUX_ASESORES`) | Ver solo las devoluciones asignadas, reemplazar los soportes devueltos y reenviarlos. |
 
@@ -19,12 +19,11 @@ El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaci
 ## Pestañas y consultas
 
 Las vistas **Devoluciones creadas** e **Historial** requieren crear, preauditar o gestionar.
-Sin gestionar ni rol ADMINISTRADOR, listas, contadores y lecturas (detalle, historial,
-versiones, originales y carpeta Devoluciones) se limitan a las devoluciones creadas o
- decididas por el usuario; preauditar agrega las pendientes de revisión de otros creadores.
-El filtro creada_por se intersecta con este alcance y nunca lo amplía. Fuera del alcance,
-las lecturas devuelven 404 «Devolución no encontrada.». Gestionar y ADMINISTRADOR ven todas.
-La cola por_revisar exige preauditar y excluye siempre las creaciones propias.
+Crear, preauditar o gestionar permiten consultar las devoluciones de todos los auxiliares,
+con listas, contadores y lecturas de detalle e historial. Mis devoluciones limita al creador
+para usuarios de facturación; para asesores limita a los ciclos aprobados asignados.
+El filtro creada_por (o created_by) se intersecta con la vista y nunca la amplía.
+La vista por_revisar ya no existe; devuelve 422.
 Corregir muestra **Mis devoluciones** y **Gestionadas**, restringidas a aprobadas asignadas
 al asesor (salvo la supervisión administrativa existente). Los permisos de asesor y auxiliar
 se acumulan para acceder al detalle, sin ampliar las vistas del asesor.
@@ -186,7 +185,9 @@ recibe eventos destinados a otro usuario ni eventos de ese alcance si no tiene d
 
 | Operación | Eventos y destinatarios |
 |---|---|
-| Crear | Asesor asignado: `notification.created`, `return.created`, `return.assigned`. Alcance `AUXILIAR`: `return.created`. |
+| Crear pendiente de revisión | Revisores distintos al creador: `notification.created`. Alcance `AUXILIAR`: `return.created`. No avisa al asesor. |
+| Aprobar devolución | Asesor asignado: `notification.created`, `return.created`, `return.assigned`. Alcance `AUXILIAR`: `return.created`. |
+| No procede / Cancelar devolución | Creador: `notification.created`, `return.updated`. Alcance `AUXILIAR`: `return.updated`. |
 | Primera corrección (`PENDIENTE` → `EN_GESTION`) | Creador, asesor y alcance `AUXILIAR`: `return.updated`. No crea otra notificación. |
 | Reenviar | Creador: `notification.created`, `return.resent`. Asesor y alcance `AUXILIAR`: `return.resent`. |
 | Aceptar | Asesor: `notification.created`, `return.accepted`. Creador y alcance `AUXILIAR`: `return.accepted`. |
@@ -239,8 +240,8 @@ El downgrade recrea las dos tablas vacías, sin restaurar datos. Los catálogos
 ## Preauditoría
 
 El registro queda en `PENDIENTE_REVISION` y notifica a los usuarios con permiso efectivo
-`facturacion.devoluciones.preauditar`, excepto al creador. La vista `por_revisar`
-excluye las propias devoluciones; admite filtro `creada_por` (o `created_by`).
+`facturacion.devoluciones.preauditar`, excepto al creador. Las pendientes se consultan
+en Devoluciones creadas, con filtro `creada_por` (o `created_by`).
 El creador nunca revisa su propia devolución ni modifica después sus motivos u observación.
 
 - `PATCH /billing/returns/{id}/review`: permiso `facturacion.devoluciones.editar`;
@@ -253,5 +254,10 @@ El creador nunca revisa su propia devolución ni modifica después sus motivos u
 
 Las últimas dos acciones requieren `{observacion}` no vacía, registran `NO_PROCEDE`
 o `CANCELADA`, notifican al creador y conservan historial sin contactar al asesor.
-Todas las decisiones guardan usuario y fecha y requieren un revisor distinto al creador.
+Estas acciones requieren un revisor distinto al creador. La nota de No procede y Cancelar
+se conserva en el evento de auditoría y en la notificación al creador, no en la devolución.
+La migración 0024 elimina las tres columnas de metadatos y su CHECK de coherencia;
+conserva el estado de revisión, su CHECK de valores permitidos y su índice. Su downgrade
+restaura solo el esquema: usa creador y fecha de creación para los ciclos no pendientes,
+no recupera los datos reales eliminados. Los eventos conservan acción, actor, fecha y nota.
 Los asesores solo pueden consultar y corregir ciclos aprobados asignados a su usuario.

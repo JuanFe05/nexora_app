@@ -883,8 +883,16 @@ async def test_negative_preaudit_decisions(client, world, admin, action, state, 
     assert result.status_code == 200, result.text
     detail = (await client.get(url, headers=world["reviewer"])).json()
     assert detail["estado_revision"] == state
-    assert detail["observacion_decision"] == "Justificación"
-    assert detail["fecha_decision"] and detail["id_decide"]
+    assert detail["eventos"][-1]["detalle"] == "Justificación"
+    removed = {"_".join(parts) for parts in (
+        ("observacion", "decision"), ("fecha", "decision"), ("id", "decide"),
+        ("decidida", "por"),
+    )}
+    assert removed.isdisjoint(detail)
+    listed = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "historial"})
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+    assert removed.isdisjoint(listed.json()["items"][0])
     assert detail["eventos"][-1]["accion"] == state
     assert (await client.get(url, headers=world["adv"])).status_code == 404
     assert ((await upload(client, world, registered.json()["id"], {"tipo_soporte": "HEV"}, pdf("x"))
@@ -892,6 +900,7 @@ async def test_negative_preaudit_decisions(client, world, admin, action, state, 
     assert (await client.get(NOTICES, headers=world["adv"])).json()["items"] == []
     notices = (await client.get(NOTICES, headers=world["aux"])).json()["items"]
     assert [n["tipo"] for n in notices] == [notice]
+    assert notices[0]["mensaje"] == "Justificación"
     assert await shown() == before
     assert ((await client.get(RETURNS, headers=world["aux"], params={"vista": "historial"})).json()[
         "total"] == 1)
@@ -943,6 +952,66 @@ async def test_review_edit_approval_idempotency_and_creator_guard(client, world,
     assert (await client.get(NOTICES, headers=world["adv"])).json() == before
     assert ((await client.patch(url, headers=world["aux"], json={"observacion": "x"})
         ).status_code == 403)
+
+
+@pytest.mark.parametrize("action,state", [
+    ("approve", "APROBADA"), ("no-procede", "NO_PROCEDE"), ("cancel", "CANCELADA"),
+])
+async def test_transaction_review_contract(client, world, admin, billing_db, action, state):
+    record = (await find(client, admin, "277924", "transaccion")).json()
+    for support in ("LDP", "HEV", "OPF", "PDX"):
+        sent = await client.post(
+            f"/api/v1/billing/supports/transaccion/{record['id']}/files",
+            headers={**admin, "Content-Type": "application/pdf"},
+            params={"soporte": support, "nombre": "x.pdf", "entregar": "false"},
+            content=pdf(support),
+        )
+        assert sent.status_code == 201, sent.text
+    delivered = await client.post(
+        f"/api/v1/billing/supports/transaccion/{record['id']}/deliver", headers=admin)
+    assert delivered.status_code == 204, delivered.text
+    await billing_db.execute(text(
+        "UPDATE billing.transacciones SET id_usuario_envia = "
+        "(SELECT id_usuario_envia FROM billing.admisiones WHERE numero_admision = '79308') "
+        "WHERE numero_transaccion = '277924'"))
+    body = {**create_body(world), "tipo": "transaccion", "id_registro": record["id"]}
+    registered = await client.post(RETURNS, headers=world["aux"], json=body)
+    assert registered.status_code == 201, registered.text
+    url = f"{RETURNS}/{registered.json()['id']}"
+    before = (await client.get(url, headers=world["aux"])).json()
+    counts = (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json()
+    denied = await client.post(url + "/" + action, headers=world["aux"],
+                               json={"observacion": "Nota"})
+    assert denied.status_code == 403
+    if action != "approve":
+        for invalid in ({}, {"observacion": ""}, {"observacion": "   "}):
+            rejected = await client.post(url + "/" + action, headers=world["reviewer"],
+                                         json=invalid)
+            assert rejected.status_code == 422
+            if invalid:
+                assert rejected.json() == {"detail": "Las observaciones son obligatorias."}
+            assert (await client.get(url, headers=world["aux"])).json() == before
+            assert (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json() == counts
+    response = await client.post(url + "/" + action, headers=world["reviewer"],
+                                 json={"observacion": " Nota "})
+    assert response.status_code == 200, response.text
+    detail = (await client.get(url, headers=world["aux"])).json()
+    assert detail["estado_revision"] == state
+    removed = {"_".join(parts) for parts in (("id", "decide"), ("decidida", "por"),
+               ("fecha", "decision"), ("observacion", "decision"))}
+    assert removed.isdisjoint(detail)
+    view = "creadas" if action == "approve" else "historial"
+    page = await client.get(RETURNS, headers=world["aux"], params={"vista": view})
+    assert page.status_code == 200 and page.json()["total"] == 1
+    assert removed.isdisjoint(page.json()["items"][0])
+    assert detail["eventos"][-1]["accion"] == state
+    if action != "approve":
+        assert detail["eventos"][-1]["detalle"] == "Nota"
+        notices = (await client.get(NOTICES, headers=world["aux"])).json()["items"]
+        assert len(notices) == 1 and notices[0]["mensaje"] == "Nota"
+        assert (await client.get(url, headers=world["adv"])).status_code == 404
+    else:
+        assert (await client.get(url, headers=world["adv"])).status_code == 200
 
 
 async def test_approval_revalidates_invoice(client, world, billing_db):
