@@ -5,6 +5,7 @@ import { authSession } from "@/features/auth/session/session";
 import { tokenStore } from "@/features/auth/session/token-store";
 import { createRealtimeBus, type ConnectionStatus } from "./realtime-bus";
 import { createRealtimeClient } from "./realtime-client";
+import { createRealtimeWsClient, toWebSocketUrl } from "./realtime-ws-client";
 import { RealtimeContext } from "./use-realtime";
 
 export function RealtimeProvider({ children }: { children: ReactNode }) {
@@ -28,12 +29,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         resync(); nextResync = Date.now() + 30000;
       }
     }, 1000);
-    const client = createRealtimeClient({
-      url: `${env.apiBaseUrl.replace(/\/+$/, "")}/events/stream`,
+    const handlers = {
       getToken: tokenStore.getAccessToken, refresh: authSession.refresh, initialId,
-      saveId(id) { try { sessionStorage.setItem(key, id); } catch { /* Optional persistence. */ } },
+      saveId(id: string) { try { sessionStorage.setItem(key, id); } catch { /* Optional persistence. */ } },
       onEvent: bus.emit,
-      onStatus(next) {
+      onStatus(next: ConnectionStatus) {
         setStatus(next);
         if (next === "offline") { offlineSince ??= Date.now(); disconnected = true; }
         if (next === "online") {
@@ -41,8 +41,20 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           wasOnline = true; disconnected = false; offlineSince = undefined;
         }
       },
-    });
-    const stop = client.start();
+    };
+    const base = env.apiBaseUrl;
+    // WebSocket is the primary transport; SSE over the same outbox is the fallback when a
+    // browser or proxy never lets a WebSocket open. Both share the cursor and the resync path.
+    const startSse = () => createRealtimeClient({ ...handlers, url: `${base.replace(/\/+$/, "")}/events/stream` }).start();
+    let stopTransport: () => void = () => undefined;
+    if (typeof WebSocket === "undefined") stopTransport = startSse();
+    else {
+      stopTransport = createRealtimeWsClient({
+        ...handlers, url: toWebSocketUrl(base, "/events/ws"),
+        onUnsupported() { stopTransport = startSse(); },
+      }).start();
+    }
+    const stop = () => stopTransport();
     const unsubscribe = authSession.subscribe(() => {
       if (authSession.getSnapshot().status !== "authenticated") { stop(); clearInterval(fallback); }
     });
