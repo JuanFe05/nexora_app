@@ -254,7 +254,9 @@ async def list_returns(
     items, total = await ReturnRepository(session).list(
         ReturnFilters(
             view=vista,
+            # A masked user must not be able to probe creators by filtering on their ids.
             created_by=(principal.user.id if vista == "mias" and _has_auxiliar_views(principal)
+                        else None if "AUX_ASESORES" in principal.roles
                         else creada_por or created_by),
             record_type=record_type,
             number=numero.strip() if numero else None,

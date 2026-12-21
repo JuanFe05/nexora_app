@@ -1132,3 +1132,19 @@ async def test_removed_no_procede_route_has_no_effect(client, world):
     assert (await client.get(url, headers=world["reviewer"])).json() == before
     assert (await client.get(f"{RETURNS}/counts", headers=world["reviewer"])).json() == counts
     assert (await client.get(NOTICES, headers=world["aux"])).json() == notices
+
+
+async def test_creator_filters_are_ignored_for_aux_asesores(client, world):
+    """A masked user cannot confirm who created a return by filtering on a creator id."""
+    return_id = await create(client, world)
+    creator = (await client.get(f"{RETURNS}/{return_id}", headers=world["reviewer"])).json()[
+        "creada_por_id"
+    ]
+    params = {"vista": "mias"}
+    baseline = (await client.get(RETURNS, headers=world["adv"], params=params)).json()["total"]
+    assert baseline == 1
+    for name in ("creada_por", "created_by"):
+        for value in (creator, "00000000-0000-0000-0000-000000000001"):
+            listed = await client.get(RETURNS, headers=world["adv"], params={**params, name: value})
+            assert listed.status_code == 200, listed.text
+            assert listed.json()["total"] == baseline, (name, value)
