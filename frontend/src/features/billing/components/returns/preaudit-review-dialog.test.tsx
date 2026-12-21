@@ -11,11 +11,12 @@ import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
 import * as api from "../../api/returns-api";
 import type { ReturnDetail } from "../../return-types";
 let permissions: string[];
-vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission: (p: string) => permissions.includes(p) }) }));
+let roles: string[] | undefined;
+vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ roles, hasPermission: (p: string) => permissions.includes(p) }) }));
 vi.mock("../../api/returns-api", async original => ({ ...await original<typeof api>(), getReturn: vi.fn(), downloadReturnFolderFile: vi.fn(), approve: vi.fn(), cancel: vi.fn(), editReview: vi.fn(), listReturnReasons: vi.fn() }));
 const detail = { id: "d1", estado: "PENDIENTE", estado_revision: "PENDIENTE_REVISION", puede_revisar: true, bloqueada_para_creador: false, documentos: [], eventos: [], motivos: [], creada_por: "Auxiliar", fecha_creacion: "2026-01-01", numero: "123" } as unknown as ReturnDetail;
 const changed = vi.fn();
-beforeEach(() => { permissions = ["aprobar", "cancelar"].map(p => `facturacion.devoluciones.${p}`); vi.mocked(api.getReturn).mockResolvedValue(detail); });
+beforeEach(() => { roles = undefined; permissions = ["aprobar", "cancelar"].map(p => `facturacion.devoluciones.${p}`); vi.mocked(api.getReturn).mockResolvedValue(detail); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function mount() { render(<ToastProvider><PreauditReviewDialog id="d1" onClose={() => {}} onChanged={changed} /></ToastProvider>); }
 it("keeps exactly the permitted footer actions in order without No procede", async () => {
@@ -187,4 +188,12 @@ it("locks confirmation while pending and reloads once", async () => {
  expect(api.approve).toHaveBeenCalledTimes(1); resolve({});
  await screen.findByText("La devolución fue actualizada correctamente.");
  expect(api.getReturn).toHaveBeenCalledTimes(2);
+});
+
+it("hides creator identity for every AUX_ASESORES holder", async () => {
+ roles = ["AUX_ASESORES", "OTHER"]; mount();
+ await screen.findByText("Información del registro");
+ expect(screen.queryByText("Información del creador")).toBeNull();
+ expect(screen.queryByText("Usuario que realizó la devolución")).toBeNull();
+ expect(screen.getByText("Motivos de devolución").closest("section")?.parentElement).not.toHaveClass("md:grid-cols-2");
 });

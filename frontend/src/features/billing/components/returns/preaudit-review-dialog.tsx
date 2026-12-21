@@ -1,3 +1,4 @@
+import { useCanSeeCreator } from "../../use-can-see-creator";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +25,7 @@ type Action = keyof typeof actions;
 
 export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false }: { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void }) {
   const { detail, error, loading, reload } = useReturnDetail(id);
+  const canSeeCreator = useCanSeeCreator();
   const { hasPermission } = useAuth();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -85,11 +87,11 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
         ["Fecha del registro", formatDateTime(detail.fecha_creacion)], ["Paciente", detail.paciente],
         ["Número de factura", detail.numero_factura ?? "Sin factura"], ["Asesor asignado", detail.asignado_a],
       ]} /></Section>
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-        <Section title="Información del creador">
+      <div className={`grid min-w-0 grid-cols-1 gap-4${canSeeCreator ? " md:grid-cols-2" : ""}`}>
+        {canSeeCreator && <Section title="Información del creador">
           <div className="flex items-start gap-2"><UserRound aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Usuario que realizó la devolución</p><p className="font-medium">{detail.creada_por || "—"}</p></div></div>
           <div className="flex items-start gap-2"><CalendarDays aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Fecha de creación</p><p className="font-medium">{formatDateTime(detail.fecha_creacion)}</p></div></div>
-        </Section>
+        </Section>}
         <Section title="Motivos de devolución">{editing ? <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} disabled={busy} /> : <div className="flex flex-wrap gap-2">{(detail.motivos ?? []).map(reason => <Badge key={reason.id} variant="warning" className="max-w-full whitespace-normal break-words">{reason.nombre}</Badge>)}</div>}</Section>
       </div>
       <Section title="Observaciones del registro">{editing ? <Textarea rows={4} className="min-h-28 max-h-80 resize-y" aria-label="Observación de la devolución" maxLength={2000} value={observation} disabled={busy} onChange={e => setObservation(e.target.value)} /> : <p className="rounded-lg bg-gray-50 p-4 text-sm leading-relaxed whitespace-pre-wrap break-words dark:bg-white/5">{detail.observacion || "Sin observaciones"}</p>}</Section>

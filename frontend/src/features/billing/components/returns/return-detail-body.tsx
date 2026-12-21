@@ -1,3 +1,4 @@
+import { useCanSeeCreator } from "../../use-can-see-creator";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Eye } from "lucide-react";
@@ -27,12 +28,13 @@ export function ReturnSummary({ detail }: { detail: ReturnDetail }) {
 }
 
 export function RecordInformation({ detail }: { detail: ReturnDetail }) {
+  const canSeeCreator = useCanSeeCreator();
   const fields: [string, React.ReactNode][] = [
     ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
     ["Número", detail.numero], ["Ciclo", detail.ciclo], ["Paciente", detail.paciente],
     ["Documento de identificación", detail.numero_documento], ["Empresa / EPS", detail.empresa],
     ["Número de factura", detail.numero_factura || "Sin factura"],
-    ["Usuario que realizó la devolución", detail.creada_por], ["Asesor asignado", detail.asignado_a],
+    ...(canSeeCreator ? [["Usuario que realizó la devolución", detail.creada_por] as [string, React.ReactNode]] : []), ["Asesor asignado", detail.asignado_a],
     ["Fecha de devolución", detail.fecha_creacion ? formatDateTime(detail.fecha_creacion) : null],
   ];
   return <section className="space-y-3"><h3 className="font-semibold">Información del registro</h3>

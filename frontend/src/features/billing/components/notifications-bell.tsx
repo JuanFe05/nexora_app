@@ -1,3 +1,4 @@
+import { useCanSeeCreator } from "../use-can-see-creator";
 import { useRealtime } from "@/features/realtime/use-realtime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
@@ -14,6 +15,7 @@ const POLL_MS = 300_000;
 
 /** Internal NEXORA notices (returns). Shown only to users who take part in the returns process. */
 export function NotificationsBell() {
+  const canSeeCreator = useCanSeeCreator();
   const auth = useAuth();
   const navigate = useNavigate();
   const allowed = Boolean(auth.hasPermission?.(PERMISSIONS.facturacionDevolucionesCrear) || auth.hasPermission?.(PERMISSIONS.facturacionDevolucionesCorregir));
@@ -108,7 +110,7 @@ export function NotificationsBell() {
                         <span className="block">{notice.datos.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"} {notice.datos.numero}</span>
                         <span className="block">Paciente: {notice.datos.paciente}</span>
                         <span className="block">Empresa / EPS: {notice.datos.empresa}</span>
-                        <span className="block">Creada por: {notice.datos.creada_por ?? "—"}</span>
+                        {canSeeCreator && notice.datos.creada_por && <span className="block">Creada por: {notice.datos.creada_por}</span>}
                       </span>}
                       <span className="mt-1 block text-xs font-normal text-gray-400">{formatDateTime(notice.fecha)}</span>
                     </span>

@@ -16,9 +16,11 @@ import { AdvisorReturns } from "./advisor-returns";
 import { AuxiliarReturns } from "./auxiliar-returns";
 import { AuxiliarDetailDialog } from "./auxiliar-detail-dialog";
 import { AuxiliarCreateDialog } from "./auxiliar-create-dialog";
+import { ReturnHistoryDialog } from "./return-history-dialog";
 
 vi.mock("../../api/returns-api");
-vi.mock("@/features/auth/use-auth", () => ({useAuth: () => ({user:{id:"advisor"},hasPermission:()=>true})}));
+let roles: string[] | undefined;
+vi.mock("@/features/auth/use-auth", () => ({useAuth: () => ({roles,user:{id:"advisor"},hasPermission:()=>true})}));
 
 const row: ReturnRow = {
   es_propia: false,
@@ -48,6 +50,7 @@ function mountAux() {
 }
 
 beforeEach(() => {
+  roles = undefined;
   sessionStorage.clear();
   vi.mocked(api.listReturns).mockResolvedValue(page([row]));
   vi.mocked(api.listReturnReasons).mockResolvedValue([{ id: "m1", nombre: "Documento ilegible" }, { id: "m2", nombre: "Falta firma" }] as never);
@@ -97,6 +100,16 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   expect(screen.queryByRole("dialog", { name: "Detalle de la devolución" })).toBeNull();
   expect(history.getAllByRole("article").map(c => c.textContent)).toEqual([expect.stringContaining("Ciclo 1"), expect.stringContaining("Ciclo 2")]);
   expect(history.getByText("Segunda revisión")).toBeVisible();
+  const historyDialog = screen.getByRole("dialog");
+  expect(historyDialog).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+  expect(historyDialog.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
+  for (const article of history.getAllByRole("article")) {
+    expect(Array.from(article.querySelectorAll("section h3"), h=>h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
+    expect(article.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+    expect(within(article).getByText("Estado final:", {exact:false})).toBeVisible();
+    expect(within(article).getByText("Resultado de revisión:", {exact:false})).toBeVisible();
+  }
+  expect(historyDialog.querySelector('[data-slot="dialog-footer"] button')).toHaveClass("h-(--control-height)");
   expect(history.getAllByText("Documento ilegible")).toHaveLength(2);
   await user.click(history.getByRole("button", { name: "Volver al detalle" }));
   expect(await screen.findByRole("dialog", { name: "Detalle de la devolución" })).toBeVisible();
@@ -620,4 +633,64 @@ it.each([false, true])("disables own acceptance and preserves other controls (re
  await userEvent.setup().click(accept);
  expect(api.acceptReturn).not.toHaveBeenCalled();
  expect(screen.getByText("No puedes gestionar una devolución que creaste")).toBeVisible();
+});
+
+it("masks creator in detailed list, detail, record information and history while preserving cycles", async () => {
+ roles = ["AUX_ASESORES", "OTHER"];
+ const value = detail("REENVIADA");
+ vi.mocked(api.getReturn).mockResolvedValue(value);
+ vi.mocked(api.getReturnHistory).mockResolvedValue([{ ...value, id: "d2", ciclo: 2 }, value]);
+ const user = userEvent.setup(); mountAux();
+ await user.click((await screen.findAllByRole("button", { name: /Consultar detalle admisión 79308/ }))[0]);
+ expect(screen.queryByRole("columnheader", { name: "Auxiliar que registró" })).toBeNull();
+ expect(screen.queryByText("Información del creador")).toBeNull();
+ expect(screen.queryByText("Usuario que realizó la devolución")).toBeNull();
+ expect(screen.getByRole("heading", { name: "Motivos de devolución" }).closest("section")?.parentElement).not.toHaveClass("md:grid-cols-2");
+ await user.click(screen.getByRole("button", { name: "Historial completo" }));
+ const history = await screen.findByRole("dialog", { name: "Historial completo" });
+ expect(history).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+ expect(history.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
+ for (const article of within(history).getAllByRole("article")) {
+ expect(within(article).getAllByRole("heading", {level:3}).map(h=>h.textContent)).toEqual([expect.stringMatching(/^Ciclo/), "Información del registro", "Motivos de devolución", "Observaciones del registro"]);
+ expect(article.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+ }
+ expect(within(history).queryByText("Usuario que realizó la devolución")).toBeNull();
+ const back = within(history.querySelector('[data-slot="dialog-footer"]') as HTMLElement).getByRole("button", {name:"Volver al detalle"});
+ expect(back).toHaveClass("h-(--control-height)");
+ await user.click(back); await user.click(screen.getByRole("button", {name:"Historial completo"}));
+ expect(api.getReturnHistory).toHaveBeenCalledTimes(1);
+ cleanup(); render(<RecordInformation detail={value} />);
+ expect(screen.queryByText("Usuario que realizó la devolución")).toBeNull();
+});
+
+it.each([{ assignedRoles: ["AUX_ASESORES"], visible: false }, { assignedRoles: ["OTHER"], visible: true }, { assignedRoles: undefined, visible: true }])("controls detailed creator column for $assignedRoles", async ({assignedRoles, visible}) => {
+ roles = assignedRoles;
+ render(<MemoryRouter><ReturnsList title="Devoluciones" view="creadas" detailed statuses={["REENVIADA"]} actionLabel="Consultar" onOpen={()=>{}} /></MemoryRouter>);
+ await screen.findByText("Sari Alegria");
+ expect(Boolean(screen.queryByRole("columnheader", {name:"Auxiliar que registró"}))).toBe(visible);
+ if(visible) expect(screen.getByText("Ana Aux")).toBeVisible();
+});
+
+it("preserves history messages, document viewing, results, final status and close semantics", async () => {
+ const user = userEvent.setup(), onClose = vi.fn(), onBack = vi.fn(), onView = vi.fn();
+ const props = {open:true,onClose,onBack,onView};
+ const {rerender} = render(<ReturnHistoryDialog {...props} cycles={null} />);
+ expect(screen.getByText("Cargando historial…")).toBeVisible();
+ rerender(<ReturnHistoryDialog {...props} cycles={[]} />);
+ expect(screen.getByText("No hay ciclos registrados.")).toBeVisible();
+ const value = {...detail("ACEPTADA"), creada_por:null, creada_por_id:null, id_creador:null, resultado_revision:"Revisión completa"};
+ rerender(<ReturnHistoryDialog {...props} cycles={[{...value,id:"empty",ciclo:2,documentos:[]},value]} />);
+ const articles = screen.getAllByRole("article");
+ expect(articles.map(a=>within(a).getAllByRole("heading",{level:3})[0].textContent)).toEqual(["Ciclo 1","Ciclo 2"]);
+ expect(screen.getByText("No hay documentos registrados en este ciclo.")).toBeVisible();
+ expect(within(articles[0]).getByText("Resultado de revisión: Revisión completa")).toBeVisible();
+ expect(within(articles[0]).getAllByText("Aceptada").length).toBeGreaterThan(0);
+ expect(screen.queryByText(/null|undefined/)).toBeNull();
+ await user.click(screen.getAllByRole("button",{name:"Ver HEV_79308_v1.pdf"})[0]);
+ expect(onView).toHaveBeenCalledWith("v1");
+ await user.click(screen.getByRole("button",{name:"Volver al detalle"}));
+ expect(onBack).toHaveBeenCalledTimes(1);
+ expect(onClose).not.toHaveBeenCalled();
+ await user.keyboard("{Escape}");
+ expect(onClose).toHaveBeenCalledTimes(1);
 });

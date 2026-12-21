@@ -10,9 +10,10 @@ import * as api from "../api/returns-api";
 import { NotificationsBell } from "./notifications-bell";
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn() }));
-vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission }) }));
+let roles: string[] | undefined;
+vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ roles, hasPermission }) }));
 vi.mock("../api/returns-api");
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
+afterEach(() => { roles = undefined; cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 
 const notice = { id: "n1", tipo: "DEVOLUCION_CREADA", titulo: "Nueva devolución asignada", mensaje: "Corríjalos y reenvíelos.", ruta: "/operaciones/devoluciones?detalle=d1", leida: false, fecha: "2026-12-01T13:00:00Z" };
 
@@ -101,4 +102,12 @@ it("shows a TailAdmin-style panel: header with close, read/unread rows, footer l
   await screen.findByRole("dialog", { name: "Notificaciones" });
   await user.click(screen.getByRole("button", { name: "Fuera" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it.each([{ assignedRoles: ["AUX_ASESORES"] }, { assignedRoles: [] }])("omits unavailable or masked notification creator for roles %j", async ({ assignedRoles }) => {
+ roles = assignedRoles; hasPermission.mockReturnValue(true);
+ vi.mocked(api.listNotifications).mockResolvedValue({ no_leidas: 1, items: [{ ...notice, datos: { tipo_registro: "ADMISION", numero: "456", paciente: "Paciente Uno", empresa: "EPS Uno", creada_por: assignedRoles.length ? "Auxiliar Uno" : null, id_devolucion: "d1", ciclo: 1 } }] });
+ mount(); await userEvent.setup().click(await screen.findByRole("button", { name: "Notificaciones, 1 sin leer" }));
+ expect(await screen.findByText("Admisión 456")).toBeVisible();
+ expect(screen.queryByText(/Creada por:/)).toBeNull();
 });

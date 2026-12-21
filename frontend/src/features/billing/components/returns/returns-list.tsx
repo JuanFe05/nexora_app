@@ -1,3 +1,4 @@
+import { useCanSeeCreator } from "../../use-can-see-creator";
 import { useCallback, useState, type ReactNode } from "react";
 import { Eye, FilePenLine, Pencil } from "lucide-react";
 import { ActionIconButton } from "@/components/shared/action-icon-button";
@@ -38,6 +39,7 @@ export type ReturnsListProps = {
 
 /** Filterable, server-paginated table of returns, shared by both profiles. */
 export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onEdit, refreshKey = 0, actions, advisors, readOnly = false, onReview }: ReturnsListProps) {
+  const canSeeCreator = useCanSeeCreator();
   const navigate = useNavigate();
   const { initial, applied, setApplied } = useReturnsListState(view);
   const [kind, setKind] = useState<RecordKind | "">(initial.applied.tipo ?? "");
@@ -89,7 +91,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
     ] : []),
   ];
 
-  if (detailed) columns.push({ id: "creator", header: "Auxiliar que registró", cell: row => row.creada_por ?? "—" });
+  if (detailed && canSeeCreator) columns.push({ id: "creator", header: "Auxiliar que registró", cell: row => row.creada_por ?? "—" });
 
   // Same pattern in every tab: values stay on one line, the table container scrolls when space runs out.
   const widths: Record<string, string> = detailed

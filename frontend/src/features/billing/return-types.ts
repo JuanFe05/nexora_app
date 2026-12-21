@@ -59,7 +59,8 @@ export type ReturnLookup = {
 export type ReturnRow = {
   es_propia: boolean;
   estado_revision?: ReturnReviewStatus;
-  id_creador?: string;
+  id_creador?: string | null;
+  creada_por_id?: string | null;
   cantidad_motivos?: number;
   id: string;
   tipo_registro: "ADMISION" | "TRANSACCION";
@@ -76,7 +77,7 @@ export type ReturnRow = {
   paciente: string;
   numero_documento: string;
   asignado_a: string | null;
-  creada_por: string | null;
+  creada_por?: string | null;
 };
 
 export type ReturnPage = { items: ReturnRow[]; total: number; limit: number; offset: number };
@@ -143,7 +144,7 @@ export type ReturnFilters = {
 };
 
 export type AppNotification = {
-  datos?: { tipo_registro: "ADMISION" | "TRANSACCION"; numero: string; paciente: string; empresa: string; creada_por: string | null; id_devolucion: string; ciclo: number } | null;
+  datos?: { tipo_registro: "ADMISION" | "TRANSACCION"; numero: string; paciente: string; empresa: string; creada_por?: string | null; id_devolucion: string; ciclo: number } | null;
   id: string;
   tipo: string;
   titulo: string;
