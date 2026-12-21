@@ -110,8 +110,8 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
               <SelectContent>{kindItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select></Field>
             <Field controlId={`${view}-number`} className="min-w-0"><FieldLabel>Número de admisión o transacción</FieldLabel><Input id={`${view}-number`} name="numero_registro" type="text" autoComplete="off" inputMode="numeric" spellCheck={false} placeholder="Número de admisión o transacción" value={number} maxLength={50} onChange={(event) => setNumber(event.target.value)} /></Field>
-            <Field controlId={`${view}-status`} className="min-w-0"><FieldLabel>Estado</FieldLabel><Select value={status || ALL} items={statusItems} onValueChange={(value) => setStatus(value === ALL ? "" : (value ?? ""))}>
-              <SelectTrigger id={`${view}-status`} className="w-full"><SelectValue placeholder="Estado" /></SelectTrigger>
+            <Field controlId={`${view}-status`} className="min-w-0"><FieldLabel>Estado de devolución</FieldLabel><Select value={status || ALL} items={statusItems} onValueChange={(value) => setStatus(value === ALL ? "" : (value ?? ""))}>
+              <SelectTrigger id={`${view}-status`} className="w-full"><SelectValue placeholder="Estado de devolución" /></SelectTrigger>
               <SelectContent>{statusItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select></Field>
             <DateField id={`${view}-from`} label="Fecha inicial" value={from} onChange={setFrom} />

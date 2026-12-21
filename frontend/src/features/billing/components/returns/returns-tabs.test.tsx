@@ -172,7 +172,7 @@ it("uses separate query filters and results in every mounted tab", async () => {
     expect(within(filters).getByLabelText("Fecha final")).toBeVisible();
     expect(within(filters).getByLabelText("Tipo de registro")).toBeVisible();
     expect(within(filters).getByLabelText("Número de admisión o transacción")).toBeVisible();
-    expect(within(filters).getByLabelText("Estado")).toBeVisible();
+    expect(within(filters).getByLabelText("Estado de devolución")).toBeVisible();
     expect(within(filters).queryByLabelText("Empresa / EPS")).toBeNull();
     expect(within(filters).getByLabelText("Número de admisión o transacción")).toHaveAttribute("autocomplete", "off");
     expect(within(filters).queryByLabelText("Asesor responsable") !== null).toBe(!name.source.includes("creadas"));

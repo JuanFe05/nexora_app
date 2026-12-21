@@ -122,7 +122,7 @@ it("shows advisor company fallback and ordered columns and navigates to support 
   vi.mocked(api.listReturns).mockResolvedValue(page([{...row, empresa: ""}]));
   render(<MemoryRouter><ToastProvider><Location /><ReturnsList title="Mis devoluciones" view="mias" detailed={false} statuses={["PENDIENTE"]} actionLabel="Gestionar" onOpen={vi.fn()} /></ToastProvider></MemoryRouter>);
   expect(await screen.findByText("Sin empresa / EPS")).toBeVisible();
-  expect(screen.getAllByRole("columnheader").map(node => node.textContent)).toEqual(["Acciones", "Estado", "Tipo de registro", "Número de admisión o transacción", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de devolución"]);
+  expect(screen.getAllByRole("columnheader").map(node => node.textContent)).toEqual(["Acciones", "Estado de devolución", "Tipo de registro", "Número de admisión o transacción", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de devolución"]);
   await userEvent.setup().click(screen.getByRole("button", {name:"Gestionar admisión 79308"}));
   expect(screen.getByText("/facturacion/envio-soportes?devolucion=d1")).toBeVisible();
 });
@@ -238,7 +238,7 @@ it.each(["creadas", "historial"] as const)("uses standard detailed columns and e
   const open = vi.fn(); const edit = vi.fn();
   render(<MemoryRouter><ToastProvider><ReturnsList title="Resultados" view={view} detailed statuses={["PENDIENTE"]} actionLabel="Consultar" onOpen={open} onEdit={edit} /></ToastProvider></MemoryRouter>);
   await screen.findByRole("button", {name:"Consultar detalle admisión 79308"});
-  expect(screen.getAllByRole("columnheader").map(c => c.textContent)).toEqual(["Acciones", "Estado", "Estado de revisión", "Tipo de registro", "Número", "Número de factura", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de creación", "Asesor responsable", "Auxiliar que registró"]);
+  expect(screen.getAllByRole("columnheader").map(c => c.textContent)).toEqual(["Acciones", "Estado de devolución", "Estado de revisión", "Tipo de registro", "Número", "Número de factura", "Paciente", "Empresa / EPS", "Motivo de devolución", "Fecha de creación", "Asesor responsable", "Auxiliar que registró"]);
   for (const index of [1,6,7,9,10]) {
     expect(screen.getAllByRole("columnheader")[index]).toHaveClass("whitespace-nowrap");
     expect(screen.getAllByRole("row")[1].children[index]).toHaveClass("whitespace-nowrap");
