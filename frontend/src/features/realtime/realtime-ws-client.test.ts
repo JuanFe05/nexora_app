@@ -4,7 +4,7 @@ import { createRealtimeWsClient, toWebSocketUrl } from "./realtime-ws-client";
 type FakeSocket = {
   sent: string[]; onopen: ((e: unknown) => void) | null; onmessage: ((e: { data: unknown }) => void) | null;
   onclose: ((e: { code: number }) => void) | null; onerror: ((e: unknown) => void) | null;
-  readyState: number; send(d: string): void; close: ReturnType<typeof vi.fn>;
+  readyState: number; send(d: string): void; close(code?: number): void;
 };
 
 afterEach(() => vi.useRealTimers());
@@ -13,7 +13,7 @@ function fakeSockets() {
   const sockets: FakeSocket[] = [];
   const create = vi.fn(() => {
     const s: FakeSocket = { readyState: 1, sent: [] as string[], onopen: null, onmessage: null, onclose: null, onerror: null,
-      send(d: string) { s.sent.push(d); }, close: vi.fn() };
+      send(d: string) { s.sent.push(d); }, close: () => undefined };
     sockets.push(s); return s;
   });
   return { sockets, create };
