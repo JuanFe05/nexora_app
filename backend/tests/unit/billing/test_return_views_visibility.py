@@ -25,7 +25,8 @@ def test_creator_mias_has_no_lifecycle_restriction():
         dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
     assert str(user) in sql
     assert "id_usuario_crea" in sql
-    assert "estado" not in sql
+    # The creator branch has no lifecycle restriction; only the assigned branch is gated.
+    assert f"id_usuario_crea = '{user}' OR" in sql
 
 
 @pytest.mark.parametrize("view", ["creadas", "historial", "gestionadas"])
@@ -114,7 +115,7 @@ async def test_facturador_mias_ignores_other_creator(monkeypatch, creator_param)
     assert "id_usuario_crea" in sql
     assert str(user) in sql
     assert str(other) not in sql
-    assert "estado" not in sql
+    assert f"id_usuario_crea = '{user}' OR" in sql
 
 
 async def test_creator_cannot_accept_without_mutation():

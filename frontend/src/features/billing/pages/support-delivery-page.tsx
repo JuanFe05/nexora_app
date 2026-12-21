@@ -61,6 +61,8 @@ function NormalSupportDeliveryPage() {
     if (event.type === "resync") return true;
     if (event.type !== "support.delivered" && event.type !== "radicador.changed") return false;
     const data = event.data;
+    // A coarse invalidation (end of a synchronization run) names no record: refresh the open one.
+    if (data && typeof data === "object" && "tipo_registro" in data && "id_registro" in data && data.tipo_registro == null && data.id_registro == null) return true;
     return Boolean(data && typeof data === "object" && "tipo_registro" in data && "id_registro" in data && data.tipo_registro === (record.tipo === "admision" ? "ADMISION" : "TRANSACCION") && data.id_registro === record.id);
   } });
 

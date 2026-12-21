@@ -8,6 +8,7 @@ const proxy = {
   "/api": {
     target: process.env.VITE_DEV_PROXY_TARGET ?? "http://localhost:45335",
     changeOrigin: true,
+    ws: true, // realtime WebSocket (/api/v1/events/ws)
   },
 };
 

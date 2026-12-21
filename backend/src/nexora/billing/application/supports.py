@@ -216,6 +216,8 @@ class SupportService:
         )
         if deliver:
             await self._repo.mark_delivered(kind, record_id, user_id, now)
+        await self._repo.notify_changed(
+            kind, record_id, "SOPORTE_REEMPLAZADO" if replacing else "SOPORTE_CARGADO")
         await self._repo.flush()
         return {"id": row.id, "nombre_archivo": name}
 
@@ -241,6 +243,7 @@ class SupportService:
         )
         relative = row.relative_path
         await self._repo.delete_support(row)
+        await self._repo.notify_changed(kind, record_id, "SOPORTE_ELIMINADO")
         # The file goes only after the metadata deletion is staged; a missing file is fine.
         with contextlib.suppress(InvalidLocationError, SupportError, StorageUnavailableError):
             await asyncio.to_thread(self._storage.delete, self._location(), relative)

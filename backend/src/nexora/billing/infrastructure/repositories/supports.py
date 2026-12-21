@@ -183,6 +183,12 @@ class SupportRepository:
         """Materialize database-generated support identifiers before returning them."""
         await self._session.flush()
 
+    async def notify_changed(self, kind: Kind, record_id: UUID, cause: str) -> None:
+        """Invalidate this record in every Radicador/support session once the commit lands."""
+        from nexora.billing.infrastructure.realtime.publisher import radicador_changed
+
+        await radicador_changed(self._session, kind.record_type, record_id, cause)
+
     async def delete_support(self, row: Any) -> None:
         await self._session.delete(row)
 

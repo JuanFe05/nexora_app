@@ -488,15 +488,22 @@ async def test_transaction_hev_optional_storage_and_delivery_events(
     allowed = broker.subscribe(UUID(user), False)
     viewer = broker.subscribe(catalog_users[0], False)
     denied = broker.subscribe(catalog_users[1], True)
-    assert [r["id"] for r in await broker.replay(billing_db, allowed, 0)] == [
-        r["id"] for r in rows
-    ]
+    # Uploads also publish radicador.changed; this test pins only the delivery events.
+    assert [r["id"] for r in await broker.replay(billing_db, allowed, 0)
+            if r["tipo"] == "support.delivered"] == [r["id"] for r in rows]
     assert await broker.replay(billing_db, denied, 0) == []
     await broker.poll_once()
-    assert [allowed.queue.get_nowait()["id"] for _ in rows] == [r["id"] for r in rows]
+    def drained(sub):
+        out = []
+        while not sub.queue.empty():
+            out.append(sub.queue.get_nowait())
+        return [r["id"] for r in out if r["tipo"] == "support.delivered"]
+
+    assert drained(allowed) == [r["id"] for r in rows]
     assert denied.queue.empty()
-    assert [viewer.queue.get_nowait()["id"] for _ in rows] == [r["id"] for r in rows]
-    assert await broker.replay(billing_db, viewer, 0) == [dict(r) for r in rows]
+    assert drained(viewer) == [r["id"] for r in rows]
+    assert [r for r in await broker.replay(billing_db, viewer, 0)
+            if r["tipo"] == "support.delivered"] == [dict(r) for r in rows]
     from nexora.identity_access.infrastructure.persistence.administration_repository import (
         SqlAlchemyAdministrationRepository,
     )

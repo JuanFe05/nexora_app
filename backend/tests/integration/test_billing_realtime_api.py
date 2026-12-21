@@ -564,7 +564,7 @@ async def test_transaction_resource_identifies_only_its_record(
     assert response.status_code == 201, response.text
     rows = (await billing_db.execute(text(
         "SELECT alcance, id_usuario, datos FROM billing.eventos_tiempo_real "
-        "WHERE tipo = 'radicador.changed'"
+        "WHERE tipo = 'radicador.changed' AND datos->>'causa' = 'return.created'"
     ))).mappings().all()
     assert len(rows) == 1
     assert rows[0]["datos"] == {"tipo_registro": "TRANSACCION",
