@@ -1174,3 +1174,23 @@ async def test_radicador_shows_pendiente_devolucion_while_the_pre_audit_is_pendi
     approved = await client.post(f"{RETURNS}/{again.json()['id']}/approve", headers=world["reviewer"])
     assert approved.status_code == 200, approved.text
     assert await shown() == "Devuelto"
+
+
+async def test_responsible_auxiliar_sees_assigned_return_in_personal_inbox(
+    client, world, billing_db
+):
+    """An auxiliar assigned to manage a return finds it (and counts it) in "mias"."""
+    return_id = await create(client, world)
+    third_id = (await client.get("/api/v1/auth/me", headers=world["third"])).json()["usuario"]["id"]
+    before = await client.get(RETURNS, headers=world["third"], params={"vista": "mias"})
+    assert before.json()["total"] == 0
+    await billing_db.execute(
+        text("UPDATE billing.devoluciones SET id_usuario_asignado = :u WHERE id_devolucion = :r"),
+        {"u": third_id, "r": return_id},
+    )
+    mine = await client.get(RETURNS, headers=world["third"], params={"vista": "mias"})
+    assert [r["id"] for r in mine.json()["items"]] == [return_id]
+    assert (await client.get(f"{RETURNS}/counts", headers=world["third"])).json()["mias"] == 1
+    # The creator's own inbox is unchanged.
+    created = await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})
+    assert [r["id"] for r in created.json()["items"]] == [return_id]

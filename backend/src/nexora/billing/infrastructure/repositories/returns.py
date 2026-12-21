@@ -111,7 +111,12 @@ class ReturnRepository:
     def view_predicate(cls, filters: ReturnFilters):
         # Only the creator-scoped personal view spans all lifecycle/review states.
         # An assigned advisor's creator filter must not replace the view predicate.
-        predicate = (ReturnModel.created_by == filters.created_by
+        # An auxiliar's personal inbox is what they created plus what was assigned to them to
+        # manage (approved and still open), so a responsible auxiliar never has to look in the
+        # shared "creadas" view.
+        predicate = (or_(ReturnModel.created_by == filters.created_by,
+                         and_(ReturnModel.assigned_to == filters.created_by,
+                              cls._view("mias")))
                      if (filters.view == "mias" and filters.created_by is not None
                          and filters.only_assigned_to is None)
                      else cls._view(filters.view))
@@ -320,7 +325,8 @@ class ReturnRepository:
         query = query.where(self.view_predicate(filters))
         if filters.status:
             query = query.where(ReturnModel.status == filters.status)
-        if filters.created_by:
+        personal = filters.view == "mias" and filters.only_assigned_to is None
+        if filters.created_by and not personal:  # the personal view applies it in its predicate
             query = query.where(ReturnModel.created_by == filters.created_by)
         if filters.record_type:
             query = query.where(ReturnModel.record_type == filters.record_type)
