@@ -1,5 +1,5 @@
 import { useCanSeeCreator } from "../../use-can-see-creator";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Eye, FilePenLine, Pencil } from "lucide-react";
 import { ActionIconButton } from "@/components/shared/action-icon-button";
 import { useNavigate } from "react-router";
@@ -49,13 +49,21 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   const [to, setTo] = useState(initial.applied.hasta ?? "");
   const [advisor, setAdvisor] = useState(initial.applied.asesor ?? "");
   const fetcher = useCallback(async ({ limit, offset, signal }: { limit: number; offset: number; signal: AbortSignal }) => {
-    void refreshKey;
     const page = await listReturns({ ...applied, limit, offset }, signal);
     if (view !== "gestionadas") return page;
     const items = await Promise.all(page.items.map(row => getReturn(row.id, signal)));
     return { ...page, items };
-  }, [applied, refreshKey, view]);
+  }, [applied, view]);
   const query = useReturnsPagedQuery(view, applied, initial, fetcher);
+  // Explicit reload on every external refresh. A dependency that the callback body never reads
+  // is dropped by the production React Compiler, so it cannot be the refresh trigger.
+  const reload = query.reload;
+  const lastRefresh = useRef(refreshKey);
+  useEffect(() => {
+    if (lastRefresh.current === refreshKey) return;
+    lastRefresh.current = refreshKey;
+    reload();
+  }, [refreshKey, reload]);
   const filtered = Object.entries(applied).some(([key, value]) => key !== "vista" && Boolean(value));
 
   function apply(event: React.FormEvent) {
@@ -74,7 +82,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
 
   const columns: DataTableColumn<ReturnRow>[] = [
     { id: "status", header: "Estado de devolución", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
-    ...(detailed ? [{ id: "reviewStatus", header: "Estado de revisión", cell: (row: ReturnRow) => <ReturnReviewBadge status={row.estado_revision} /> }] : []),
+    ...(detailed ? [{ id: "reviewStatus", header: "Estado de revisión", className: "whitespace-nowrap", cell: (row: ReturnRow) => <ReturnReviewBadge status={row.estado_revision} /> }] : []),
     { id: "kind", header: "Tipo de registro", cell: row => row.tipo_registro === "ADMISION" ? "Admisión" : "Transacción" },
     { id: "number", header: detailed ? "Número" : "Número de admisión o transacción", cell: row => row.numero },
     ...(detailed ? [{ id: "invoice", header: "Número de factura", cell: (row: ReturnRow) => row.numero_factura ?? "—" }] : []),
@@ -91,7 +99,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
     ] : []),
   ];
 
-  if (detailed && canSeeCreator) columns.push({ id: "creator", header: "Auxiliar que registró", cell: row => row.creada_por ?? "—" });
+  if (detailed && canSeeCreator) columns.push({ id: "creator", header: "Auxiliar que registró", className: "whitespace-nowrap", cell: row => row.creada_por ?? "—" });
 
   // Same pattern in every tab: values stay on one line, the table container scrolls when space runs out.
   const widths: Record<string, string> = detailed

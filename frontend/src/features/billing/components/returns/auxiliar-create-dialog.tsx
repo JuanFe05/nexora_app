@@ -205,7 +205,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
             <h3 id="return-step-1" className="flex items-center gap-3 text-sm font-semibold text-gray-800 dark:text-white/90"><span aria-hidden="true" className={BADGE}>1</span>Consultar registro</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">Busque la admisión o transacción.</p>
             <SupportSearchCard progressive hasResults={Boolean(record || notFound || error || selected.length || general)} disabled={saving} searching={searching} onSearch={search} onClear={reset} />
-            <div className="min-h-12" aria-live="polite">
+            <div aria-live="polite">
             {invoiced && <InlineAlert variant="warning">Este registro ya está facturado. No es posible registrar una devolución.</InlineAlert>}
             {noSupports && <InlineAlert variant="info">El registro no tiene soportes enviados que puedan ser revisados.</InlineAlert>}
             {noSender && <InlineAlert variant="warning">No se pudo identificar al asesor responsable.</InlineAlert>}
