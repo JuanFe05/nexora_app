@@ -5,39 +5,19 @@ from datetime import date
 from uuid import UUID
 
 from nexora.billing.application.ports import BillingReadRepository, Catalog, ReadPage
-from nexora.billing.domain.management_status import (
-    displayed_management_status,
-    has_invoice,
-    management_status_from_return,
-)
+from nexora.billing.domain.management_status import MANAGEMENT_STATUSES
 
 OPERATIONAL = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}
 EXPORT_BLOCK = 1000
 
 
 def presented_record(row: Mapping[str, object], catalog: Catalog) -> dict[str, object]:
-    """Invoice → Entregado display rule plus the latest return cycle priority (display only)."""
+    """Present SQL-projected display codes; do not recompute display rules."""
     data = dict(row)
     code = str(data.pop("estado_gestion_codigo"))
-    cycle = data.pop("estado_devolucion", None)
-    invoice = data.get("numero_factura")
-    _, data["estado_gestion"] = displayed_management_status(
-        code, invoice if isinstance(invoice, str) else None
-    )
-    source = data.get("estado_origen")
-    normalized = source.strip().upper() if isinstance(source, str) else ""
-    if catalog == Catalog.TRANSACTIONS and has_invoice(
-        invoice if isinstance(invoice, str) else None
-    ):
-        data["estado_gestion"] = "Entregado"  # An invoice number always wins for transactions.
-    elif catalog == Catalog.TRANSACTIONS and normalized in {"ANULADO", "CERRADO"}:
-        # Without invoice, transactions mirror the source: ANULADO -> Anulado, CERRADO -> Pendiente.
-        data["estado_gestion"] = "Anulado" if normalized == "ANULADO" else "Pendiente"
-    elif normalized == "CERRADO":
-        data["estado_gestion"] = "No facturable"
-    from_return = management_status_from_return(cycle if isinstance(cycle, str) else None)
-    if from_return is not None:  # The latest return cycle always has priority.
-        data["estado_gestion"] = from_return
+    data.pop("estado_devolucion", None)
+    names = {str(code): name for _, code, name in MANAGEMENT_STATUSES}
+    data["estado_gestion"] = names.get(code, data.get("estado_gestion"))
     return data
 
 

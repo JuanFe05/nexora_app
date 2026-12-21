@@ -197,6 +197,8 @@ def test_management_statuses_seeded_exactly(conn: Connection) -> None:
             ("NO_FACTURABLE", "No facturable"),
             ("DEVUELTO", "Devuelto"),
             ("ANULADO", "Anulado"),
+            ("PENDIENTE_REVISION", "Pendiente de revisión"),
+            ("PENDIENTE_DEVOLUCION", "Pendiente devolución"),
         ]
     )
     # The catalog is administrable: new codes are accepted, duplicated ones are not.
@@ -619,3 +621,30 @@ async def test_remove_no_procede_converts_rows_and_removes_permission(billing_db
         "WHERE conname = 'ck_devoluciones_estado_revision'"
     ))).scalar_one()
     assert "NO_PROCEDE" not in check
+
+
+async def test_display_status_migration_roundtrip(billing_db):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from nexora.billing.domain.management_status import MANAGEMENT_STATUSES
+
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    assert scripts.get_current_head() == "0026_management_display_states"
+    migration = scripts.get_revision(scripts.get_current_head()).module
+    connection = await billing_db.connection()
+
+    def apply(conn, direction):
+        with Operations.context(MigrationContext.configure(conn)):
+            getattr(migration, direction)()
+
+    await connection.run_sync(apply, "downgrade")
+    rows = (await billing_db.execute(text(
+        "SELECT id_estado_gestion, codigo, nombre, estado FROM billing.estados_gestion"
+    ))).all()
+    assert {(rid, code, name) for rid, code, name, _ in rows} == set(MANAGEMENT_STATUSES[:5])
+    await connection.run_sync(apply, "upgrade")
+    rows = (await billing_db.execute(text(
+        "SELECT id_estado_gestion, codigo, nombre, estado FROM billing.estados_gestion"
+    ))).all()
+    assert {(rid, code, name) for rid, code, name, _ in rows} == set(MANAGEMENT_STATUSES)
+    assert all(active for _, _, _, active in rows)

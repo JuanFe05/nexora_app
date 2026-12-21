@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import Select, case, func, insert, or_, select
+from sqlalchemy import Select, func, insert, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,6 @@ from nexora.billing.infrastructure.persistence.models import (
     DocumentTypeModel,
     ManagementStatusModel,
     PatientModel,
-    ReturnModel,
     SexModel,
     SourceStatusModel,
     SyncRunDetailModel,
@@ -29,6 +28,7 @@ from nexora.billing.infrastructure.persistence.models import (
     SyncWorkerStateModel,
     TransactionModel,
 )
+from nexora.billing.infrastructure.repositories.management_display import display_code, latest_return
 from nexora.billing.infrastructure.repositories.own_catalog import own_catalog_model
 from nexora.billing.infrastructure.repositories.supports import user_display_name
 from nexora.billing.infrastructure.sync.checkpoint_repository import checkpoints
@@ -140,20 +140,10 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
         PatientModel.first_surname,
         PatientModel.second_surname,
     )
-    record_type = "ADMISION" if model is AdmissionModel else "TRANSACCION"
-    latest_return = (
-        select(case(
-            (ReturnModel.review_status == "APROBADA", ReturnModel.status),
-            # Waiting for the second Facturador's pre-audit: no lifecycle exists yet.
-            (ReturnModel.review_status == "PENDIENTE_REVISION", "PENDIENTE_REVISION"),
-            else_=None,
-        ))
-        .where(ReturnModel.record_type == record_type, ReturnModel.record_id == model.id)
-        .order_by(ReturnModel.cycle.desc())
-        .limit(1)
-        .correlate(model)
-        .scalar_subquery()
-    )
+    returns = latest_return(model)
+    displayed = display_code(ManagementStatusModel.code, model.invoice_number,
+                             SourceStatusModel.name, returns.c.status,
+                             model is TransactionModel)
     query = (
         select(
             model.id.label("id"),
@@ -165,14 +155,14 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
             patient_name.label("paciente"),
             SourceStatusModel.name.label("estado_origen"),
             ManagementStatusModel.name.label("estado_gestion"),
-            ManagementStatusModel.code.label("estado_gestion_codigo"),
-            latest_return.label("estado_devolucion"),
+            displayed.label("estado_gestion_codigo"),
             model.total_value.label("valor_total"),
             model.supports_delivered_at.label("fecha_entrega_soportes"),
             user_display_name(model.sent_by_user_id).label("usuario_envio_soportes"),
             model.synced_at.label("fecha_sincronizacion"),
         )
         .select_from(model)
+        .outerjoin(returns, true())
         .join(CompanyModel, model.company_id == CompanyModel.id)
         .join(PatientModel, model.patient_id == PatientModel.id)
         .join(DocumentTypeModel, PatientModel.document_type_id == DocumentTypeModel.id)
@@ -217,11 +207,14 @@ def _within(query: Select[Any], column: Any, date_from: date | None, date_to: da
 
 
 def _states(query: Select[Any], model, source_status_id: Any, management_status_id: Any):
-    """Stored catalog states (`id_estado_origen`, `id_estado_gestion`); None means 'Todos'."""
+    """Source id and DISPLAYED management code resolved from catalog id."""
     if source_status_id is not None:
         query = query.where(model.source_status_id == source_status_id)
     if management_status_id is not None:
-        query = query.where(model.management_status_id == management_status_id)
+        selected_code = (select(ManagementStatusModel.code)
+                         .where(ManagementStatusModel.id == management_status_id)
+                         .correlate(None).scalar_subquery())
+        query = query.where(query.selected_columns.estado_gestion_codigo == selected_code)
     return query
 
 

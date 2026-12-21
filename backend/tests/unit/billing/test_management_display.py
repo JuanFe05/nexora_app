@@ -38,11 +38,16 @@ def test_latest_return_cycle_wins_over_invoice_and_source_status(
     from nexora.billing.application.queries import presented_record
 
     row = {
-        "estado_gestion_codigo": "PENDIENTE",
+        # Repository now projects the display code, rather than the stored code.
+        "estado_gestion_codigo": {"Devuelto": "DEVUELTO",
+                                  "Pendiente de revisión": "PENDIENTE_REVISION",
+                                  "Entregado": "ENTREGADO"}[expected],
         "numero_factura": invoice,
         "estado_origen": source,
         "estado_devolucion": cycle_status,
     }
+    from nexora.billing.domain.management_status import management_status_from_return
+    assert management_status_from_return(cycle_status) == expected
     data = presented_record(row, Catalog(catalog))
     assert data["estado_gestion"] == expected
     assert "estado_devolucion" not in data and data["estado_origen"] == source
@@ -53,7 +58,7 @@ def test_without_return_cycle_the_previous_rules_apply():
     from nexora.billing.application.queries import presented_record
 
     row = {
-        "estado_gestion_codigo": "PENDIENTE",
+        "estado_gestion_codigo": "ENTREGADO",
         "numero_factura": "FE-1",
         "estado_origen": None,
         "estado_devolucion": None,

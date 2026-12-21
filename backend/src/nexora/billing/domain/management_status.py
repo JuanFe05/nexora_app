@@ -12,6 +12,8 @@ class ManagementStatus(StrEnum):
     NOT_BILLABLE = "NO_FACTURABLE"
     RETURNED = "DEVUELTO"
     CANCELLED = "ANULADO"
+    PENDING_REVIEW = "PENDIENTE_REVISION"
+    PENDING_RETURN = "PENDIENTE_DEVOLUCION"
 
 
 #: (id fijo, codigo, nombre). Los UUID son constantes para que el DEFAULT de las tablas
@@ -22,6 +24,8 @@ MANAGEMENT_STATUSES: tuple[tuple[UUID, ManagementStatus, str], ...] = (
     (UUID("0b6f1a10-0000-4000-8000-000000000003"), ManagementStatus.NOT_BILLABLE, "No facturable"),
     (UUID("0b6f1a10-0000-4000-8000-000000000004"), ManagementStatus.RETURNED, "Devuelto"),
     (UUID("0b6f1a10-0000-4000-8000-000000000005"), ManagementStatus.CANCELLED, "Anulado"),
+    (UUID("0b6f1a10-0000-4000-8000-000000000006"), ManagementStatus.PENDING_REVIEW, "Pendiente de revisión"),
+    (UUID("0b6f1a10-0000-4000-8000-000000000007"), ManagementStatus.PENDING_RETURN, "Pendiente devolución"),
 )
 
 PENDING_STATUS_ID: UUID = MANAGEMENT_STATUSES[0][0]

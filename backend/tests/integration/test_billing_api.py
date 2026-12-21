@@ -694,7 +694,8 @@ async def test_management_statuses_crud_respects_integrity(client, admin, billin
     listed = await client.get(f"{CATALOGS}/estados-gestion", headers=admin)
     assert listed.status_code == 200
     items = {item["codigo"]: item for item in listed.json()["items"]}
-    assert set(items) == {"PENDIENTE", "ENTREGADO", "NO_FACTURABLE", "DEVUELTO", "ANULADO"}
+    assert set(items) == {"PENDIENTE", "ENTREGADO", "NO_FACTURABLE", "DEVUELTO", "ANULADO",
+                          "PENDIENTE_REVISION", "PENDIENTE_DEVOLUCION"}
 
     body = {"codigo": "en_revision", "nombre": "En revisión", "descripcion": None, "activo": True}
     created = await client.post(f"{CATALOGS}/estados-gestion", headers=admin, json=body)
