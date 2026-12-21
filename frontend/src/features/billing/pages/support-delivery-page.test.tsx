@@ -46,7 +46,7 @@ it("ignores own-record events while an upload run is busy", async () => {
 });
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn() }));
-vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission }) }));
+vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission, user: { id: "assignee" } }) }));
 vi.mock("../api/supports-api");
 vi.mock("../api/returns-api");
 
@@ -670,4 +670,24 @@ it.each(["id mismatch", "other record", "refetch failure", "missing type"] as co
   expect(api.uploadSupport).toHaveBeenLastCalledWith("admision", "r1", "LDP", expect.objectContaining({ name: "ldp.pdf" }));
   expect(vi.mocked(api.getSupportRecord).mock.invocationCallOrder.at(-2)).toBeLessThan(vi.mocked(api.deliverSupports).mock.invocationCallOrder[0]);
   expect(api.deleteSupport).not.toHaveBeenCalled();
+});
+
+it.each([
+ { estado: "PENDIENTE", id_asignado: "assignee", allowed: true, fails: false },
+ { estado: "PENDIENTE", id_asignado: "assignee", allowed: true, fails: true },
+ { estado: "PENDIENTE", id_asignado: "assignee", allowed: false, fails: false, readOnly: true },
+ { estado: "EN_GESTION", id_asignado: "assignee", allowed: false, fails: false },
+ { estado: "PENDIENTE", id_asignado: "someone-else", allowed: false, fails: false },
+])("starts management only for a pending assignee and silently tolerates failure: %j", async ({estado, id_asignado, allowed, fails, readOnly}) => {
+ hasPermission.mockImplementation(p => p === (readOnly ? "facturacion.devoluciones.gestionar" : "facturacion.devoluciones.corregir"));
+ vi.mocked(returnsApi.getReturn).mockResolvedValue(returnDetail({estado: estado as ReturnDetail["estado"], id_asignado}));
+ if (fails) vi.mocked(returnsApi.startReturnManagement).mockRejectedValue(new Error("Start unavailable"));
+ else vi.mocked(returnsApi.startReturnManagement).mockResolvedValue({id:"d1",estado:"EN_GESTION"});
+ mount("/facturacion/envio-soportes?devolucion=d1");
+ expect(await screen.findByText("Gestión de devolución")).toBeVisible();
+ await waitFor(() => expect(screen.getByLabelText("Seleccionar PDF para HEV")).toBeEnabled());
+ expect(returnsApi.startReturnManagement).toHaveBeenCalledTimes(allowed ? 1 : 0);
+ if (allowed) expect(returnsApi.startReturnManagement).toHaveBeenCalledWith("d1");
+ expect(screen.queryByText("Start unavailable")).toBeNull();
+ expect(returnsApi.resendReturn).not.toHaveBeenCalled();
 });

@@ -32,7 +32,6 @@ FINISHED = ("ACEPTADA", "CERRADA")
 #: Views of the list: who looks at it and which statuses it shows.
 VIEWS = {
     "creadas": ACTIVE,
-    "historial": FINISHED,
     "mias": ("PENDIENTE", "EN_GESTION"),
     "gestionadas": ("REENVIADA", *FINISHED),
 }
@@ -102,9 +101,6 @@ class ReturnRepository:
         approved = ReturnModel.review_status == "APROBADA"
         if view == "creadas":
             return or_(pending, and_(approved, ReturnModel.status.in_(ACTIVE)))
-        if view == "historial":
-            return or_(and_(approved, ReturnModel.status.in_(FINISHED)),
-                       (ReturnModel.review_status == "CANCELADA"))
         return and_(approved, ReturnModel.status.in_(VIEWS[view]))
 
     @classmethod
@@ -120,6 +116,8 @@ class ReturnRepository:
                      if (filters.view == "mias" and filters.created_by is not None
                          and filters.only_assigned_to is None)
                      else cls._view(filters.view))
+        if filters.view == "gestionadas" and filters.only_assigned_to is None:
+            predicate = or_(predicate, ReturnModel.review_status == "CANCELADA")
         if filters.only_assigned_to is not None:
             predicate = and_(predicate, ReturnModel.assigned_to == filters.only_assigned_to)
         return predicate

@@ -267,6 +267,7 @@ class ReturnService:
         if not note:
             raise ReturnError(422, "Las observaciones son obligatorias.")
         row.review_status = state
+        row.status = "CERRADA"
         self._repo.event(row.id, state, user_id, note)
         await self._repo.flush()
         title = "Devolución cancelada"
@@ -714,6 +715,18 @@ class ReturnService:
         self._repo.event(ret.id, "CORRECCION_CARGADA", user_id, f"{doc.support_type} v{version}")
         await self._repo.flush()
         return {"id": stored.id, "version": version}
+
+    async def start_management(self, return_id: UUID, user_id: UUID) -> Any:
+        ret = await self._load(return_id, user_id, advisor=True, lock=True)
+        if ret.status == "EN_GESTION":
+            return ret
+        if ret.status != "PENDIENTE":
+            raise ReturnError(409, "La devolución ya fue reenviada o finalizada.")
+        ret.status = "EN_GESTION"
+        self._repo.event(ret.id, "EN_GESTION", user_id)
+        await self._repo.flush()
+        await self._repo.realtime(ret, "return.updated", [ret.created_by, ret.assigned_to])
+        return ret
 
     async def resend(self, return_id: UUID, user_id: UUID) -> Any:
         ret = await self._load(return_id, user_id, advisor=True, lock=True)

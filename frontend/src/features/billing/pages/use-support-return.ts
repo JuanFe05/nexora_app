@@ -2,13 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { ApiError } from "@/lib/http/api-error";
-import { getReturn, resendReturn, uploadReturnCorrection } from "../api/returns-api";
+import { getReturn, startReturnManagement, resendReturn, uploadReturnCorrection } from "../api/returns-api";
 import type { ReturnDetail, ReturnDocument } from "../return-types";
 import { SUPPORT_MAX_BYTES, supportTypesFor, validatePdf } from "../support-types";
 import { errorMessage } from "../sync-format";
 import { useResourceSync } from "@/features/realtime/use-resource-sync";
 
+import { useAuth } from "@/features/auth/use-auth";
+import { PERMISSIONS } from "@/features/auth/permissions";
+
 export function useSupportReturn(id: string) {
+  const { user, hasPermission } = useAuth();
+  const userId = user?.id;
+  const canCorrect = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
+  const managementStarted = useRef<string | null>(null);
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -29,6 +36,13 @@ export function useSupportReturn(id: string) {
     });
     return () => controller.abort();
   }, [id, revision]);
+  useEffect(() => {
+    if (!detail || detail.id !== id || detail.estado !== "PENDIENTE" || !userId || detail.id_asignado !== userId || !canCorrect) return;
+    const key = `${id}:${detail.ciclo}:${userId}`;
+    if (managementStarted.current === key) return;
+    managementStarted.current = key;
+    void startReturnManagement(id).catch(() => { /* Opening management must never be blocked. */ });
+  }, [detail, id, userId, canCorrect]);
   const editable = !submitted && (detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION");
   const [extraOthers, setExtraOthers] = useState<number[]>([]);
   const limit = detail?.limite_bytes ?? SUPPORT_MAX_BYTES;

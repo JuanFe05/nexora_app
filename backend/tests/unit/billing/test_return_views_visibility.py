@@ -1,7 +1,7 @@
 """Database-free visibility contract checks."""
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -16,7 +16,7 @@ from nexora.billing.infrastructure.repositories.returns import (
 
 
 def test_removed_view():
-    assert set(VIEWS) == {"creadas", "historial", "mias", "gestionadas"}
+    assert set(VIEWS) == {"creadas", "mias", "gestionadas"}
 
 
 def test_creator_mias_has_no_lifecycle_restriction():
@@ -29,7 +29,7 @@ def test_creator_mias_has_no_lifecycle_restriction():
     assert f"id_usuario_crea = '{user}' OR" in sql
 
 
-@pytest.mark.parametrize("view", ["creadas", "historial", "gestionadas"])
+@pytest.mark.parametrize("view", ["creadas", "gestionadas"])
 def test_auxiliar_views_are_not_creator_scoped(view):
     sql = str(ReturnRepository.view_predicate(ReturnFilters(view=view)))
     assert "id_usuario_crea" not in sql
@@ -142,9 +142,9 @@ async def test_other_advisor_cannot_load():
 
 
 @pytest.mark.parametrize("permissions,views", [
-    ({"facturacion.devoluciones.crear"}, {"creadas", "historial", "mias", "gestionadas"}),
-    ({"facturacion.devoluciones.preauditar"}, {"creadas", "historial", "mias", "gestionadas"}),
-    ({"facturacion.devoluciones.gestionar"}, {"creadas", "historial", "mias", "gestionadas"}),
+    ({"facturacion.devoluciones.crear"}, {"creadas", "mias", "gestionadas"}),
+    ({"facturacion.devoluciones.preauditar"}, {"creadas", "mias", "gestionadas"}),
+    ({"facturacion.devoluciones.gestionar"}, {"creadas", "mias", "gestionadas"}),
     ({"facturacion.devoluciones.corregir"}, {"mias", "gestionadas"}),
 ])
 def test_permission_based_views(permissions, views):
@@ -186,3 +186,20 @@ async def test_counts_scopes_match_principal(monkeypatch, auxiliar):
     for scope in captured:
         assert scope.created_by == (user if auxiliar and scope.view == "mias" else None)
         assert scope.only_assigned_to == (None if auxiliar else user)
+
+
+@pytest.mark.parametrize("status", ["REENVIADA", "ACEPTADA", "CERRADA"])
+async def test_start_management_wrong_state_does_not_mutate(status):
+    user = uuid4()
+    row = SimpleNamespace(id=uuid4(), assigned_to=user, review_status="APROBADA", status=status)
+    repo = SimpleNamespace(get=AsyncMock(return_value=row), event=Mock(),
+                           realtime=AsyncMock(), flush=AsyncMock())
+    service = ReturnService(repo, None, storage=None, root=None, max_bytes=1024, now=datetime.now)
+    with pytest.raises(ReturnError) as exc:
+        await service.start_management(row.id, user)
+    assert (exc.value.status, exc.value.message) == (
+        409, "La devolución ya fue reenviada o finalizada.")
+    assert row.status == status
+    repo.event.assert_not_called()
+    repo.realtime.assert_not_awaited()
+    repo.flush.assert_not_awaited()

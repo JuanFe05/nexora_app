@@ -23,12 +23,12 @@ it("does not hide new rows with another user's stale page and filters", () => {
  const {result} = renderHook(() => useReturnsListState("mias"));
  expect(result.current.initial).toEqual({applied:{vista:"mias"},page:1,pageSize:10});
 });
-it("keeps the same user's applied filters and page across remounts", async () => {
+it.each(["mias", "gestionadas"] as const)("keeps the same user's applied filters and page across remounts in %s", async view => {
  id = "same-user";
  const fetcher = vi.fn(async () => ({items:[],total:100}));
- const hook = renderHook(() => { const state = useReturnsListState("mias"); const query = useReturnsPagedQuery("mias", state.applied, state.initial, fetcher); return {state,query}; });
- await act(async () => { hook.result.current.state.setApplied({vista:"mias",numero:"123"}); hook.result.current.query.setPage(3); });
+ const hook = renderHook(() => { const state = useReturnsListState(view); const query = useReturnsPagedQuery(view, state.applied, state.initial, fetcher); return {state,query}; });
+ await act(async () => { hook.result.current.state.setApplied({vista:view,numero:"123"}); hook.result.current.query.setPage(3); });
  hook.unmount();
- const {result} = renderHook(() => useReturnsListState("mias"));
- expect(result.current.initial).toEqual({applied:{vista:"mias",numero:"123"},page:3,pageSize:10});
+ const {result} = renderHook(() => useReturnsListState(view));
+ expect(result.current.initial).toEqual({applied:{vista:view,numero:"123"},page:3,pageSize:10});
 });

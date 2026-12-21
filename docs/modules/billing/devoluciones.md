@@ -18,13 +18,13 @@ El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaci
 
 ## Pestañas y consultas
 
-Las vistas **Devoluciones creadas** e **Historial** requieren crear, preauditar o gestionar.
+Las vistas **Devoluciones creadas** e **Resueltas** requieren crear, preauditar o gestionar.
 Crear, preauditar o gestionar permiten consultar las devoluciones de todos los auxiliares,
 con listas, contadores y lecturas de detalle e historial. Mis devoluciones limita al creador
 para usuarios de facturación; para asesores limita a los ciclos aprobados asignados.
 El filtro creada_por (o created_by) se intersecta con la vista y nunca la amplía.
 La vista por_revisar ya no existe; devuelve 422.
-Corregir muestra **Mis devoluciones** y **Gestionadas**, restringidas a aprobadas asignadas
+Corregir muestra **Mis devoluciones** y **Resueltas**, restringidas a aprobadas asignadas
 al asesor (salvo la supervisión administrativa existente). Los permisos de asesor y auxiliar
 se acumulan para acceder al detalle, sin ampliar las vistas del asesor.
 Un revisor con crear puede registrar devoluciones, pero nunca editar, aprobar ni
@@ -35,18 +35,18 @@ Cada panel conserva filtros borrador/aplicados, resultados y página al cambiar 
 Cada pestaña muestra una tarjeta **Filtros de consulta** y una tabla **Resultados**, con el mismo
 formulario y cuadrícula adaptable de Informes → Facturas Detalladas. Los campos tienen etiquetas
 visibles: Tipo de registro, Número de admisión o transacción, Estado, Fecha inicial y Fecha final;
-Devoluciones creadas e Historial incluyen Empresa / EPS. Asesor responsable se muestra en Historial
-y, para supervisores con ambos permisos, en Mis devoluciones y Gestionadas. Consultar y Limpiar
+Devoluciones creadas e Resueltas incluyen Empresa / EPS. Asesor responsable se muestra en Resueltas
+y, para supervisores con ambos permisos, en Mis devoluciones y Resueltas. Consultar y Limpiar
 pertenecen al formulario; **Crear devolución** aparece solo en el encabezado de Resultados de
 Devoluciones creadas, junto a los controles globales de la tabla.
 Consultar aplica los filtros; Limpiar los reinicia. Las tablas usan paginación global con 10
 registros inicialmente y tamaños 10/25/50/100.
 
 Los contadores reales provienen de `GET /billing/returns/counts` y se actualizan junto con las
-listas tras crear, reenviar, aceptar, cerrar o registrar una nueva devolución. Historial permite
+listas tras crear, reenviar, aceptar, cerrar o registrar una nueva devolución. Resueltas permite
 filtrar por asesor (`GET /billing/returns/advisors`); quienes tienen ambos permisos también pueden
-hacerlo en Mis devoluciones y Gestionadas. El administrador consulta todos los responsables;
-los asesores siguen restringidos a sus asignaciones. Gestionadas consulta el detalle existente
+hacerlo en Mis devoluciones y Resueltas. El administrador consulta todos los responsables;
+los asesores siguen restringidos a sus asignaciones. Resueltas consulta el detalle existente
 para mostrar correcciones, autor del reenvío y resultado de revisión; el diálogo conserva
 documentos, versiones y acceso al historial completo.
 
@@ -124,7 +124,7 @@ La misma transacción publica `return.updated` para creador, asesor actual, ante
 
 ## Estados
 
-`PENDIENTE` → `EN_GESTION` (primera corrección) → `REENVIADA` → `ACEPTADA` → `CERRADA`. Son propios de la
+`PENDIENTE` → `EN_GESTION` (inicio de gestión o primera corrección) → `REENVIADA` → `ACEPTADA` → `CERRADA`. Son propios de la
 devolución: no modifican el estado de gestión del registro ni los estados de origen de SQL Server.
 
 ## Persistencia (migraciones `0016_billing_returns` y `0018_billing_general_returns`)
@@ -266,3 +266,22 @@ reescribir los eventos de auditoría. El CHECK admite únicamente `PENDIENTE_REV
 `APROBADA` y `CANCELADA`. El permiso de No procede desaparece del catálogo, roles y
 excepciones individuales. Su downgrade restaura el permiso y el CHECK más amplio,
 pero no recupera asignaciones eliminadas ni los estados anteriores.
+
+
+## Inicio de gestión y resoluciones
+
+`POST /api/v1/billing/returns/{id}/start-management` requiere
+`facturacion.devoluciones.corregir` y ser el asesor asignado de un ciclo aprobado.
+Al abrir la gestión cambia PENDIENTE a EN_GESTION, registra EN_GESTION y publica
+return.updated para creador, responsable y alcance AUXILIAR. Devuelve 200 con
+`{id, estado}`; repetir en EN_GESTION no crea eventos. Otros estados aprobados
+devuelven 409; los ciclos no aprobados o ajenos devuelven 404.
+
+Resueltas conserva la clave API `gestionadas`: ciclos aprobados REENVIADA,
+ACEPTADA o CERRADA, más CANCELADA solo para usuarios con capacidad auxiliar.
+Los asesores nunca ven ciclos cancelados. La vista `historial` se eliminó
+(422); no aparece en contadores. Los diálogos y rutas /history permanecen.
+
+Cancelar deja revisión CANCELADA y estado CERRADA; el Radicador muestra
+**Entregado**. La migración 0027 cierra los ciclos CANCELADA que aún estaban
+PENDIENTE sin modificar eventos ni notificaciones.

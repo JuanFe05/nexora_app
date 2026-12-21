@@ -21,9 +21,8 @@ import type { ReturnAdvisor, ReturnCounts, ReturnStatus, ReturnView } from "../r
 const description = "Cree, corrija, reenvíe y revise las devoluciones documentales de admisiones y transacciones.";
 const views: { view: ReturnView; title: string; detailed: boolean; statuses: ReturnStatus[] }[] = [
   { view: "creadas", title: "Devoluciones creadas", detailed: true, statuses: ["PENDIENTE", "EN_GESTION", "REENVIADA"] },
-  { view: "historial", title: "Historial", detailed: true, statuses: ["ACEPTADA", "CERRADA"] },
   { view: "mias", title: "Mis devoluciones", detailed: false, statuses: ["PENDIENTE", "EN_GESTION"] },
-  { view: "gestionadas", title: "Gestionadas", detailed: false, statuses: ["REENVIADA", "ACEPTADA", "CERRADA"] },
+  { view: "gestionadas", title: "Resueltas", detailed: false, statuses: ["REENVIADA", "ACEPTADA", "CERRADA"] },
 ];
 
 export default function ReturnsPage() {
@@ -74,10 +73,10 @@ export default function ReturnsPage() {
     {visible.length > 0 && <Tabs value={tab} onValueChange={value => { if (typeof value === "string") setTab(value); }}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
       {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
-        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} actionLabel={v.view === "mias" && !facturador ? "Gestionar" : "Consultar"}
+        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} detailed={v.detailed || (v.view === "gestionadas" && facturador)} actionLabel={v.view === "mias" && !facturador ? "Gestionar" : "Consultar"}
           readOnly={facturador && v.view === "mias"} onReview={v.view === "creadas" && preauditor ? setSelectedReview : undefined}
           onOpen={facturador ? id => { setAuxReadOnly(v.view === "mias"); setSelectedAux(id); } : setSelectedAdvisor} onEdit={v.view === "creadas" && auxiliar ? setEditing : undefined} refreshKey={revision}
-          advisors={v.view === "historial" || (!v.detailed && auxiliar && advisor) ? advisors : undefined}
+          advisors={auxiliar && (v.view === "creadas" || v.view === "gestionadas" || (!v.detailed && advisor)) ? advisors : undefined}
           actions={v.view === "creadas" && auxiliar ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}

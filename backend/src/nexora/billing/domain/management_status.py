@@ -68,6 +68,8 @@ def management_status_from_return(
     cycle_status: str | None, review_status: str = "APROBADA"
 ) -> str | None:
     """Management status name implied by the latest return cycle, or None without a cycle."""
+    if review_status == "CANCELADA":
+        return "Entregado"
     if review_status != "APROBADA":
         return None
     return _RETURN_CYCLE_DISPLAY.get(cycle_status or "")

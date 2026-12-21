@@ -133,5 +133,5 @@ async def test_cancelled_newest_return_masks_approved_older(client, admin, billi
     kind = 'admisiones' if model is AdmissionModel else 'transacciones'
     response = await client.get(f'{CATALOGS}/{kind}', headers=admin, params=DECEMBER)
     assert response.status_code == 200
-    assert next(r['estado_gestion'] for r in response.json()['items'] if r['id'] == str(record.id)) == 'Pendiente'
+    assert next(r['estado_gestion'] for r in response.json()['items'] if r['id'] == str(record.id)) == 'Entregado'
 

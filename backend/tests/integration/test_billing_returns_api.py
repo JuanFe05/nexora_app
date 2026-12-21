@@ -121,7 +121,7 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
         assert (await client.get(url, headers=actor)).status_code == 200
         assert (await client.get(url + "/history", headers=actor)).status_code == 200
         assert (await client.get(f"{RETURNS}/counts", headers=actor)).json() == {
-            "creadas": 1, "historial": 0, "mias": 0, "gestionadas": 0}
+            "creadas": 1, "mias": 0, "gestionadas": 0}
     for action in ("approve", "cancel"):
         denied = await client.post(url + "/" + action, headers=world["reviewer"],
                                    json={"observacion": "x"})
@@ -156,10 +156,10 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
                               json={"observacion": "cancelada"})).status_code == 200
     for actor, expected in ((world["reviewer"], 2), (world["aux"], 2), (third, 2),
                             (world["manager"], 2), (admin, 2)):
-        history = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
+        history = await client.get(RETURNS, headers=actor, params={"vista": "gestionadas"})
         assert history.json()["total"] == expected
         counts = (await client.get(f"{RETURNS}/counts", headers=actor)).json()
-        assert counts["historial"] == expected and counts["creadas"] == 0
+        assert counts["gestionadas"] == expected and counts["creadas"] == 0
     assert (await client.get(second, headers=world["reviewer"])).status_code == 200
     assert (await client.get(second, headers=third)).status_code == 200
 
@@ -708,7 +708,7 @@ async def test_accept_then_close(client, world):
     closed = await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
     assert closed.json()["estado"] == "CERRADA"
     history = (
-        await client.get(RETURNS, headers=world["aux"], params={"vista": "historial"})
+        await client.get(RETURNS, headers=world["aux"], params={"vista": "gestionadas"})
     ).json()
     assert history["total"] == 1
     managed = (
@@ -771,14 +771,12 @@ async def test_admin_supervises_all_advisors_and_counts_follow_visibility(client
     # Counters: real, per visible view only.
     assert (await client.get(f"{RETURNS}/counts", headers=admin)).json() == {
         "creadas": 1,
-        "historial": 0,
         "mias": 0,
         "gestionadas": 0,
     }
     await client.get("/api/v1/auth/me", headers=aux)
     assert (await client.get(f"{RETURNS}/counts", headers=aux)).json() == {
         "creadas": 1,
-        "historial": 0,
         "mias": 1,
         "gestionadas": 0,
     }
@@ -957,7 +955,7 @@ async def test_negative_preaudit_decisions(client, world, admin, action, state, 
         ("decidida", "por"),
     )}
     assert removed.isdisjoint(detail)
-    listed = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "historial"})
+    listed = await client.get(RETURNS, headers=world["reviewer"], params={"vista": "gestionadas"})
     assert listed.status_code == 200
     assert listed.json()["total"] == 1
     assert removed.isdisjoint(listed.json()["items"][0])
@@ -969,8 +967,14 @@ async def test_negative_preaudit_decisions(client, world, admin, action, state, 
     notices = (await client.get(NOTICES, headers=world["aux"])).json()["items"]
     assert [n["tipo"] for n in notices] == [notice]
     assert notices[0]["mensaje"] == "Justificación"
-    assert await shown() == before
-    assert ((await client.get(RETURNS, headers=world["aux"], params={"vista": "historial"})).json()[
+    assert detail["estado"] == "CERRADA"
+    assert await shown() == "Entregado"
+    for view in ("mias", "gestionadas"):
+        advisor_list = await client.get(RETURNS, headers=world["adv"], params={"vista": view})
+        assert advisor_list.status_code == 200
+        assert advisor_list.json()["items"] == []
+        assert advisor_list.json()["total"] == 0
+    assert ((await client.get(RETURNS, headers=world["aux"], params={"vista": "gestionadas"})).json()[
         "total"] == 1)
     assert ((await client.post(RETURNS, headers=world["aux"], json=create_body(world))
         ).status_code == 201)
@@ -1069,7 +1073,7 @@ async def test_transaction_review_contract(client, world, admin, billing_db, act
     removed = {"_".join(parts) for parts in (("id", "decide"), ("decidida", "por"),
                ("fecha", "decision"), ("observacion", "decision"))}
     assert removed.isdisjoint(detail)
-    view = "creadas" if action == "approve" else "historial"
+    view = "creadas" if action == "approve" else "gestionadas"
     page = await client.get(RETURNS, headers=world["aux"], params={"vista": view})
     assert page.status_code == 200 and page.json()["total"] == 1
     assert removed.isdisjoint(page.json()["items"][0])
@@ -1110,7 +1114,7 @@ async def test_counters_match_tables_when_the_source_record_is_unresolvable(clie
     assert orphaned.rowcount == 1
     for actor in ("aux", "reviewer"):
         counts = (await client.get(f"{RETURNS}/counts", headers=world[actor])).json()
-        for view in ("creadas", "mias", "historial", "gestionadas"):
+        for view in ("creadas", "mias", "gestionadas"):
             listed = await client.get(RETURNS, headers=world[actor], params={"vista": view})
             assert listed.status_code == 200, listed.text
             assert listed.json()["total"] == counts[view], (actor, view, counts)
@@ -1167,7 +1171,8 @@ async def test_radicador_shows_pendiente_devolucion_while_the_pre_audit_is_pendi
     cancelled = await client.post(f"{RETURNS}/{return_id}/cancel", headers=world["reviewer"],
                                   json={"observacion": "No era necesaria"})
     assert cancelled.status_code == 200, cancelled.text
-    assert await shown() == before  # a cancelled pre-audit leaves the usual status
+    assert cancelled.json()["estado"] == "CERRADA"
+    assert await shown() == "Entregado"
     again = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
     assert again.status_code == 201, again.text
     assert await shown() == "Pendiente devolución"
@@ -1194,3 +1199,30 @@ async def test_responsible_auxiliar_sees_assigned_return_in_personal_inbox(
     # The creator's own inbox is unchanged.
     created = await client.get(RETURNS, headers=world["aux"], params={"vista": "mias"})
     assert [r["id"] for r in created.json()["items"]] == [return_id]
+
+
+async def test_start_management(client, world):
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    before = (await client.get(url, headers=world["adv"])).json()
+    history = (await client.get(url + "/history", headers=world["adv"])).json()
+    for actor, code in ((world["other"], 404), (world["aux"], 403)):
+        rejected = await client.post(url + "/start-management", headers=actor)
+        assert rejected.status_code == code, rejected.text
+        assert (await client.get(url, headers=world["adv"])).json() == before
+        assert (await client.get(url + "/history", headers=world["adv"])).json() == history
+    response = await client.post(url + "/start-management", headers=world["adv"])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": return_id, "estado": "EN_GESTION"}
+    history = (await client.get(url + "/history", headers=world["adv"])).json()
+    repeated = await client.post(url + "/start-management", headers=world["adv"])
+    assert repeated.status_code == 200
+    assert repeated.json() == response.json()
+    assert (await client.get(url + "/history", headers=world["adv"])).json() == history
+
+
+async def test_removed_historial_view(client, world):
+    for actor in (world["aux"], world["adv"]):
+        response = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
+        assert response.status_code == 422
+        assert response.json() == {"detail": "Vista no válida."}

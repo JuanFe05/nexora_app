@@ -33,6 +33,7 @@ def latest_return(model):
     """One lateral row: cancelled newest cycles mask older approved cycles."""
     return (
         select(case(
+            (ReturnModel.review_status == 'CANCELADA', 'CERRADA'),
             (ReturnModel.review_status == 'APROBADA', ReturnModel.status),
             (ReturnModel.review_status == 'PENDIENTE_REVISION', 'PENDIENTE_REVISION'),
             else_=None,

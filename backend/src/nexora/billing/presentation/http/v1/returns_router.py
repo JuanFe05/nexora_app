@@ -35,7 +35,7 @@ CREATE = "facturacion.devoluciones.crear"
 MANAGE = "facturacion.devoluciones.gestionar"
 CORRECT = "facturacion.devoluciones.corregir"
 REASSIGN = "facturacion.devoluciones.reasignar"
-_AUXILIAR_VIEWS = {"creadas", "historial"}
+_AUXILIAR_VIEWS = {"creadas", "gestionadas"}
 _ADVISOR_VIEWS = {"mias", "gestionadas"}
 Anyone = Annotated[
     AuthenticatedPrincipal, Depends(require_any_permission(CREATE, CORRECT, PREAUDIT, MANAGE))
@@ -480,6 +480,13 @@ async def _upload(
         await session.rollback()
         raise _fail(error) from None
     return _plain(result)
+
+
+@returns_router.post("/{return_id}/start-management", summary="Iniciar la gestión de la devolución")
+async def start_management(
+    return_id: UUID, service: ServiceDep, session: SessionDep, principal: Advisor
+) -> dict[str, str]:
+    return await _action(session, service.start_management(return_id, principal.user.id))
 
 
 async def _action(session: SessionDep, call: Any) -> dict[str, str]:

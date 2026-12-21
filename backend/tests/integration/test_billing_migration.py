@@ -348,6 +348,7 @@ def test_return_document_sequence_migration(settings: Settings, engine: Engine) 
         }
         command.upgrade(config, "head")
         columns = {c["name"]: c for c in inspect(engine).get_columns(
+
             "devoluciones_documentos", schema=SCHEMA
         )}
         assert not columns["consecutivo"]["nullable"]
@@ -629,8 +630,8 @@ async def test_display_status_migration_roundtrip(billing_db):
     from nexora.billing.domain.management_status import MANAGEMENT_STATUSES
 
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert scripts.get_current_head() == "0026_management_display_states"
-    migration = scripts.get_revision(scripts.get_current_head()).module
+    assert scripts.get_heads() == [scripts.get_current_head()]
+    migration = scripts.get_revision("0026_management_display_states").module
     connection = await billing_db.connection()
 
     def apply(conn, direction):
@@ -648,3 +649,37 @@ async def test_display_status_migration_roundtrip(billing_db):
     ))).all()
     assert {(rid, code, name) for rid, code, name, _ in rows} == set(MANAGEMENT_STATUSES)
     assert all(active for _, _, _, active in rows)
+
+
+async def test_cancelled_return_backfill(billing_db):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "0027_close_cancelled_returns").module
+    user = (await billing_db.execute(text("SELECT id FROM iam.usuario LIMIT 1"))).scalar_one()
+    cases = [("PENDIENTE", "CANCELADA", "CERRADA"),
+             ("EN_GESTION", "CANCELADA", "EN_GESTION"),
+             ("PENDIENTE", "APROBADA", "PENDIENTE"),
+             ("PENDIENTE", "PENDIENTE_REVISION", "PENDIENTE"),
+             ("CERRADA", "CANCELADA", "CERRADA")]
+    ids = []
+    for status, review, expected in cases:
+        rid = uuid4()
+        ids.append(rid)
+        await billing_db.execute(text(
+            "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
+            "ciclo, motivo_general, estado, estado_revision, id_usuario_crea, id_usuario_asignado) "
+            "VALUES (:id, 'ADMISION', :record, 1, 'legacy', :status, :review, :u, :u)"
+        ), {"id": rid, "record": uuid4(), "status": status, "review": review, "u": user})
+    connection = await billing_db.connection()
+
+    def apply(conn):
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+
+    await connection.run_sync(apply)
+    for rid, (_, review, expected) in zip(ids, cases, strict=True):
+        assert (await billing_db.execute(text(
+            "SELECT estado, estado_revision FROM billing.devoluciones WHERE id_devolucion = :id"
+        ), {"id": rid})).one() == (expected, review)

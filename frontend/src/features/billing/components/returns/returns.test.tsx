@@ -53,6 +53,7 @@ beforeEach(() => {
   roles = undefined;
   sessionStorage.clear();
   vi.mocked(api.listReturns).mockResolvedValue(page([row]));
+  vi.mocked(api.getReturn).mockResolvedValue(detail("REENVIADA"));
   vi.mocked(api.listReturnReasons).mockResolvedValue([{ id: "m1", nombre: "Documento ilegible" }, { id: "m2", nombre: "Falta firma" }] as never);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -232,7 +233,7 @@ it("keeps the edit draft after rejection and blocks duplicate saves", async () =
   expect(screen.getByRole("button", {name:"Guardar cambios"})).toBeEnabled();
 });
 
-it.each(["creadas", "historial"] as const)("uses standard detailed columns and eligible icon actions in %s", async view => {
+it.each(["creadas"] as const)("uses standard detailed columns and eligible icon actions in %s", async view => {
   const user = userEvent.setup();
   vi.mocked(api.listReturns).mockResolvedValue(page([row, {...row,id:"d2",numero:"79309",estado:"PENDIENTE"}, {...row,id:"d3",numero:"79310",estado:"EN_GESTION"}]));
   const open = vi.fn(); const edit = vi.fn();
@@ -263,7 +264,7 @@ it("auxiliar sees the created returns table and marks the resent ones pending re
   expect(within(table).getByText("Asesor responsable")).toBeVisible();
   expect(within(table).getByText("Pendiente de revisión")).toBeVisible();
   expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", limit: 10 }), expect.any(AbortSignal));
-  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "historial", limit: 10 }), expect.any(AbortSignal));
+  expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "gestionadas", limit: 10 }), expect.any(AbortSignal));
 });
 
 async function openCreate(user: ReturnType<typeof userEvent.setup>) {

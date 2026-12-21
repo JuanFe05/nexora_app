@@ -18,7 +18,7 @@ const create = "facturacion.devoluciones.crear", correct = "facturacion.devoluci
 beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(api.listReturns).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
-  vi.mocked(api.getReturnCounts).mockResolvedValue({ creadas: 12, historial: 3, mias: 7, gestionadas: 4 });
+  vi.mocked(api.getReturnCounts).mockResolvedValue({ creadas: 12, mias: 7, gestionadas: 4 });
   vi.mocked(api.listReturnAdvisors).mockResolvedValue([{ id: "a1", nombre: "Advisor One" }]);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
@@ -32,7 +32,7 @@ it("coalesces return events into one refresh of counts and every mounted list", 
   await act(() => vi.advanceTimersByTimeAsync(299)); expect(api.getReturnCounts).toHaveBeenCalledTimes(counts);
   await act(() => vi.advanceTimersByTimeAsync(501));
   expect(api.getReturnCounts).toHaveBeenCalledTimes(counts + 1);
-  expect(api.listReturns).toHaveBeenCalledTimes(lists + 4);
+  expect(api.listReturns).toHaveBeenCalledTimes(lists + 3);
 });
 it("resets the created list from page two to page one after successful creation", async () => {
   permissions = [create]; const user = userEvent.setup();
@@ -72,7 +72,7 @@ it("reacts to detail search changes while mounted and selects the advisor tab", 
   vi.mocked(api.getReturn).mockImplementation(() => new Promise(() => {}));
   function Navigation() { const navigate = useNavigate(); return <><button onClick={() => void navigate("?detalle=first")}>Primera</button><button onClick={() => void navigate("?detalle=second")}>Segunda</button></>; }
   render(<MemoryRouter><ToastProvider><Navigation /><ReturnsPage /></ToastProvider></MemoryRouter>);
-  await user.click(screen.getByRole("tab", { name: /Gestionadas/ }));
+  await user.click(screen.getByRole("tab", { name: /Resueltas/ }));
   await user.click(screen.getByRole("button", { name: "Primera" }));
   await waitFor(() => expect(api.getReturn).toHaveBeenCalledWith("first"));
   expect(screen.getByRole("tab", { name: /Mis devoluciones/, hidden: true })).toHaveAttribute("aria-selected", "true");
@@ -81,18 +81,18 @@ it("reacts to detail search changes while mounted and selects the advisor tab", 
   await user.click(screen.getByRole("button", { name: "Segunda" }));
   await waitFor(() => expect(api.getReturn).toHaveBeenCalledWith("second"));
 });
-it("permits preauditar-only users to see four final tabs", async () => {
+it("permits preauditar-only users to see three final tabs", async () => {
  permissions = ["facturacion.devoluciones.preauditar"]; mount();
- expect(screen.getAllByRole("tab").map(t => t.textContent?.replace(/ [—\d]+$/, ""))).toEqual(["Devoluciones creadas", "Historial", "Mis devoluciones", "Gestionadas"]);
+ expect(screen.getAllByRole("tab").map(t => t.textContent?.replace(/ [—\d]+$/, ""))).toEqual(["Devoluciones creadas", "Mis devoluciones", "Resueltas"]);
 });
-it("permits gestionar-only users to read four final tabs without management actions", async () => {
+it("permits gestionar-only users to read three final tabs without management actions", async () => {
   permissions = ["facturacion.devoluciones.gestionar"];
   const user = userEvent.setup();
   const row = { es_propia: false, id: "d1", tipo_registro: "ADMISION" as const, id_registro: "r1", ciclo: 1, estado: "REENVIADA" as const, motivo_general: "Unreadable", fecha_creacion: "2026-12-01", fecha_reenvio: null, numero: "123", numero_factura: null, empresa: "EPS", paciente: "Patient", numero_documento: "1", asignado_a: "Advisor", creada_por: "Aux" };
   vi.mocked(api.listReturns).mockResolvedValue({ items: [row], total: 1, limit: 10, offset: 0 });
   vi.mocked(api.getReturn).mockResolvedValue({ ...row, motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [] });
   mount();
-  expect(screen.getAllByRole("tab").map(t => t.textContent?.replace(/ [—\d]+$/, ""))).toEqual(["Devoluciones creadas", "Historial", "Mis devoluciones", "Gestionadas"]);
+  expect(screen.getAllByRole("tab").map(t => t.textContent?.replace(/ [—\d]+$/, ""))).toEqual(["Devoluciones creadas", "Mis devoluciones", "Resueltas"]);
   expect(screen.queryByRole("button", { name: "Crear devolución" })).toBeNull();
   expect(screen.queryByRole("button", { name: /Revisar devolución/ })).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Consultar detalle admisión 123" }));
@@ -105,7 +105,7 @@ it("permits gestionar-only users to read four final tabs without management acti
 });
 it("shows a confirmed creation in the Facturador own panel and refetches counts", async () => {
  permissions = [create]; const user = userEvent.setup(); mount();
- await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
+ await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(3));
  await user.click(screen.getByRole("button", {name:"Crear devolución"}));
  const row = {es_propia:true,id:"new",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"PENDIENTE" as const,motivo_general:"New confirmed return",fecha_creacion:"2026-12-01",fecha_reenvio:null,numero:"10010",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:null,creada_por:"Facturador"};
  vi.mocked(api.listReturns).mockImplementation(async filters => ({items:filters.vista === "mias" ? [row] : [],total:filters.vista === "mias" ? 1 : 0,limit:10,offset:0}));
@@ -113,13 +113,13 @@ it("shows a confirmed creation in the Facturador own panel and refetches counts"
  await waitFor(() => expect(api.getReturnCounts).toHaveBeenCalledTimes(2));
  await user.click(screen.getByRole("tab", {name:/Mis devoluciones/}));
  expect(await within(screen.getByRole("tabpanel")).findByText("New confirmed return")).toBeVisible();
- expect(api.listReturns).toHaveBeenCalledTimes(8);
+ expect(api.listReturns).toHaveBeenCalledTimes(6);
 });
 function mount() { render(<MemoryRouter><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>); }
 it.each([[[create]], [[correct]], [[create, correct]]])("shows only authorized tabs for %j", async (grants) => {
   permissions = grants;
   mount();
-  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(permissions.includes(create) ? 4 : 2));
+  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(permissions.includes(create) ? 3 : 2));
   if (permissions.includes(create)) expect(await screen.findByRole("tab", { name: /Devoluciones creadas 12/ })).toBeVisible();
   else expect(screen.queryByRole("tab", { name: /Devoluciones creadas/ })).toBeNull();
   if (permissions.includes(correct) || permissions.includes(create)) expect(await screen.findByRole("tab", { name: /Mis devoluciones 7/ })).toBeVisible();
@@ -141,11 +141,11 @@ it.each(["REENVIADA", "ACEPTADA"] as const)("refreshes counters and all lists af
   expect(screen.getByText("Documento ilegible")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: estado === "REENVIADA" ? "Aceptar corrección" : "Cerrar devolución" }));
   await waitFor(() => expect(api.getReturnCounts).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(8));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(6));
 });
 it("keeps draft and applied filters independently without fetching on tab switches; admin filters by advisor", async () => {
   permissions = [create, correct]; const user = userEvent.setup(); mount();
-  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(3));
   await user.type(within(screen.getByRole("tabpanel")).getByLabelText("Número de admisión o transacción"), "123");
   await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "creadas", numero: "123" }), expect.any(AbortSignal)));
@@ -163,8 +163,8 @@ it("keeps draft and applied filters independently without fetching on tab switch
 
 it("uses separate query filters and results in every mounted tab", async () => {
   permissions = [create, correct]; const user = userEvent.setup(); mount();
-  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(4));
-  for (const name of [/Devoluciones creadas/, /Historial/, /Mis devoluciones/, /Gestionadas/]) {
+  await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(3));
+  for (const name of [/Devoluciones creadas/, /Mis devoluciones/, /Resueltas/]) {
     await user.click(screen.getByRole("tab", { name }));
     const panel = within(screen.getByRole("tabpanel"));
     const filters = panel.getByRole("form", { name: "Filtros de consulta" });
@@ -175,7 +175,7 @@ it("uses separate query filters and results in every mounted tab", async () => {
     expect(within(filters).getByLabelText("Estado de devolución")).toBeVisible();
     expect(within(filters).queryByLabelText("Empresa / EPS")).toBeNull();
     expect(within(filters).getByLabelText("Número de admisión o transacción")).toHaveAttribute("autocomplete", "off");
-    expect(within(filters).queryByLabelText("Asesor responsable") !== null).toBe(!name.source.includes("creadas"));
+    expect(within(filters).queryByLabelText("Asesor responsable") !== null).toBe(true);
     expect(within(filters).getByRole("button", { name: /^Consultar$/ })).toBeVisible();
     expect(within(filters).getByRole("button", { name: "Limpiar" })).toBeVisible();
     expect(panel.getAllByRole("heading", { level: 2 }).map(h => h.textContent)).toEqual(["Filtros de consulta", "Resultados"]);
@@ -190,7 +190,7 @@ it("uses separate query filters and results in every mounted tab", async () => {
       expect(panel.getByRole("button", { name: "Crear devolución" })).toBeVisible();
     }
   }
-  expect(api.listReturns).toHaveBeenCalledTimes(4);
+  expect(api.listReturns).toHaveBeenCalledTimes(3);
 });
 
 it("keeps Facturador own list read-only and own review disabled", async () => {
@@ -211,4 +211,22 @@ it("explains an empty table caused by applied filters while the tab counter is n
   await user.click(screen.getByRole("button", { name: /^Consultar$/ }));
   expect(await screen.findByText("No hay registros con los filtros aplicados")).toBeVisible();
   expect(screen.getByRole("tab", { name: /Mis devoluciones/ })).toHaveTextContent("7");
+});
+
+it("shows cancelled returns and advisor filtering in Resueltas for auxiliar-only users", async () => {
+ permissions = [create];
+ const row = {es_propia:false,id:"cancelled",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"CERRADA" as const,estado_revision:"CANCELADA" as const,motivo_general:"Cancelled return",fecha_creacion:"2026-01-01",fecha_reenvio:null,numero:"10010",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:null};
+ vi.mocked(api.listReturns).mockResolvedValue({items:[row],total:1,limit:10,offset:0});
+ vi.mocked(api.getReturn).mockResolvedValue({...row,motivo:null,id_anterior:null,resultado_revision:null,documentos:[],eventos:[]});
+ mount();
+ const user = userEvent.setup();
+ expect(screen.queryByRole("tab",{name:/Historial/})).toBeNull();
+ await user.click(screen.getByRole("tab",{name:/Resueltas/}));
+ const panel = within(screen.getByRole("tabpanel"));
+ expect(await panel.findByText("Cerrada")).toBeVisible();
+ expect(panel.getByText("Cancelada")).toBeVisible();
+ await user.click(panel.getByRole("combobox",{name:"Asesor responsable"}));
+ await user.click(await screen.findByRole("option",{name:"Advisor One"}));
+ await user.click(panel.getByRole("button",{name:/^Consultar$/}));
+ await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({vista:"gestionadas",asesor:"a1"}),expect.any(AbortSignal)));
 });

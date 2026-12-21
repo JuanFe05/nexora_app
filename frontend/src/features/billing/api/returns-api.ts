@@ -105,6 +105,10 @@ async function uploadPdf(path: string, params: URLSearchParams, file: File, sign
   return client.post<{ id: string; version: number }>(`${path}?${params}`, { signal });
 }
 
+export function startReturnManagement(id: string) {
+  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/start-management`);
+}
+
 export function resendReturn(id: string) {
   return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/resend`);
 }
