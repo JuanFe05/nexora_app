@@ -142,7 +142,12 @@ def _operational(model: type[AdmissionModel] | type[TransactionModel], q: str | 
     )
     record_type = "ADMISION" if model is AdmissionModel else "TRANSACCION"
     latest_return = (
-        select(case((ReturnModel.review_status == "APROBADA", ReturnModel.status), else_=None))
+        select(case(
+            (ReturnModel.review_status == "APROBADA", ReturnModel.status),
+            # Waiting for the second Facturador's pre-audit: no lifecycle exists yet.
+            (ReturnModel.review_status == "PENDIENTE_REVISION", "PENDIENTE_REVISION"),
+            else_=None,
+        ))
         .where(ReturnModel.record_type == record_type, ReturnModel.record_id == model.id)
         .order_by(ReturnModel.cycle.desc())
         .limit(1)

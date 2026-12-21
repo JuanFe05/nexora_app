@@ -50,6 +50,8 @@ def displayed_management_status(stored_code: str, invoice_number: str | None) ->
 #: billing.devoluciones) has priority over the invoice and the source status; it is a display
 #: rule only: neither the stored management status nor the source status is modified.
 _RETURN_CYCLE_DISPLAY = {
+    # The return was sent and waits for the pre-audit of another Facturador.
+    "PENDIENTE_REVISION": "Pendiente devolución",
     "PENDIENTE": "Devuelto",
     "EN_GESTION": "Devuelto",
     "REENVIADA": "Pendiente de revisión",

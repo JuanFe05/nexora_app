@@ -1148,3 +1148,29 @@ async def test_creator_filters_are_ignored_for_aux_asesores(client, world):
             listed = await client.get(RETURNS, headers=world["adv"], params={**params, name: value})
             assert listed.status_code == 200, listed.text
             assert listed.json()["total"] == baseline, (name, value)
+
+
+async def test_radicador_shows_pendiente_devolucion_while_the_pre_audit_is_pending(client, world, admin):
+    """A return waiting for the second Facturador's review is shown as "Pendiente devolución"."""
+    from tests.integration.test_billing_api import CATALOGS, DECEMBER
+
+    async def shown():
+        rows = (await client.get(f"{CATALOGS}/admisiones", headers=admin,
+                                 params={"q": "79308", **DECEMBER})).json()["items"]
+        return next(i for i in rows if i["numero_admision"] == "79308")["estado_gestion"]
+
+    before = await shown()
+    created = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert created.status_code == 201, created.text
+    return_id = created.json()["id"]
+    assert await shown() == "Pendiente devolución"
+    cancelled = await client.post(f"{RETURNS}/{return_id}/cancel", headers=world["reviewer"],
+                                  json={"observacion": "No era necesaria"})
+    assert cancelled.status_code == 200, cancelled.text
+    assert await shown() == before  # a cancelled pre-audit leaves the usual status
+    again = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
+    assert again.status_code == 201, again.text
+    assert await shown() == "Pendiente devolución"
+    approved = await client.post(f"{RETURNS}/{again.json()['id']}/approve", headers=world["reviewer"])
+    assert approved.status_code == 200, approved.text
+    assert await shown() == "Devuelto"
