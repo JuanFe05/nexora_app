@@ -73,7 +73,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
   const kindItems = [{ value: ALL, label: "Todos" }, ...RECORD_KINDS];
 
   const columns: DataTableColumn<ReturnRow>[] = [
-    { id: "status", header: "Estado", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
+    { id: "status", header: "Estado de devolución", cell: row => <div className="flex flex-col items-start gap-1"><ReturnStatusBadge status={row.estado} />{detailed && row.estado === "REENVIADA" && <span className="text-xs text-brand-600">Pendiente de revisión</span>}</div> },
     ...(detailed ? [{ id: "reviewStatus", header: "Estado de revisión", cell: (row: ReturnRow) => <ReturnReviewBadge status={row.estado_revision} /> }] : []),
     { id: "kind", header: "Tipo de registro", cell: row => row.tipo_registro === "ADMISION" ? "Admisión" : "Transacción" },
     { id: "number", header: detailed ? "Número" : "Número de admisión o transacción", cell: row => row.numero },
