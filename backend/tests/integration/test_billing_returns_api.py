@@ -164,6 +164,65 @@ async def test_creator_isolation_and_reviewer_creation(client, world, seeder, db
     assert (await client.get(second, headers=third)).status_code == 200
 
 
+@pytest.mark.parametrize("surface", ["list", "detail", "history", "notifications"])
+async def test_creator_mask_assigned_advisor(client, world, surface):
+    return_id = await create(client, world)
+    path = {"list": RETURNS, "detail": f"{RETURNS}/{return_id}",
+            "history": f"{RETURNS}/{return_id}/history", "notifications": NOTICES}[surface]
+    response = await client.get(path, headers=world["adv"],
+                                params={"vista": "mias"} if surface == "list" else {})
+    assert response.status_code == 200
+    data = response.json()
+    rows = data["items"] if surface in ("list", "notifications") else data if surface == "history" else [data]
+    assert rows
+    if surface == "notifications":
+        assert all("creada_por" not in row["datos"] for row in rows)
+    else:
+        for row in rows:
+            assert all(key in row and row[key] is None
+                       for key in ("creada_por", "creada_por_id", "id_creador"))
+            assert row["fecha_creacion"]
+        if surface == "detail":
+            assert data["es_propia"] is False
+            assert data["bloqueada_para_creador"] is False
+            assert data["eventos"] and data["eventos"][0]["usuario"]
+
+
+async def test_creator_mask_mixed_role_preserves_payloads(client, world, billing_db):
+    from uuid import UUID
+
+    return_id = await _flow_to_resent(client, world)
+    second = await client.post(f"{RETURNS}/{return_id}/new-return", headers=world["aux"],
+                              json={"motivos": world["reasons"], "observacion": "Second cycle"})
+    assert second.status_code == 200
+    new_id = second.json()["id"]
+    assert (await client.post(f"{RETURNS}/{new_id}/approve", headers=world["reviewer"])).status_code == 200
+    paths = [RETURNS, f"{RETURNS}/{new_id}", f"{RETURNS}/{new_id}/history", NOTICES]
+    before = [(await client.get(path, headers=world["aux"])).json() for path in paths]
+    assert len(before[2]) == 2
+    creator = before[1]["creada_por_id"]
+    assert before[1]["es_propia"] is True and before[1]["bloqueada_para_creador"] is True
+    assert before[3]["items"] and before[3]["items"][0]["datos"]["creada_por"]
+    control = [(await client.get(path, headers=world["reviewer"])).json() for path in paths]
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async with AsyncSession(bind=await billing_db.connection(),
+                            join_transaction_mode="create_savepoint") as role_session:
+        await assign_seeded_role(role_session, UUID(creator), "AUX_ASESORES")
+    for path, expected, unchanged in zip(paths, before, control, strict=True):
+        rows = expected["items"] if path in (RETURNS, NOTICES) else expected if isinstance(expected, list) else [expected]
+        for row in rows:
+            if path == NOTICES:
+                row["datos"].pop("creada_por", None)
+            else:
+                assert all(row[key] for key in ("creada_por", "creada_por_id", "id_creador"))
+                row.update(dict.fromkeys(("creada_por", "creada_por_id", "id_creador")))
+        response = await client.get(path, headers=world["aux"])
+        assert response.status_code == 200
+        assert response.json() == expected
+        assert (await client.get(path, headers=world["reviewer"])).json() == unchanged
+
+
 async def test_pending_review_is_hidden_from_advisor(client, world):
     response = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
     assert response.status_code == 201, response.text

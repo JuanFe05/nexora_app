@@ -154,6 +154,13 @@ def _plain(data: Any) -> Any:
     return _iso(data)
 
 
+def _mask_creator(payload: dict[str, Any], principal: AuthenticatedPrincipal) -> dict[str, Any]:
+    """Hide only creator identity, after ownership and action flags are computed."""
+    if "AUX_ASESORES" in principal.roles:
+        return {**payload, "creada_por": None, "creada_por_id": None, "id_creador": None}
+    return payload
+
+
 @returns_router.get("/reasons", summary="Motivos de devolución activos")
 async def reasons(session: SessionDep, _: Auxiliar) -> list[dict[str, object]]:
     rows = await session.execute(
@@ -265,7 +272,8 @@ async def list_returns(
     )
     for item in items:
         item["es_propia"] = item["creada_por_id"] == principal.user.id
-    return {"items": _plain(items), "total": total, "limit": limit, "offset": offset}
+    return {"items": _plain([_mask_creator(item, principal) for item in items]),
+            "total": total, "limit": limit, "offset": offset}
 
 
 @returns_router.get("/counts", summary="Contadores de cada vista visible para el usuario")
@@ -333,7 +341,7 @@ async def detail(return_id: UUID, service: ReadServiceDep, principal: Anyone) ->
             and result["estado_revision"] == "APROBADA" and not result["bloqueada_para_creador"]
         )
         result["puede_reasignar"] = result["puede_editar"] and principal.has_permission(REASSIGN)
-        return _plain(result)
+        return _plain(_mask_creator(result, principal))
     except ReturnError as error:
         raise _fail(error) from None
 
@@ -375,9 +383,10 @@ async def folder_file(
 @returns_router.get("/{return_id}/history", summary="Todos los ciclos del registro")
 async def history(return_id: UUID, service: ReadServiceDep, principal: Anyone) -> list[Any]:
     try:
-        return _plain(
-            await service.history(return_id, principal.user.id, advisor=_is_advisor(principal))
+        cycles = await service.history(
+            return_id, principal.user.id, advisor=_is_advisor(principal)
         )
+        return _plain([_mask_creator(cycle, principal) for cycle in cycles])
     except ReturnError as error:
         raise _fail(error) from None
 

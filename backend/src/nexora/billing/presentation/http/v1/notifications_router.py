@@ -48,7 +48,10 @@ async def list_notifications(
                 "titulo": n.title,
                 "mensaje": n.message,
                 "ruta": n.route,
-                "datos": n.data,
+                # Filter a copy at read time, including previously stored notices.
+                "datos": ({k: v for k, v in n.data.items() if k != "creada_por"}
+                          if "AUX_ASESORES" in principal.roles and n.data is not None
+                          else n.data),
                 "leida": n.read,
                 "fecha": n.at.isoformat(),
             }

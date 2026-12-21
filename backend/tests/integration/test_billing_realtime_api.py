@@ -123,7 +123,7 @@ async def test_notification_metadata_and_read(client, world):
     assert item["datos"] == {
         "tipo_registro": "ADMISION", "numero": "79308",
         "paciente": world["record"]["paciente"], "empresa": "EPS Norte",
-        "creada_por": "Juan Perez", "id_devolucion": return_id, "ciclo": 1,
+        "id_devolucion": return_id, "ciclo": 1,
     }
     assert (
         await client.post(f"{NOTICES}/{item['id']}/read", headers=world["adv"])
