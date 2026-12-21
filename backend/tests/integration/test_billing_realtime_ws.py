@@ -91,3 +91,28 @@ async def test_creation_reaches_creator_without_reload_and_replays(
     assert (await next_event(replay, "return.created"))["id"] == event["id"]
     for socket_ in (again, replay, other, responsible):
         await socket_.close()
+
+
+async def closed_code(ws):
+    with pytest.raises(websockets.ConnectionClosed) as closed:
+        while True:
+            await asyncio.wait_for(ws.recv(), 10)
+    return closed.value.rcvd.code
+
+
+async def test_rejects_oversized_flooding_and_excess_connections(world, ws_url):
+    big = await websockets.connect(ws_url, origin="http://localhost:5173")
+    await big.send(json.dumps({"type": "auth", "token": "x" * 20000}))
+    assert await closed_code(big) == 4401  # oversized first frame is "not authenticated"
+
+    flood = await connect(ws_url, world["aux"])
+    for _ in range(40):
+        await flood.send(json.dumps({"type": "noise", "pad": "x" * 100}))
+    assert await closed_code(flood) == 1008
+
+    sockets = [await connect(ws_url, world["adv"]) for _ in range(10)]
+    extra = await websockets.connect(ws_url, origin="http://localhost:5173")
+    await extra.send(json.dumps({"type": "auth", "token": token(world["adv"])}))
+    assert await closed_code(extra) == 1008
+    for socket_ in sockets:
+        await socket_.close()

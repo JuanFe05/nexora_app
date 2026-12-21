@@ -1,5 +1,6 @@
 """Authenticated resumable SSE (fetch with Authorization, not EventSource)."""
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -106,11 +107,24 @@ WS_PING_SECONDS = 15
 WS_UNAUTHORIZED = 4401
 WS_FORBIDDEN = 4403
 WS_RESYNC = 4000  # client must resync from the database, then reconnect
+WS_POLICY = 1008  # client exceeded a connection policy (frame size, rate, connections)
+WS_MAX_FRAME_CHARS = 8192  # the only client frames are small auth frames
+WS_MAX_FRAMES_PER_WINDOW = 20
+WS_FRAME_WINDOW_SECONDS = 10
+WS_MAX_CONNECTIONS_PER_USER = 10
 logger = logging.getLogger("nexora.realtime.ws")
 
 
 def _ws_event(row):
     return {"id": row["id"], "type": row["tipo"], "data": row["datos"]}
+
+
+async def _receive_frame(websocket):
+    """One bounded JSON frame; oversized or malformed input raises ValueError."""
+    text = await websocket.receive_text()
+    if len(text) > WS_MAX_FRAME_CHARS:
+        raise ValueError("frame too large")
+    return json.loads(text)
 
 
 async def _ws_authenticate(websocket, token):
@@ -139,7 +153,7 @@ async def events_ws(websocket: WebSocket):
     sub = None
     try:
         try:
-            first = await asyncio.wait_for(websocket.receive_json(), WS_AUTH_TIMEOUT)
+            first = await asyncio.wait_for(_receive_frame(websocket), WS_AUTH_TIMEOUT)
             token = first["token"]
             cursor = first.get("after")
             if first.get("type") != "auth" or not isinstance(token, str) or (
@@ -155,6 +169,10 @@ async def events_ws(websocket: WebSocket):
             return
         from nexora.billing.presentation.http.v1.returns_router import _has_auxiliar_views
 
+        if sum(1 for other in broker.subscribers
+               if other.user_id == str(principal.user.id)) >= WS_MAX_CONNECTIONS_PER_USER:
+            await websocket.close(code=WS_POLICY)
+            return
         auxiliary = _has_auxiliar_views(principal)
         sub = broker.subscribe(principal.user.id, auxiliary)
         await broker.poll_once()
@@ -183,14 +201,27 @@ async def events_ws(websocket: WebSocket):
 
 
 async def _ws_pump(websocket, broker, sub, token, cursor):
-    inbox: asyncio.Queue = asyncio.Queue()
+    # Bounded inbox and frame budget: a client can neither queue unbounded decoded JSON nor
+    # flood the pump. Only token refresh ("auth") frames are ever kept; the rest are dropped.
+    inbox: asyncio.Queue = asyncio.Queue(maxsize=4)
 
     async def reader():
+        window_start, frames = time.monotonic(), 0
         try:
             while True:
-                await inbox.put(await websocket.receive_json())
-        except Exception:  # noqa: BLE001 - disconnect or malformed frame ends the connection
-            await inbox.put(None)
+                message = await _receive_frame(websocket)
+                now = time.monotonic()
+                if now - window_start > WS_FRAME_WINDOW_SECONDS:
+                    window_start, frames = now, 0
+                frames += 1
+                if frames > WS_MAX_FRAMES_PER_WINDOW:
+                    inbox.put_nowait(WS_POLICY)
+                    return
+                if isinstance(message, dict) and message.get("type") == "auth":
+                    inbox.put_nowait(message)
+        except Exception:  # noqa: BLE001 - disconnect, malformed/oversized frame or full inbox
+            with contextlib.suppress(asyncio.QueueFull):
+                inbox.put_nowait(None)
 
     reader_task = asyncio.create_task(reader())
     last_check = time.monotonic()
@@ -205,6 +236,9 @@ async def _ws_pump(websocket, broker, sub, token, cursor):
                 task.cancel()
             if get_msg in done:
                 message = get_msg.result()
+                if message == WS_POLICY:
+                    await websocket.close(code=WS_POLICY)
+                    return
                 if message is None:
                     return
                 if message.get("type") == "auth" and isinstance(message.get("token"), str):
