@@ -289,3 +289,15 @@ def test_each_server_uses_its_own_credentials_and_falls_back_to_the_default():
     assert DocumentStorageConfig().smb_credentials_for("192.0.0.5") is None
     only_specific = DocumentStorageConfig(smb_credentials={"a": ("u", "p", None)})
     assert only_specific.smb_configured and only_specific.smb_credentials_for("b") is None
+
+
+def test_unreachable_smb_server_reports_unreachable_instead_of_crashing(smb, monkeypatch):
+    # smbprotocol raises a bare ValueError (not OSError) when the connection times out.
+    def refuse(path, **kw):
+        raise ValueError("Failed to connect to '192.0.0.5:445': timed out")
+
+    svc, fake = smb
+    monkeypatch.setattr(fake, "stat", refuse)
+    report = svc.check(svc.parse(UNC))
+    assert report.status is AccessStatus.UNREACHABLE
+    assert "desconectado" in report.message

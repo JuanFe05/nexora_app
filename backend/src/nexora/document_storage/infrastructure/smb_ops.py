@@ -7,6 +7,7 @@ share can change from NEXORA without touching Docker. Credentials come from infr
 from __future__ import annotations
 
 import errno
+import functools
 import stat
 from collections.abc import Callable
 from typing import Any
@@ -16,6 +17,21 @@ from smbprotocol.exceptions import SMBOSError  # type: ignore[import-untyped]
 
 from nexora.document_storage.domain.location import StorageLocation
 from nexora.document_storage.domain.ports import StoredFile
+
+
+def _reachable[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """smbprotocol raises a bare `ValueError` when it cannot connect; report it as an OSError."""
+
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return func(*args, **kwargs)
+        except ValueError as exc:
+            if str(exc).startswith("Failed to connect"):
+                raise ConnectionError(errno.ECONNREFUSED, str(exc)) from exc
+            raise
+
+    return wrapper
 
 
 class SmbOps:
@@ -47,6 +63,7 @@ class SmbOps:
     def share_root(self, location: StorageLocation) -> str | None:
         return location.share_path
 
+    @_reachable
     def _stat(self, path: str) -> Any | None:
         try:
             return smbclient.stat(path, **self._kw(path))
@@ -62,9 +79,11 @@ class SmbOps:
     def exists(self, path: str) -> bool:
         return self._stat(path) is not None
 
+    @_reachable
     def dirs(self, path: str) -> list[str]:
         return [e.name for e in smbclient.scandir(path, **self._kw(path)) if e.is_dir()]
 
+    @_reachable
     def files(self, path: str) -> list[StoredFile]:
         return [
             StoredFile(e.name, e.stat(follow_symlinks=False).st_size)
@@ -73,22 +92,27 @@ class SmbOps:
             and not (getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & 2)
         ]
 
+    @_reachable
     def makedirs(self, path: str) -> None:
         smbclient.makedirs(path, exist_ok=True, **self._kw(path))
 
+    @_reachable
     def write_new(self, path: str, content: bytes) -> None:
         with smbclient.open_file(path, mode="xb", **self._kw(path)) as stream:
             stream.write(content)
 
+    @_reachable
     def rename(self, src: str, dst: str, *, overwrite: bool) -> None:
         if overwrite:
             smbclient.replace(src, dst, **self._kw(src))
         else:
             smbclient.rename(src, dst, **self._kw(src))  # fails if the target exists
 
+    @_reachable
     def read(self, path: str) -> bytes:
         with smbclient.open_file(path, mode="rb", **self._kw(path)) as stream:
             return bytes(stream.read())
 
+    @_reachable
     def remove(self, path: str) -> None:
         smbclient.remove(path, **self._kw(path))
