@@ -651,35 +651,38 @@ async def test_display_status_migration_roundtrip(billing_db):
     assert all(active for _, _, _, active in rows)
 
 
-async def test_cancelled_return_backfill(billing_db):
+async def test_closed_state_removal_backfill(billing_db):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
     migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
-        "0027_close_cancelled_returns").module
+        "0030_remove_closed_state").module
     user = (await billing_db.execute(text("SELECT id FROM iam.usuario LIMIT 1"))).scalar_one()
-    cases = [("PENDIENTE", "CANCELADA", "CERRADA"),
-             ("EN_GESTION", "CANCELADA", "EN_GESTION"),
-             ("PENDIENTE", "APROBADA", "PENDIENTE"),
-             ("PENDIENTE", "PENDIENTE_REVISION", "PENDIENTE"),
-             ("CERRADA", "CANCELADA", "CERRADA")]
+    connection = await billing_db.connection()
+
+    def apply(conn, action):
+        with Operations.context(MigrationContext.configure(conn)):
+            getattr(migration, action)()
+
+    await connection.run_sync(apply, "downgrade")  # legacy CHECK allows CERRADA again
+    cases = [("CERRADA", "CANCELADA", None, "CANCELADA"),
+             ("CERRADA", "APROBADA", "NUEVA_DEVOLUCION", "REEMPLAZADA"),
+             ("CERRADA", "APROBADA", "ACEPTADA", "ACEPTADA"),
+             ("ACEPTADA", "APROBADA", "ACEPTADA", "ACEPTADA"),
+             ("EN_GESTION", "APROBADA", None, "EN_GESTION")]
     ids = []
-    for status, review, expected in cases:
+    for status, review, result, _ in cases:
         rid = uuid4()
         ids.append(rid)
         await billing_db.execute(text(
             "INSERT INTO billing.devoluciones (id_devolucion, tipo_registro, id_registro, "
-            "ciclo, motivo_general, estado, estado_revision, id_usuario_crea, id_usuario_asignado) "
-            "VALUES (:id, 'ADMISION', :record, 1, 'legacy', :status, :review, :u, :u)"
-        ), {"id": rid, "record": uuid4(), "status": status, "review": review, "u": user})
-    connection = await billing_db.connection()
-
-    def apply(conn):
-        with Operations.context(MigrationContext.configure(conn)):
-            migration.upgrade()
-
-    await connection.run_sync(apply)
-    for rid, (_, review, expected) in zip(ids, cases, strict=True):
+            "ciclo, motivo_general, estado, estado_revision, resultado_revision, "
+            "id_usuario_crea, id_usuario_asignado) "
+            "VALUES (:id, 'ADMISION', :record, 1, 'legacy', :status, :review, :result, :u, :u)"
+        ), {"id": rid, "record": uuid4(), "status": status, "review": review,
+            "result": result, "u": user})
+    await connection.run_sync(apply, "upgrade")
+    for rid, (_, review, _, expected) in zip(ids, cases, strict=True):
         assert (await billing_db.execute(text(
             "SELECT estado, estado_revision FROM billing.devoluciones WHERE id_devolucion = :id"
         ), {"id": rid})).one() == (expected, review)

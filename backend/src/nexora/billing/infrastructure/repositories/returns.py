@@ -28,7 +28,7 @@ from nexora.billing.infrastructure.persistence.models import (
 from nexora.billing.infrastructure.repositories.supports import Kind, user_display_name
 
 ACTIVE = ("PENDIENTE", "EN_GESTION", "REENVIADA")
-FINISHED = ("ACEPTADA", "CERRADA")
+FINISHED = ("ACEPTADA", "REEMPLAZADA", "CANCELADA")
 #: Views of the list: who looks at it and which statuses it shows.
 VIEWS = {
     "creadas": ACTIVE,
@@ -448,7 +448,7 @@ class ReturnRepository:
                 "return.approved" if row.review_status == "APROBADA"
                 else "return.new_cycle" if row.cycle > 1 else "return.created"
             )
-        elif tipo in {"return.resent", "return.accepted", "return.closed"}:
+        elif tipo in {"return.resent", "return.accepted", "return.replaced"}:
             cause = tipo
         elif tipo == "return.updated" and row.review_status == "CANCELADA":
             cause = "return.cancelled"

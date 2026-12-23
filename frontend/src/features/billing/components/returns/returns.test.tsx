@@ -20,7 +20,8 @@ import { ReturnHistoryDialog } from "./return-history-dialog";
 
 vi.mock("../../api/returns-api");
 let roles: string[] | undefined;
-vi.mock("@/features/auth/use-auth", () => ({useAuth: () => ({roles,user:{id:"advisor"},hasPermission:()=>true})}));
+let denied: string[] = [];
+vi.mock("@/features/auth/use-auth", () => ({useAuth: () => ({roles,user:{id:"advisor"},hasPermission:(code: string)=>!denied.includes(code)})}));
 
 const row: ReturnRow = {
   es_propia: false,
@@ -138,7 +139,7 @@ it("restores advisor applied query and pagination from session storage and clear
   await waitFor(() => expect(sessionStorage.getItem("billing:returns:advisor:mias")).toBeNull());
 });
 
-it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("keeps %s return mode read-only", async status => {
+it.each(["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"] as const)("keeps %s return mode read-only", async status => {
   vi.mocked(api.getReturn).mockResolvedValue(detail(status));
   render(<MemoryRouter><ToastProvider><SupportReturnMode id="d1" /></ToastProvider></MemoryRouter>);
   expect(await screen.findByText(/Esta devolución ya no admite cambios/)).toBeVisible();
@@ -600,8 +601,8 @@ it("maps only real timeline actions, preserves unknown actions and explains an e
   const { rerender } = render(<EventTimeline events={actions.map((accion, i) => ({ id: String(i), accion, detalle: null, usuario: "Responsable", fecha: row.fecha_creacion }))} />);
   const list = screen.getByRole("list");
   expect(within(list).getAllByRole("listitem")).toHaveLength(8);
-  for (const label of ["Devolución creada", "Devolución en gestión", "Corrección cargada", "Soportes reenviados", "Corrección aceptada", "Nueva devolución registrada", "Devolución cerrada", "OTRA_ACCION"]) expect(within(list).getByText(label)).toBeVisible();
-  for (const status of ["Pendiente", "En gestión", "Reenviada", "Aceptada", "Cerrada"]) expect(within(list).getByText(status)).toHaveAttribute("data-slot", "badge");
+  for (const label of ["Devolución creada", "Devolución en gestión", "Corrección cargada", "Soportes reenviados", "Corrección aceptada", "Nueva devolución registrada", "Devolución cerrada (histórico)", "OTRA_ACCION"]) expect(within(list).getByText(label)).toBeVisible();
+  for (const status of ["Pendiente", "En gestión", "Reenviada", "Aceptada"]) expect(within(list).getByText(status)).toHaveAttribute("data-slot", "badge");
   expect(within(list).getAllByText(/Responsable/)).toHaveLength(8);
   expect(list).toHaveTextContent(formatDateTime(row.fecha_creacion));
   rerender(<EventTimeline events={[]} />);
@@ -624,16 +625,14 @@ async function assertReturnUploadStructure() {
   expect(screen.queryByRole("table", { name: "Soportes actuales" })).toBeNull();
 }
 
-it.each([false, true])("disables own acceptance and preserves other controls (readOnly=%s)", async readOnly => {
+it("lets the creator accept a resent correction (readOnly=false)", async () => {
  vi.mocked(api.getReturn).mockResolvedValue({...detail("REENVIADA"),es_propia:true});
- render(<ToastProvider><AuxiliarDetailDialog id="d1" readOnly={readOnly} onClose={() => {}} onChanged={() => {}} /></ToastProvider>);
+ render(<ToastProvider><AuxiliarDetailDialog id="d1" onClose={() => {}} onChanged={() => {}} /></ToastProvider>);
  const accept = await screen.findByRole("button",{name:"Aceptar corrección"});
- expect(accept).toBeDisabled();
- const next = screen.getByRole("button",{name:"Nueva devolución"});
- if (readOnly) expect(next).toBeDisabled(); else expect(next).toBeEnabled();
+ expect(accept).toBeEnabled();
  await userEvent.setup().click(accept);
- expect(api.acceptReturn).not.toHaveBeenCalled();
- expect(screen.getByText("No puedes gestionar una devolución que creaste")).toBeVisible();
+ expect(api.acceptReturn).toHaveBeenCalledWith("d1");
+ expect(screen.queryByText("No puedes gestionar una devolución que creaste")).toBeNull();
 });
 
 it("masks creator in detailed list, detail, record information and history while preserving cycles", async () => {
@@ -694,4 +693,15 @@ it("preserves history messages, document viewing, results, final status and clos
  expect(onClose).not.toHaveBeenCalled();
  await user.keyboard("{Escape}");
  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([["AuxiliarDetailDialog", AuxiliarDetailDialog]] as const)("hides traceability without the permission (%s)", async (_n, Dialog) => {
+ denied = ["facturacion.devoluciones.trazabilidad"];
+ try {
+  vi.mocked(api.getReturn).mockResolvedValue(detail("REENVIADA"));
+  render(<ToastProvider><Dialog id="d1" onClose={() => {}} onChanged={() => {}} /></ToastProvider>);
+  await screen.findByRole("button",{name:"Aceptar corrección"});
+  expect(screen.queryByText("Trazabilidad del proceso")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Historial completo"})).toBeNull();
+ } finally { denied = []; }
 });

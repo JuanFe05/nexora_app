@@ -22,7 +22,7 @@ const description = "Cree, corrija, reenvíe y revise las devoluciones documenta
 const views: { view: ReturnView; title: string; detailed: boolean; statuses: ReturnStatus[] }[] = [
   { view: "creadas", title: "Devoluciones creadas", detailed: true, statuses: ["PENDIENTE", "EN_GESTION", "REENVIADA"] },
   { view: "mias", title: "Mis devoluciones", detailed: false, statuses: ["PENDIENTE", "EN_GESTION"] },
-  { view: "gestionadas", title: "Resueltas", detailed: false, statuses: ["REENVIADA", "ACEPTADA", "CERRADA"] },
+  { view: "gestionadas", title: "Resueltas", detailed: false, statuses: ["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"] },
 ];
 
 export default function ReturnsPage() {

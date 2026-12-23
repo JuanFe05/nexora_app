@@ -117,10 +117,6 @@ export function acceptReturn(id: string) {
   return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/accept`);
 }
 
-export function closeReturn(id: string) {
-  return httpClient.post<{ id: string; estado: string }>(`${base}/${id}/close`);
-}
-
 export function newReturn(id: string, body: {
   motivos: string[]; observacion: string;
 }) {

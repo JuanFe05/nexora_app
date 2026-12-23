@@ -28,7 +28,7 @@ async def test_sql_python_parity(billing_db):
                        (None, '', '   ', '\t', '\n', 'F-1', '\u00a0', '\x1c'),
                        (None, 'ABIERTO', 'CERRADO', 'ANULADO', 'FACTURADO'),
                        (None, 'PENDIENTE_REVISION', 'PENDIENTE', 'EN_GESTION',
-                        'REENVIADA', 'ACEPTADA', 'CERRADA'))
+                        'REENVIADA', 'ACEPTADA', 'REEMPLAZADA', 'CANCELADA'))
     statements, expected = [], []
     for transaction, (_, code, _), invoice, source, cycle in matrices:
         _, name = displayed_management_status(code, invoice)

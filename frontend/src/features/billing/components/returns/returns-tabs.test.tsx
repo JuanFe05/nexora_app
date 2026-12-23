@@ -128,18 +128,17 @@ it.each([[[create]], [[correct]], [[create, correct]]])("shows only authorized t
   expect(vi.mocked(api.listReturns).mock.calls.every(([filters]) => filters.limit === 10)).toBe(true);
   if (!permissions.includes(create)) expect(api.listReturnAdvisors).not.toHaveBeenCalled();
 });
-it.each(["REENVIADA", "ACEPTADA"] as const)("refreshes counters and all lists after reviewing %s", async estado => {
+it.each(["REENVIADA"] as const)("refreshes counters and all lists after reviewing %s", async estado => {
   permissions = [create]; const user = userEvent.setup();
   const row = { es_propia: false, id: "d1", tipo_registro: "ADMISION" as const, id_registro: "r1", ciclo: 1, estado, motivo_general: "Unreadable", fecha_creacion: "2026-12-01", fecha_reenvio: null, numero: "123", numero_factura: null, empresa: "EPS", paciente: "Patient", numero_documento: "1", asignado_a: "Advisor", creada_por: "Aux" };
   vi.mocked(api.listReturns).mockResolvedValue({ items: [row], total: 1, limit: 10, offset: 0 });
   vi.mocked(api.getReturn).mockResolvedValue({ ...row, motivos: [{ id: "m1", nombre: "Documento ilegible" }], observacion: "Revisar el registro", soportes: [], tipos_faltantes: [], motivo: null, id_anterior: null, resultado_revision: null, documentos: [], eventos: [] });
   vi.mocked(api.acceptReturn).mockResolvedValue({ id: "d1", estado: "ACEPTADA" });
-  vi.mocked(api.closeReturn).mockResolvedValue({ id: "d1", estado: "CERRADA" });
   mount();
   await user.click(await screen.findByRole("button", { name: "Consultar detalle admisión 123" }));
   expect(await screen.findByText("Revisar el registro")).toBeVisible();
   expect(screen.getByText("Documento ilegible")).toBeVisible();
-  await user.click(await screen.findByRole("button", { name: estado === "REENVIADA" ? "Aceptar corrección" : "Cerrar devolución" }));
+  await user.click(await screen.findByRole("button", { name: "Aceptar corrección" }));
   await waitFor(() => expect(api.getReturnCounts).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(api.listReturns).toHaveBeenCalledTimes(6));
 });
@@ -215,7 +214,7 @@ it("explains an empty table caused by applied filters while the tab counter is n
 
 it("shows cancelled returns and advisor filtering in Resueltas for auxiliar-only users", async () => {
  permissions = [create];
- const row = {es_propia:false,id:"cancelled",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"CERRADA" as const,estado_revision:"CANCELADA" as const,motivo_general:"Cancelled return",fecha_creacion:"2026-01-01",fecha_reenvio:null,numero:"10010",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:null};
+ const row = {es_propia:false,id:"cancelled",tipo_registro:"ADMISION" as const,id_registro:"r1",ciclo:1,estado:"CANCELADA" as const,estado_revision:"CANCELADA" as const,motivo_general:"Cancelled return",fecha_creacion:"2026-01-01",fecha_reenvio:null,numero:"10010",numero_factura:null,empresa:"EPS",paciente:"Patient",numero_documento:"1",asignado_a:null};
  vi.mocked(api.listReturns).mockResolvedValue({items:[row],total:1,limit:10,offset:0});
  vi.mocked(api.getReturn).mockResolvedValue({...row,motivo:null,id_anterior:null,resultado_revision:null,documentos:[],eventos:[]});
  mount();
@@ -223,8 +222,8 @@ it("shows cancelled returns and advisor filtering in Resueltas for auxiliar-only
  expect(screen.queryByRole("tab",{name:/Historial/})).toBeNull();
  await user.click(screen.getByRole("tab",{name:/Resueltas/}));
  const panel = within(screen.getByRole("tabpanel"));
- expect(await panel.findByText("Cerrada")).toBeVisible();
- expect(panel.getByText("Cancelada")).toBeVisible();
+ expect((await panel.findAllByText("Cancelada")).length).toBeGreaterThan(0);
+ expect(panel.queryByText("Cerrada")).toBeNull();
  await user.click(panel.getByRole("combobox",{name:"Asesor responsable"}));
  await user.click(await screen.findByRole("option",{name:"Advisor One"}));
  await user.click(panel.getByRole("button",{name:/^Consultar$/}));

@@ -594,7 +594,7 @@ it("keeps the original OTROS ordinal as a required slot and assigns the next fre
   expect(returnsApi.uploadReturnCorrection).toHaveBeenCalledWith("d1", "OTROS", expect.objectContaining({ name: "new-other.pdf" }), 1);
 });
 
-it.each(["REENVIADA", "ACEPTADA", "CERRADA"] as const)("shows read-only record and reasons for %s", async estado => {
+it.each(["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"] as const)("shows read-only record and reasons for %s", async estado => {
   vi.mocked(returnsApi.getReturn).mockResolvedValue(returnDetail({ estado, estado_origen: null }));
   mount("/facturacion/envio-soportes?devolucion=d1");
   expect(await screen.findByText(/Esta devolución ya no admite cambios/)).toBeVisible();

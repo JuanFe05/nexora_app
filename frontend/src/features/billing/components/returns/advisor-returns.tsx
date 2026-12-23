@@ -14,7 +14,7 @@ export function AdvisorReturns({ openId }: { openId: string | null }) {
   return (
     <section aria-label="Devoluciones del asesor" className="space-y-6">
       <ReturnsList title="Mis devoluciones" view="mias" detailed={false} statuses={["PENDIENTE", "EN_GESTION"]} actionLabel="Gestionar" onOpen={id => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(id)}`)} refreshKey={refreshKey} />
-      <ReturnsList title="Resueltas" view="gestionadas" detailed={false} statuses={["REENVIADA", "ACEPTADA", "CERRADA"]} actionLabel="Consultar" onOpen={setSelected} refreshKey={refreshKey} />
+      <ReturnsList title="Resueltas" view="gestionadas" detailed={false} statuses={["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"]} actionLabel="Consultar" onOpen={setSelected} refreshKey={refreshKey} />
       <AdvisorDetailDialog id={selected} onClose={() => setSelected(null)} onChanged={refresh} />
     </section>
   );

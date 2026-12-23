@@ -188,29 +188,12 @@ async def test_event_lifecycle_and_recipient_isolation(client, world, billing_db
         await client.post(f"{RETURNS}/{return_id}/resend", headers=world["adv"])
     ).status_code == 200
     url = f"{RETURNS}/{return_id}"
-    before = (await client.get(url, headers=world["aux"])).json()
-    history = (await client.get(url + "/history", headers=world["aux"])).json()
-    counts = (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json()
-    notices = (await client.get(NOTICES, headers=world["adv"])).json()
-    events = await broker.replay(billing_db, sub, cursor)
-    denied = await client.post(url + "/accept", headers=world["aux"])
-    assert denied.status_code == 403
-    assert denied.json() == {"detail": "No puede revisar una devolución que usted registró."}
-    assert (await client.get(url, headers=world["aux"])).json() == before
-    assert (await client.get(url + "/history", headers=world["aux"])).json() == history
-    assert (await client.get(f"{RETURNS}/counts", headers=world["aux"])).json() == counts
-    assert (await client.get(NOTICES, headers=world["adv"])).json() == notices
-    assert await broker.replay(billing_db, sub, cursor) == events
-    # The reviewer also holds facturacion.devoluciones.crear, but is not the creator.
-    accepted = await client.post(url + "/accept", headers=world["reviewer"])
+    accepted = await client.post(url + "/accept", headers=world["aux"])
     assert accepted.status_code == 200, accepted.text
-    assert (
-        await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
-    ).status_code == 200
     later = await broker.replay(billing_db, sub, cursor)
     assert [r["tipo"] for r in later] == [
         "return.updated", "return.resent", "notification.created",
-        "return.accepted", "return.closed"
+        "return.accepted"
     ]
     for row in initial + later:
         assert set(row["datos"]) == {
@@ -340,13 +323,13 @@ async def test_new_cycle_and_failed_create_event_sets(client, world, billing_db,
     new_id = result.json()["id"]
     rows = await broker.replay(billing_db, advisor, before)
     assert [r["tipo"] for r in rows] == [
-        "return.closed"
+        "return.replaced"
     ]
     assert [r["datos"]["id_devolucion"] for r in rows] == [return_id]
     assert [r["datos"]["ciclo"] for r in rows] == [1]
     assert await broker.replay(billing_db, creator, before) == []
     assert [r["tipo"] for r in await broker.replay(billing_db, auxiliary, before)] == [
-        "return.created", "return.closed"
+        "return.created", "return.replaced"
     ]
     cursor = (await broker.replay(billing_db, auxiliary, before))[-1]["id"]
     approved = await client.post(f"{RETURNS}/{new_id}/approve", headers=world["reviewer"])
@@ -502,7 +485,7 @@ async def test_resource_change_live_replay_and_rollback(client, world, billing_d
         "return.approved"
     ]
     await complete_cycle(client, world, return_id)
-    for operation, actor in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
+    for operation, actor in (("resend", "adv"), ("accept", "reviewer")):
         cursor = (await billing_db.execute(text(
             "SELECT max(id) FROM billing.eventos_tiempo_real"
         ))).scalar_one()

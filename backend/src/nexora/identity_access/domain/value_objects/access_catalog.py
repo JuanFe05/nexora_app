@@ -11,8 +11,6 @@ from enum import StrEnum
 
 class SystemRole(StrEnum):
     ADMINISTRADOR = "ADMINISTRADOR"
-    ESTADISTICA = "ESTADISTICA"
-    FACTURACION = "FACTURACION"
     COOR_ESTADISTICA = "COOR_ESTADISTICA"
     AUX_ESTADISTICA = "AUX_ESTADISTICA"
     COOR_FACTURACION = "COOR_FACTURACION"
@@ -38,8 +36,6 @@ class PermissionSpec:
 
 SYSTEM_ROLES: tuple[RoleSpec, ...] = (
     RoleSpec(SystemRole.ADMINISTRADOR, "Administrador", "Gestion total de identidad y acceso"),
-    RoleSpec(SystemRole.ESTADISTICA, "Estadistica", "Consulta y analisis estadistico"),
-    RoleSpec(SystemRole.FACTURACION, "Facturacion", "Gestion de facturacion"),
     RoleSpec(
         SystemRole.COOR_ESTADISTICA, "Coordinador de estadistica", "Coordinacion de estadistica"
     ),
@@ -143,6 +139,9 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("devoluciones.editar", "Editar motivos y observaciones durante la preauditoria"),
     _facturacion("devoluciones.aprobar", "Aprobar devoluciones en preauditoria"),
     _facturacion("devoluciones.cancelar", "Cancelar devoluciones en preauditoria"),
+    _facturacion(
+        "devoluciones.trazabilidad", "Consultar la trazabilidad e historial de devoluciones"
+    ),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
     *(
         _facturacion(f"catalogos.{key}.ver", f"Consultar {label}")
@@ -167,8 +166,15 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "facturacion.devoluciones.editar",
         "facturacion.devoluciones.aprobar",
         "facturacion.devoluciones.cancelar",
+        "facturacion.devoluciones.trazabilidad",
     ),
-    SystemRole.AUX_FACTURACION: ("facturacion.devoluciones.crear",),
-    SystemRole.COOR_ASESORES: ("facturacion.devoluciones.corregir",),
+    SystemRole.AUX_FACTURACION: (
+        "facturacion.devoluciones.crear",
+        "facturacion.devoluciones.trazabilidad",
+    ),
+    SystemRole.COOR_ASESORES: (
+        "facturacion.devoluciones.corregir",
+        "facturacion.devoluciones.trazabilidad",
+    ),
     SystemRole.AUX_ASESORES: ("facturacion.devoluciones.corregir",),
 }

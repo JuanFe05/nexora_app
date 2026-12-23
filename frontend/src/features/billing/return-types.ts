@@ -1,6 +1,6 @@
 import type { RecordKind, SupportTypeCode } from "./support-types";
 
-export type ReturnStatus = "PENDIENTE" | "EN_GESTION" | "REENVIADA" | "ACEPTADA" | "CERRADA";
+export type ReturnStatus = "PENDIENTE" | "EN_GESTION" | "REENVIADA" | "ACEPTADA" | "REEMPLAZADA" | "CANCELADA";
 export type ReturnReviewStatus = "PENDIENTE_REVISION" | "APROBADA" | "CANCELADA";
 export const RETURN_REVIEW_LABELS: Record<ReturnReviewStatus, string> = { PENDIENTE_REVISION: "Pendiente de revisión", APROBADA: "Aprobada", CANCELADA: "Cancelada" };
 export type ReturnView = "creadas" | "mias" | "gestionadas";
@@ -13,7 +13,8 @@ export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {
   EN_GESTION: "En gestión",
   REENVIADA: "Reenviada",
   ACEPTADA: "Aceptada",
-  CERRADA: "Cerrada",
+  REEMPLAZADA: "Reemplazada",
+  CANCELADA: "Cancelada",
 };
 
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {

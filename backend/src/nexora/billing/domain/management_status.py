@@ -60,7 +60,8 @@ _RETURN_CYCLE_DISPLAY = {
     "EN_GESTION": "Devuelto",
     "REENVIADA": "Pendiente de revisión",
     "ACEPTADA": "Entregado",
-    "CERRADA": "Entregado",
+    "REEMPLAZADA": "Entregado",
+    "CANCELADA": "Entregado",
 }
 
 

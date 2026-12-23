@@ -49,7 +49,7 @@ def test_advisor_views_use_assignment_uuid(view):
 
 @pytest.mark.parametrize("view,statuses", [
     ("mias", ("PENDIENTE", "EN_GESTION")),
-    ("gestionadas", ("REENVIADA", "ACEPTADA", "CERRADA")),
+    ("gestionadas", ("REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA")),
 ])
 @pytest.mark.parametrize("creator_param", ["creada_por", "created_by"])
 async def test_advisor_creator_filter_preserves_view(monkeypatch, view, statuses, creator_param):
@@ -118,17 +118,15 @@ async def test_facturador_mias_ignores_other_creator(monkeypatch, creator_param)
     assert f"id_usuario_crea = '{user}' OR" in sql
 
 
-async def test_creator_cannot_accept_without_mutation():
+async def test_creator_can_accept_resent_return():
     user = uuid4()
-    row = SimpleNamespace(id=uuid4(), created_by=user, status="REENVIADA")
-    repo = SimpleNamespace(get=AsyncMock(return_value=row), documents=AsyncMock(return_value=[]))
+    row = SimpleNamespace(id=uuid4(), created_by=user, assigned_to=uuid4(), status="REENVIADA")
+    repo = SimpleNamespace(get=AsyncMock(return_value=row), documents=AsyncMock(return_value=[]),
+                           event=lambda *a, **k: None, notify=AsyncMock(), realtime=AsyncMock(),
+                           flush=AsyncMock())
     service = ReturnService(repo, None, storage=None, root=None, max_bytes=1024, now=datetime.now)
-    with pytest.raises(ReturnError) as exc:
-        await service.accept(row.id, user)
-    assert (exc.value.status, exc.value.message) == (
-        403, "No puede revisar una devolución que usted registró.")
-    assert row.status == "REENVIADA"
-    repo.documents.assert_not_awaited()
+    await service.accept(row.id, user)
+    assert row.status == "ACEPTADA"
 
 
 async def test_other_advisor_cannot_load():
@@ -188,7 +186,7 @@ async def test_counts_scopes_match_principal(monkeypatch, auxiliar):
         assert scope.only_assigned_to == (None if auxiliar else user)
 
 
-@pytest.mark.parametrize("status", ["REENVIADA", "ACEPTADA", "CERRADA"])
+@pytest.mark.parametrize("status", ["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"])
 async def test_start_management_wrong_state_does_not_mutate(status):
     user = uuid4()
     row = SimpleNamespace(id=uuid4(), assigned_to=user, review_status="APROBADA", status=status)

@@ -7,11 +7,12 @@ usuario; el backend repite todas las validaciones.
 
 | Permiso | Quién | Qué permite |
 |---|---|---|
-| `facturacion.devoluciones.crear` | Auxiliar de facturación (`AUX_FACTURACION`) | Consultar registros, crear devoluciones, revisar, aceptar, registrar nueva devolución, cerrar, ver historial. |
+| `facturacion.devoluciones.crear` | Auxiliar de facturación (`AUX_FACTURACION`) | Consultar registros, crear devoluciones, revisar, aceptar, registrar nueva devolución, ver historial. |
 | `facturacion.devoluciones.gestionar` | Autorización explícita | Ver todas las devoluciones, listas, contadores y detalles; no concede acciones de escritura. |
 | `facturacion.devoluciones.preauditar` | Revisor | Consultar devoluciones creadas e historial; las acciones requieren sus permisos específicos. |
 | `facturacion.devoluciones.reasignar` | Administradores o autorización explícita | Consultar asesores elegibles y reasignar devoluciones editables (requiere también crear para editar). |
 | `facturacion.devoluciones.corregir` | Asesores (`COOR_ASESORES`, `AUX_ASESORES`) | Ver solo las devoluciones asignadas, reemplazar los soportes devueltos y reenviarlos. |
+| `facturacion.devoluciones.trazabilidad` | `COOR_FACTURACION`, `AUX_FACTURACION`, `COOR_ASESORES`, administradores; **no** `AUX_ASESORES` | Ver la «Trazabilidad del proceso» (eventos) y el historial completo. Sin él, el detalle devuelve `eventos: []` y `GET /{id}/history` responde 403. |
 
 Los usuarios sin el rol por defecto reciben el permiso como excepción individual (`permiso_usuario`).
 El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaciones originales.
@@ -43,7 +44,7 @@ Consultar aplica los filtros; Limpiar los reinicia. Las tablas usan paginación 
 registros inicialmente y tamaños 10/25/50/100.
 
 Los contadores reales provienen de `GET /billing/returns/counts` y se actualizan junto con las
-listas tras crear, reenviar, aceptar, cerrar o registrar una nueva devolución. Resueltas permite
+listas tras crear, reenviar, aceptar o registrar una nueva devolución. Resueltas permite
 filtrar por asesor (`GET /billing/returns/advisors`); quienes tienen ambos permisos también pueden
 hacerlo en Mis devoluciones y Resueltas. El administrador consulta todos los responsables;
 los asesores siguen restringidos a sus asignaciones. Resueltas consulta el detalle existente
@@ -69,8 +70,8 @@ La devolución es **general**: pertenece a la admisión o transacción completa,
    La ruta anterior por documento (`/documents/{doc}/file`) se mantiene para devoluciones históricas.
 5. `/resend` exige al menos un documento corregido y reenvía solo los corregidos; el soporte vigente del
    registro apunta a la nueva versión (queda en el historial de envíos) y el auxiliar recibe una notificación.
-6. El auxiliar acepta (`/accept`, luego `/close`) o registra una nueva devolución general (`/new-return`
-   con `{motivos[], observacion}`), que cierra el ciclo actual y abre el siguiente conservando el historial.
+6. El auxiliar acepta (`/accept`, estado final) o registra una nueva devolución general (`/new-return`
+   con `{motivos[], observacion}`), que deja el ciclo actual `REEMPLAZADA` y abre el siguiente conservando el historial.
 
 ## Additional documents and detail fields
 
@@ -124,7 +125,7 @@ La misma transacción publica `return.updated` para creador, asesor actual, ante
 
 ## Estados
 
-`PENDIENTE` → `EN_GESTION` (inicio de gestión o primera corrección) → `REENVIADA` → `ACEPTADA` → `CERRADA`. Son propios de la
+`PENDIENTE` → `EN_GESTION` (inicio de gestión o primera corrección) → `REENVIADA` → `ACEPTADA`. Estados terminales: `ACEPTADA`, `REEMPLAZADA` (nueva devolución) y `CANCELADA` (preauditoría); no existe el estado `CERRADA` ni el endpoint `/close`. Son propios de la
 devolución: no modifican el estado de gestión del registro ni los estados de origen de SQL Server.
 
 ## Persistencia (migraciones `0016_billing_returns` y `0018_billing_general_returns`)
@@ -191,8 +192,7 @@ recibe eventos destinados a otro usuario ni eventos de ese alcance si no tiene d
 | Primera corrección (`PENDIENTE` → `EN_GESTION`) | Creador, asesor y alcance `AUXILIAR`: `return.updated`. No crea otra notificación. |
 | Reenviar | Creador: `notification.created`, `return.resent`. Asesor y alcance `AUXILIAR`: `return.resent`. |
 | Aceptar | Asesor: `notification.created`, `return.accepted`. Creador y alcance `AUXILIAR`: `return.accepted`. |
-| Nueva devolución tras revisión | Ciclo nuevo: asesor recibe `notification.created` y `return.created`; creador y alcance `AUXILIAR` reciben `return.created`. Ciclo anterior: asesor y alcance `AUXILIAR` reciben `return.closed`. |
-| Cerrar | Asesor, creador y alcance `AUXILIAR`: `return.closed`. |
+| Nueva devolución tras revisión | Ciclo nuevo: asesor recibe `notification.created` y `return.created`; creador y alcance `AUXILIAR` reciben `return.created`. Ciclo anterior: asesor y alcance `AUXILIAR` reciben `return.replaced`. |
 | Marcar aviso como leído o todos como leídos | Solo ese usuario: `notification.read`, para sincronizar sus demás sesiones. |
 
 El JSON de todos los eventos contiene `tipo`, `id_devolucion`, `ciclo`, `tipo_registro`
@@ -278,10 +278,9 @@ return.updated para creador, responsable y alcance AUXILIAR. Devuelve 200 con
 devuelven 409; los ciclos no aprobados o ajenos devuelven 404.
 
 Resueltas conserva la clave API `gestionadas`: ciclos aprobados REENVIADA,
-ACEPTADA o CERRADA, más CANCELADA solo para usuarios con capacidad auxiliar.
+ACEPTADA o REEMPLAZADA, más CANCELADA solo para usuarios con capacidad auxiliar.
 Los asesores nunca ven ciclos cancelados. La vista `historial` se eliminó
 (422); no aparece en contadores. Los diálogos y rutas /history permanecen.
 
-Cancelar deja revisión CANCELADA y estado CERRADA; el Radicador muestra
-**Entregado**. La migración 0027 cierra los ciclos CANCELADA que aún estaban
-PENDIENTE sin modificar eventos ni notificaciones.
+Cancelar deja revisión CANCELADA y estado CANCELADA; el Radicador muestra
+**Entregado**. La migración 0030 elimina `CERRADA`: las filas históricas pasan a CANCELADA (canceladas), REEMPLAZADA (resultado NUEVA_DEVOLUCION) o ACEPTADA (resto), sin modificar eventos ni notificaciones.

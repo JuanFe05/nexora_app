@@ -331,7 +331,7 @@ class ReturnModel(_Audit, Base):
     __table_args__ = (
         CheckConstraint("tipo_registro IN ('ADMISION','TRANSACCION')", name="tipo_registro"),
         CheckConstraint(
-            "estado IN ('PENDIENTE','EN_GESTION','REENVIADA','ACEPTADA','CERRADA')", name="estado"
+            "estado IN ('PENDIENTE','EN_GESTION','REENVIADA','ACEPTADA','REEMPLAZADA','CANCELADA')", name="estado"
         ),
         CheckConstraint(
             "estado_revision IN ('PENDIENTE_REVISION','APROBADA','CANCELADA')",

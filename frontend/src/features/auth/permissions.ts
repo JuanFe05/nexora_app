@@ -38,6 +38,7 @@ export const PERMISSIONS = {
   facturacionDevolucionesCancelar: "facturacion.devoluciones.cancelar",
   facturacionDevolucionesCrear: "facturacion.devoluciones.crear",
   facturacionDevolucionesCorregir: "facturacion.devoluciones.corregir",
+  facturacionDevolucionesTrazabilidad: "facturacion.devoluciones.trazabilidad",
   facturacionSyncManual: "facturacion.sync.manual",
   facturacionCatalogosAdmisionesVer: "facturacion.catalogos.admisiones.ver",
   facturacionCatalogosTransaccionesVer: "facturacion.catalogos.transacciones.ver",

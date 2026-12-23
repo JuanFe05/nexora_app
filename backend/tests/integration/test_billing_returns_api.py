@@ -171,6 +171,9 @@ async def test_creator_mask_assigned_advisor(client, world, surface):
             "history": f"{RETURNS}/{return_id}/history", "notifications": NOTICES}[surface]
     response = await client.get(path, headers=world["adv"],
                                 params={"vista": "mias"} if surface == "list" else {})
+    if surface == "history":  # AUX_ASESORES has no traceability permission by default
+        assert response.status_code == 403
+        return
     assert response.status_code == 200
     data = response.json()
     rows = data["items"] if surface in ("list", "notifications") else data if surface == "history" else [data]
@@ -185,7 +188,7 @@ async def test_creator_mask_assigned_advisor(client, world, surface):
         if surface == "detail":
             assert data["es_propia"] is False
             assert data["bloqueada_para_creador"] is False
-            assert data["eventos"] and data["eventos"][0]["usuario"]
+            assert data["eventos"] == []  # traceability needs its own permission
 
 
 async def test_creator_mask_mixed_role_preserves_payloads(client, world, billing_db):
@@ -315,7 +318,7 @@ async def test_existing_additional_document_keeps_versions(client, world, admin)
     sent = await upload(client, world, first_id, {"tipo_soporte": "OTROS"}, pdf("old-extra"))
     assert sent.status_code == 201, sent.text
     await complete_cycle(client, world, first_id)
-    for action, actor in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
+    for action, actor in (("resend", "adv"), ("accept", "reviewer")):
         result = await client.post(f"{RETURNS}/{first_id}/{action}", headers=world[actor])
         assert result.status_code == 200, result.text
     return_id = await create(client, world)
@@ -499,7 +502,7 @@ async def test_edit_in_management_preserves_versions_and_complete_audit(client, 
 
 async def test_edit_finalized_return(client, world):
     return_id = await _flow_to_resent(client, world)
-    for action in (None, "accept", "close"):
+    for action in (None, "accept"):
         if action:
             assert (
                 await client.post(f"{RETURNS}/{return_id}/{action}", headers=world["reviewer"])
@@ -611,7 +614,7 @@ async def test_permissions(client, world):
     return_id = await create(client, world)
     adv, other, aux = world["adv"], world["other"], world["aux"]
     assert (await client.post(RETURNS, headers=adv, json=create_body(world))).status_code == 403
-    for suffix in ("", "/history", "/folder-files/x.pdf",
+    for suffix in ("", "/folder-files/x.pdf",
                    f"/original-files/{world['by_type']['HEV']}",
                    "/files/00000000-0000-0000-0000-000000000001"):
         denied = await client.get(f"{RETURNS}/{return_id}{suffix}", headers=other)
@@ -690,23 +693,19 @@ async def _flow_to_resent(client, world, types=("HEV", "CRC")):
     return return_id
 
 
-async def test_accept_then_close(client, world):
+async def test_accept_is_final(client, world):
     return_id = await _flow_to_resent(client, world)
     assert (
         await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
-    ).status_code == 409
-    before = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
-    denied = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
-    assert denied.status_code == 403
-    assert denied.json() == {"detail": "No puede revisar una devolución que usted registró."}
-    assert (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json() == before
-    accepted = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["reviewer"])
+    ).status_code in (404, 405)
+    accepted = await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
+    assert accepted.status_code == 200, accepted.text
     assert accepted.json()["estado"] == "ACEPTADA"
     assert (
-        await client.post(f"{RETURNS}/{return_id}/accept", headers=world["reviewer"])
+        await client.post(f"{RETURNS}/{return_id}/accept", headers=world["aux"])
     ).status_code == 409
-    closed = await client.post(f"{RETURNS}/{return_id}/close", headers=world["aux"])
-    assert closed.json()["estado"] == "CERRADA"
+    final = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
+    assert final["estado"] == "ACEPTADA"
     history = (
         await client.get(RETURNS, headers=world["aux"], params={"vista": "gestionadas"})
     ).json()
@@ -746,10 +745,10 @@ async def test_new_return_keeps_full_history(client, world):
     assert ((await client.post(f"{RETURNS}/{new_id}/approve", headers=world["reviewer"])
         ).status_code == 200)
     old = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
-    assert old["estado"] == "CERRADA" and old["resultado_revision"] == "NUEVA_DEVOLUCION"
+    assert old["estado"] == "REEMPLAZADA" and old["resultado_revision"] == "NUEVA_DEVOLUCION"
     rejected = {d["tipo_soporte"]: d["estado"] for d in old["documentos"]}
     assert rejected == dict.fromkeys(("LDP", "CRC", "HEV", "PDX", "TAP"), "RECHAZADO")
-    chain = (await client.get(f"{RETURNS}/{new_id}/history", headers=world["adv"])).json()
+    chain = (await client.get(f"{RETURNS}/{new_id}/history", headers=world["aux"])).json()
     assert [c["ciclo"] for c in chain] == [1, 2]
     assert chain[1]["documentos"] == []
     assert chain[0]["observacion"] == "Soportes ilegibles"
@@ -829,7 +828,7 @@ async def test_same_support_can_be_corrected_in_a_later_cycle(client, world):
     response = await upload(client, world, first, document, pdf("cycle-one"))
     assert response.status_code == 201, response.text
     await complete_cycle(client, world, first)
-    for action, who in (("resend", "adv"), ("accept", "reviewer"), ("close", "aux")):
+    for action, who in (("resend", "adv"), ("accept", "reviewer")):
         response = await client.post(f"{RETURNS}/{first}/{action}", headers=world[who])
         assert response.status_code in (200, 204), response.text
     second = await create(client, world)
@@ -894,8 +893,6 @@ async def test_radicador_management_status_follows_the_latest_return_cycle(clien
     await client.post(f"{RETURNS}/{new_id}/resend", headers=world["adv"])
     await client.post(f"{RETURNS}/{new_id}/accept", headers=world["reviewer"])
     assert await shown() == "Entregado"  # accepted
-    await client.post(f"{RETURNS}/{new_id}/close", headers=world["aux"])
-    assert await shown() == "Entregado"
     assert before  # the stored management status is never rewritten by returns
 
 
@@ -967,7 +964,7 @@ async def test_negative_preaudit_decisions(client, world, admin, action, state, 
     notices = (await client.get(NOTICES, headers=world["aux"])).json()["items"]
     assert [n["tipo"] for n in notices] == [notice]
     assert notices[0]["mensaje"] == "Justificación"
-    assert detail["estado"] == "CERRADA"
+    assert detail["estado"] == "CANCELADA"
     assert await shown() == "Entregado"
     for view in ("mias", "gestionadas"):
         advisor_list = await client.get(RETURNS, headers=world["adv"], params={"vista": view})
@@ -1171,7 +1168,7 @@ async def test_radicador_shows_pendiente_devolucion_while_the_pre_audit_is_pendi
     cancelled = await client.post(f"{RETURNS}/{return_id}/cancel", headers=world["reviewer"],
                                   json={"observacion": "No era necesaria"})
     assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json()["estado"] == "CERRADA"
+    assert cancelled.json()["estado"] == "CANCELADA"
     assert await shown() == "Entregado"
     again = await client.post(RETURNS, headers=world["aux"], json=create_body(world))
     assert again.status_code == 201, again.text

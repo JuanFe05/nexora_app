@@ -16,7 +16,7 @@ export function AuxiliarReturns({ openId }: { openId: string | null }) {
     <section aria-label="Devoluciones del auxiliar de facturación" className="space-y-6">
       <ReturnsList title="Devoluciones creadas" view="creadas" detailed statuses={["PENDIENTE", "EN_GESTION", "REENVIADA"]} actionLabel="Consultar"
         onOpen={setSelected} onEdit={setEditing} refreshKey={refreshKey} actions={<Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button>} />
-      <ReturnsList title="Resueltas" view="gestionadas" detailed statuses={["REENVIADA", "ACEPTADA", "CERRADA"]} actionLabel="Consultar" onOpen={setSelected} refreshKey={refreshKey} />
+      <ReturnsList title="Resueltas" view="gestionadas" detailed statuses={["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"]} actionLabel="Consultar" onOpen={setSelected} refreshKey={refreshKey} />
       <AuxiliarCreateDialog open={creating || Boolean(editing)} editId={editing} onOpenChange={open => { setCreating(open); if (!open) setEditing(undefined); }} onCreated={refresh} />
       <AuxiliarDetailDialog id={selected} onClose={() => setSelected(null)} onChanged={refresh} />
     </section>

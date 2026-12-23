@@ -25,7 +25,8 @@ def test_invoice_never_overwrites_other_scenarios(code):
         ("EN_GESTION", "Devuelto"),
         ("REENVIADA", "Pendiente de revisión"),
         ("ACEPTADA", "Entregado"),
-        ("CERRADA", "Entregado"),
+        ("REEMPLAZADA", "Entregado"),
+        ("CANCELADA", "Entregado"),
     ],
 )
 @pytest.mark.parametrize("invoice", [None, "FE-1"])

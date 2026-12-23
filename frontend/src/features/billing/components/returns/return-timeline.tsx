@@ -6,10 +6,11 @@ import { ReturnStatusBadge } from "./return-status-badge";
 const labels: Record<string, string> = {
   CREADA: "Devolución creada", EN_GESTION: "Devolución en gestión",
   CORRECCION_CARGADA: "Corrección cargada", REENVIADA: "Soportes reenviados",
-  ACEPTADA: "Corrección aceptada", NUEVA_DEVOLUCION: "Nueva devolución registrada", CERRADA: "Devolución cerrada",
+  ACEPTADA: "Corrección aceptada", NUEVA_DEVOLUCION: "Nueva devolución registrada",
+  CERRADA: "Devolución cerrada (histórico)"
 };
 const statuses: Record<string, ReturnStatus | undefined> = {
-  CREADA: "PENDIENTE", EN_GESTION: "EN_GESTION", REENVIADA: "REENVIADA", ACEPTADA: "ACEPTADA", CERRADA: "CERRADA",
+  CREADA: "PENDIENTE", EN_GESTION: "EN_GESTION", REENVIADA: "REENVIADA", ACEPTADA: "ACEPTADA"
 };
 
 /** Displays only recorded events, without synthesizing workflow steps. */

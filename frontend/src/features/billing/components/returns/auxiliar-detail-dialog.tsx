@@ -9,11 +9,13 @@ import { ReturnReasonsPicker } from "./auxiliar-create-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { useToast } from "@/components/shared/toast/use-toast";
-import { acceptReturn, closeReturn, listReturnReasons, newReturn } from "../../api/returns-api";
+import { acceptReturn, listReturnReasons, newReturn } from "../../api/returns-api";
 import { errorMessage } from "../../sync-format";
 import { EventTimeline } from "./return-detail-body";
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
+import { PERMISSIONS } from "@/features/auth/permissions";
+import { useAuth } from "@/features/auth/use-auth";
 
 type Props = { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void };
 
@@ -23,6 +25,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeAll = () => { setHistoryOpen(false); onClose(); };
   const { detail, cycles, error, loading, reload, loadHistory, view } = useReturnDetail(id);
+  const canTrace = useAuth().hasPermission(PERMISSIONS.facturacionDevolucionesTrazabilidad);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -62,7 +65,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
               {detail.estado === "REENVIADA" && !rejecting && (
                 <>
                   <Button size="lg" type="button" variant="outline" disabled={busy || readOnly} onClick={() => setRejecting(true)}><Plus aria-hidden="true" />Nueva devolución</Button>
-                  <Button size="lg" type="button" disabled={busy || readOnly || detail.es_propia} onClick={() => { if (!detail.es_propia) void run(() => acceptReturn(detail.id), "La corrección fue aceptada."); }}><Check aria-hidden="true" />Aceptar corrección</Button>
+                  <Button size="lg" type="button" disabled={busy || readOnly} onClick={() => { void run(() => acceptReturn(detail.id), "La corrección fue aceptada."); }}><Check aria-hidden="true" />Aceptar corrección</Button>
                 </>
               )}
               {detail.estado === "REENVIADA" && rejecting && (
@@ -74,18 +77,15 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
                   </Button>
                 </>
               )}
-              {detail.estado === "ACEPTADA" && (
-                <Button size="lg" type="button" disabled={busy || readOnly} onClick={() => run(() => closeReturn(detail.id), "La devolución fue cerrada.")}><Check aria-hidden="true" />Cerrar devolución</Button>
-              )}
 </div>}>
         {loading && !detail && <p>Cargando…</p>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         {detail && (
           <>
             <DetailDialogSections detail={detail} />
-            <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
+            {canTrace && <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
               <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}><History aria-hidden="true" />Historial completo</Button>
-            </Section>
+            </Section>}
             {rejecting && (
               <Section title="Motivos de devolución">
                 <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} />
@@ -93,7 +93,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
               </Section>
             )}
             {actionError && <InlineAlert variant="error">{actionError}</InlineAlert>}
-            {(readOnly || detail.es_propia) && <InlineAlert variant="info">{detail.es_propia ? "No puedes gestionar una devolución que creaste" : "Mis devoluciones es de solo lectura."}</InlineAlert>}
+            {readOnly && <InlineAlert variant="info">Mis devoluciones es de solo lectura.</InlineAlert>}
           </>
         )}
     </ReturnDialogShell>

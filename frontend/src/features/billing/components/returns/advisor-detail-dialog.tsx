@@ -10,6 +10,8 @@ import { InlineAlert } from "@/components/shared/inline-alert";
 import { EventTimeline } from "./return-detail-body";
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
+import { PERMISSIONS } from "@/features/auth/permissions";
+import { useAuth } from "@/features/auth/use-auth";
 
 type Props = { id: string | null; onClose: () => void; onChanged: () => void };
 
@@ -19,6 +21,7 @@ export function AdvisorDetailDialog({ id, onClose }: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeAll = () => { setHistoryOpen(false); onClose(); };
   const { detail, cycles, error, loading, loadHistory, view } = useReturnDetail(id);
+  const canTrace = useAuth().hasPermission(PERMISSIONS.facturacionDevolucionesTrazabilidad);
   const editable = detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION";
 
   return (
@@ -31,11 +34,10 @@ export function AdvisorDetailDialog({ id, onClose }: Props) {
         {detail && (
           <>
             <DetailDialogSections detail={detail} />
-            <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
-            <div className="flex flex-wrap items-center gap-4">
+            {canTrace && <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
               <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}><History aria-hidden="true" />Historial completo</Button>
-              {!editable && <InlineAlert variant="info">Esta devolución ya no admite cambios.</InlineAlert>}
-            </div></Section>
+            </Section>}
+            {!editable && <InlineAlert variant="info">Esta devolución ya no admite cambios.</InlineAlert>}
           </>
         )}
     </ReturnDialogShell>

@@ -1,6 +1,6 @@
 """Use cases of documentary returns: create, correct, resend, review and trace.
 
-Statuses belong to the return (PENDIENTE, EN_GESTION, REENVIADA, ACEPTADA, CERRADA) and never
+Statuses belong to the return (PENDIENTE, EN_GESTION, REENVIADA, ACEPTADA, REEMPLAZADA, CANCELADA) and never
 touch the management status of the record or the synchronized source data. Every stored file
 version is kept: a correction is written under a new, versioned name and never overwrites.
 """
@@ -267,7 +267,7 @@ class ReturnService:
         if not note:
             raise ReturnError(422, "Las observaciones son obligatorias.")
         row.review_status = state
-        row.status = "CERRADA"
+        row.status = "CANCELADA"
         self._repo.event(row.id, state, user_id, note)
         await self._repo.flush()
         title = "Devolución cancelada"
@@ -807,7 +807,6 @@ class ReturnService:
             {
                 "REENVIADA": "return.resent",
                 "ACEPTADA": "return.accepted",
-                "CERRADA": "return.closed",
             }[ret.status],
             [ret.created_by, ret.assigned_to],
         )
@@ -817,8 +816,6 @@ class ReturnService:
     # ----------------------------------------------------------------- review
     async def accept(self, return_id: UUID, user_id: UUID) -> Any:
         ret = await self._load(return_id, user_id, advisor=False, lock=True)
-        if ret.created_by == user_id:
-            raise ReturnError(403, "No puede revisar una devolución que usted registró.")
         if ret.status != "REENVIADA":
             raise ReturnError(409, "Solo se pueden aceptar devoluciones reenviadas.")
         for doc in await self._repo.documents(return_id):
@@ -840,27 +837,6 @@ class ReturnService:
             {
                 "REENVIADA": "return.resent",
                 "ACEPTADA": "return.accepted",
-                "CERRADA": "return.closed",
-            }[ret.status],
-            [ret.created_by, ret.assigned_to],
-        )
-        await self._repo.flush()
-        return ret
-
-    async def close(self, return_id: UUID, user_id: UUID) -> Any:
-        ret = await self._load(return_id, user_id, advisor=False, lock=True)
-        if ret.status != "ACEPTADA":
-            raise ReturnError(409, "Solo se pueden cerrar devoluciones aceptadas.")
-        ret.status = "CERRADA"
-        ret.closed_at = self._now()
-        ret.closed_by = user_id
-        self._repo.event(ret.id, "CERRADA", user_id)
-        await self._repo.realtime(
-            ret,
-            {
-                "REENVIADA": "return.resent",
-                "ACEPTADA": "return.accepted",
-                "CERRADA": "return.closed",
             }[ret.status],
             [ret.created_by, ret.assigned_to],
         )
@@ -874,7 +850,7 @@ class ReturnService:
         reason_ids: Sequence[UUID],
         user_id: UUID,
     ) -> Any:
-        """Close the reviewed cycle without changing its original reasons."""
+        """Replace the reviewed cycle with a new one without changing its original reasons."""
         general = _text(general_reason, "La observación general")
         await self._validate_reasons(reason_ids)
         ret = await self._load(return_id, user_id, advisor=False, lock=True)
@@ -884,7 +860,7 @@ class ReturnService:
             if doc.status == "CORREGIDO":
                 doc.status = "RECHAZADO"
         now = self._now()
-        ret.status = "CERRADA"
+        ret.status = "REEMPLAZADA"
         ret.review_result = "NUEVA_DEVOLUCION"
         ret.reviewed_at = ret.closed_at = now
         ret.reviewed_by = ret.closed_by = user_id
@@ -893,7 +869,7 @@ class ReturnService:
         nxt = await self.create(
             KIND_BY_RECORD_TYPE[ret.record_type], ret.record_id, general, reason_ids, user_id
         )
-        await self._repo.realtime(ret, "return.closed", [ret.assigned_to])
+        await self._repo.realtime(ret, "return.replaced", [ret.assigned_to])
         return nxt
 
     # ---------------------------------------------------------------- reading

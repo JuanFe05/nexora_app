@@ -17,7 +17,7 @@ def display_code(stored, invoice, source, cycle, transaction: bool):
     rules = [
         (cycle.in_(['PENDIENTE', 'EN_GESTION']), 'DEVUELTO'),
         (cycle == 'REENVIADA', 'PENDIENTE_REVISION'),
-        (cycle.in_(['ACEPTADA', 'CERRADA']), 'ENTREGADO'),
+        (cycle.in_(['ACEPTADA', 'REEMPLAZADA', 'CANCELADA']), 'ENTREGADO'),
         (cycle == 'PENDIENTE_REVISION', 'PENDIENTE_DEVOLUCION'),
     ]
     if transaction:
@@ -33,7 +33,7 @@ def latest_return(model):
     """One lateral row: cancelled newest cycles mask older approved cycles."""
     return (
         select(case(
-            (ReturnModel.review_status == 'CANCELADA', 'CERRADA'),
+            (ReturnModel.review_status == 'CANCELADA', 'CANCELADA'),
             (ReturnModel.review_status == 'APROBADA', ReturnModel.status),
             (ReturnModel.review_status == 'PENDIENTE_REVISION', 'PENDIENTE_REVISION'),
             else_=None,

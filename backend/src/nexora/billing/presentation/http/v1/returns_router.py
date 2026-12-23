@@ -35,6 +35,7 @@ CREATE = "facturacion.devoluciones.crear"
 MANAGE = "facturacion.devoluciones.gestionar"
 CORRECT = "facturacion.devoluciones.corregir"
 REASSIGN = "facturacion.devoluciones.reasignar"
+TRACE = "facturacion.devoluciones.trazabilidad"
 _AUXILIAR_VIEWS = {"creadas", "gestionadas"}
 _ADVISOR_VIEWS = {"mias", "gestionadas"}
 Anyone = Annotated[
@@ -42,6 +43,7 @@ Anyone = Annotated[
 ]
 Auxiliar = Annotated[AuthenticatedPrincipal, Depends(require_permission(CREATE))]
 Advisor = Annotated[AuthenticatedPrincipal, Depends(require_permission(CORRECT))]
+Tracer = Annotated[AuthenticatedPrincipal, Depends(require_permission(TRACE))]
 
 
 class NewReturnIn(BaseModel):
@@ -159,6 +161,13 @@ def _mask_creator(payload: dict[str, Any], principal: AuthenticatedPrincipal) ->
     if "AUX_ASESORES" in principal.roles:
         return {**payload, "creada_por": None, "creada_por_id": None, "id_creador": None}
     return payload
+
+
+def _hide_trace(payload: dict[str, Any], principal: AuthenticatedPrincipal) -> dict[str, Any]:
+    """Drop the process events unless the caller holds the traceability permission."""
+    if principal.has_permission(TRACE):
+        return payload
+    return {**payload, "eventos": []}
 
 
 @returns_router.get("/reasons", summary="Motivos de devolución activos")
@@ -343,7 +352,7 @@ async def detail(return_id: UUID, service: ReadServiceDep, principal: Anyone) ->
             and result["estado_revision"] == "APROBADA" and not result["bloqueada_para_creador"]
         )
         result["puede_reasignar"] = result["puede_editar"] and principal.has_permission(REASSIGN)
-        return _plain(_mask_creator(result, principal))
+        return _plain(_hide_trace(_mask_creator(result, principal), principal))
     except ReturnError as error:
         raise _fail(error) from None
 
@@ -383,7 +392,7 @@ async def folder_file(
 
 
 @returns_router.get("/{return_id}/history", summary="Todos los ciclos del registro")
-async def history(return_id: UUID, service: ReadServiceDep, principal: Anyone) -> list[Any]:
+async def history(return_id: UUID, service: ReadServiceDep, principal: Tracer) -> list[Any]:
     try:
         cycles = await service.history(
             return_id, principal.user.id, advisor=_is_advisor(principal)
@@ -512,13 +521,6 @@ async def accept(
     return_id: UUID, service: ServiceDep, session: SessionDep, principal: Auxiliar
 ) -> dict[str, str]:
     return await _action(session, service.accept(return_id, principal.user.id))
-
-
-@returns_router.post("/{return_id}/close", summary="Cerrar una devolución aceptada")
-async def close(
-    return_id: UUID, service: ServiceDep, session: SessionDep, principal: Auxiliar
-) -> dict[str, str]:
-    return await _action(session, service.close(return_id, principal.user.id))
 
 
 @returns_router.post("/{return_id}/new-return", summary="Registrar una nueva devolución")

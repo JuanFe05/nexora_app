@@ -29,7 +29,7 @@ async def test_review_without_metadata(method, state, kind):
     args = () if method == "approve" else (" Nota ",)
     assert await getattr(service, method)(row.id, reviewer, *args) is row
     assert row.review_status == state
-    assert row.status == ("PENDIENTE" if method == "approve" else "CERRADA")
+    assert row.status == ("PENDIENTE" if method == "approve" else "CANCELADA")
     assert set(vars(row)) == {"id", "created_by", "assigned_to", "record_type", "record_id",
                               "status", "review_status"}
     repo.event.assert_called_once_with(row.id, state, reviewer, *(('Nota',) if args else ()))

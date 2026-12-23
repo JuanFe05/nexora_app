@@ -7,7 +7,7 @@ export function ReturnReviewBadge({ status }: { status?: ReturnReviewStatus }) {
 }
 
 const VARIANTS: Record<ReturnStatus, ComponentProps<typeof Badge>["variant"]> = {
-  PENDIENTE: "warning", EN_GESTION: "info", REENVIADA: "info", ACEPTADA: "success", CERRADA: "neutral",
+  PENDIENTE: "warning", EN_GESTION: "info", REENVIADA: "info", ACEPTADA: "success", REEMPLAZADA: "neutral", CANCELADA: "neutral",
 };
 
 /** Status of a return; independent from the record's management and source statuses. */
