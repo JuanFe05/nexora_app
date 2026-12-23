@@ -13,11 +13,10 @@ import {
   type IconProps,
 } from "@/icons";
 import { PERMISSIONS, type PermissionCode } from "@/features/auth/permissions";
-import { BILLING_ALLOWED_ROLE, billingCatalogPath, billingCatalogs, billingReturns, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
+import { billingCatalogPath, billingCatalogs, billingReturns, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
 
 const billingCatalogAccess = {
   requiredPermission: PERMISSIONS.facturacionCatalogosVer,
-  requiredRole: BILLING_ALLOWED_ROLE,
 };
 
 export type NavigationItem = {
@@ -172,7 +171,6 @@ export const navigation: NavigationSection[] = [
           label: billingSync.title,
           path: billingSync.path,
           requiredPermission: PERMISSIONS.facturacionSincronizacionVer,
-          requiredRole: BILLING_ALLOWED_ROLE,
         }],
       },
     ],

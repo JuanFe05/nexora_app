@@ -142,18 +142,16 @@ describe("Facturación", () => {
     expect(await screen.findByRole("search", { name: "Consultar registro" })).toBeVisible();
   });
 
-  it.each(billingPages)("exige rol y permiso para %s", async (path) => {
-    auth.roles = ["COOR_FACTURACION"];
+  it.each(billingPages)("permite %s con el permiso aunque el usuario no sea administrador", async (path) => {
+    auth.roles = ["COOR_ESTADISTICA"];
     auth.permissions = billingPermissions;
     const router = mount(`/facturacion/${path}`);
-    expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/");
-    expect(router.state.historyAction).toBe("REPLACE");
-    expect(httpClient.get).not.toHaveBeenCalled();
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/facturacion/${path}`));
+    expect(screen.queryByRole("heading", { name: "Inicio" })).not.toBeInTheDocument();
   });
 
   it.each([["catalogos/empresas", billingPermissions[1]], ["sincronizacion", billingPermissions[0]]])(
-    "redirige al administrador sin el permiso correspondiente a %s", async (path, permission) => {
+    "redirige sin el permiso correspondiente a %s", async (path, permission) => {
       auth.roles = ["ADMINISTRADOR"];
       auth.permissions = [permission];
       const router = mount(`/facturacion/${path}`);

@@ -49,7 +49,7 @@ it("muestra los tres grupos de Facturación con Envío de Soportes navegable y s
 
 it("muestra Envío de Soportes a un asesor que solo tiene el permiso soportes.ver", () => {
   auth.roles = ["AUX_ASESORES"];
-  auth.permissions.push(...billingPermissions);
+  auth.permissions.push(billingPermissions[2]);
   mount();
   const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
   const groups = within(section).getAllByRole("button");
@@ -59,15 +59,20 @@ it("muestra Envío de Soportes a un asesor que solo tiene el permiso soportes.ve
 });
 
 it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
-  "oculta catálogos y sincronización de Facturación sin rol administrador: $roles", ({ roles }) => {
+  "muestra catálogos y sincronización de Facturación solo con el permiso, sin exigir rol: $roles", ({ roles }) => {
     auth.roles = roles;
     auth.permissions.push("facturacion.catalogos.ver", "facturacion.sincronizacion.ver");
     mount();
-    expect(screen.queryByRole("navigation", { name: "FACTURACIÓN" })).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "ESTADÍSTICA" })).toBeVisible();
-    expect(screen.getByRole("navigation", { name: "CONFIGURACIONES" })).toBeVisible();
+    const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
+    expect(within(section).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Catálogos", "Sincronización"]);
   },
 );
+
+it("oculta catálogos y sincronización de Facturación sin los permisos", () => {
+  auth.roles = ["ADMINISTRADOR"];
+  mount();
+  expect(screen.queryByRole("navigation", { name: "FACTURACIÓN" })).not.toBeInTheDocument();
+});
 
 it.each([
   { permissions: [], groups: [] },
