@@ -14,13 +14,13 @@ import { DocumentTextIcon } from "@/icons";
 import { useMemo, useState } from "react";
 import { useResourceSync } from "../../realtime/use-resource-sync";
 import { downloadBlob, type ExportColumn } from "@/lib/table-export";
-import { createBillingFetcher, deleteOwnCatalogItem, downloadCatalogExport } from "../api/billing-api";
+import { createBillingFetcher, type BillingFilters, deleteOwnCatalogItem, downloadCatalogExport } from "../api/billing-api";
 import { OwnCatalogDialog, type OwnCatalogRecord } from "../components/own-catalog-dialog";
 import { errorMessage } from "../sync-format";
 import { catalogColumnClass } from "../catalog-layout";
-import { DateRangeFilter, type DateRange } from "../components/date-range-filter";
+import { EMPTY_RADICADOR_FILTERS, RadicadorFilters, type RadicadorFilterValues } from "../components/radicador-filters";
 import { useBillingStateOptions } from "../use-billing-state-options";
-import { bogotaDay, formatDate, formatDateTime } from "../format-datetime";
+import { formatDate, formatDateTime } from "../format-datetime";
 import { hasDateRange, isEditable, type BillingCatalog } from "../resources";
 import { BillingSyncPage } from "./billing-sync-page";
 
@@ -110,21 +110,16 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
     cell: (row) => formatCell(field, row[field]),
     className: catalogColumnClass(field, moneyFields.has(field) ? "text-right tabular-nums" : undefined),
   }));
-  // Default period: the last 7 Bogotá days; the user can change it and apply it explicitly.
-  const [initialRange] = useState<DateRange>(() => ({ fecha_inicial: bogotaDay(-6), fecha_final: bogotaDay() }));
-  const [range, setRange] = useState<DateRange>(initialRange);
+  // Radicadores list nothing until «Consultar» applies the filters; «Limpiar» removes the results again.
+  // Every applied filter is optional: an empty applied form lists every record.
+  const [applied, setApplied] = useState<RadicadorFilterValues | null>(null);
+  const shown = applied ?? EMPTY_RADICADOR_FILTERS;
   const stateOptions = useBillingStateOptions(ranged);
-  // Empty state ids mean «Todos»; the backend receives them only when a state is selected.
-  const toFilters = (value: DateRange): Record<string, string> => ({
-    fecha_inicial: value.fecha_inicial,
-    fecha_final: value.fecha_final,
-    estado_origen: value.estado_origen ?? "",
-    estado_gestion: value.estado_gestion ?? "",
-  });
-  const fetcher = useMemo(
-    () => createBillingFetcher<BillingRow>(resource, searchable, ranged ? toFilters(range) : {}),
-    [resource, searchable, ranged, range],
-  );
+  const toFilters = (value: RadicadorFilterValues): BillingFilters => ({ ...value });
+  const fetcher = useMemo(() => {
+    if (ranged && !applied) return async () => ({ items: [] as BillingRow[], total: 0 });
+    return createBillingFetcher<BillingRow>(resource, searchable, ranged && applied ? toFilters(applied) : {});
+  }, [resource, searchable, ranged, applied]);
   const query = usePagedQuery({ fetcher });
   useResourceSync([catalog.slug === "admisiones" ? "radicador:ADMISION" : catalog.slug === "transacciones" ? "radicador:TRANSACCION" : `catalogo:${catalog.slug}`], query.reload);
   // Tracking the hidden ones keeps every column visible when the page switches between catalogs.
@@ -138,11 +133,14 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
       <PageMeta description={description} />
       <PageHeader title={title} description={description} icon={DocumentTextIcon} />
       {ranged && (
-        <DateRangeFilter initial={initialRange} disabled={query.loading} states={stateOptions}
-          onApply={(next) => { setRange(next); query.setPage(1); }} />
+        <RadicadorFilters numberLabel={catalog.slug === "admisiones" ? "Número de admisión" : "Número de transacción"}
+          disabled={query.loading} states={stateOptions}
+          onConsult={(next) => { setApplied(next); query.setPage(1); }}
+          onClear={() => { setApplied(null); query.setPage(1); }} />
       )}
       <DataTable
         stableQueryLayout
+        emptyState={ranged && !applied ? { title: "Aplique los filtros para consultar", description: "Pulse Consultar para ver los registros." } : undefined}
         title={title}
         columns={ranged ? columns.filter((column) => visibleFields.includes(column.id as BillingField)) : columns}
         rows={query.items}
@@ -154,7 +152,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
         pageSize={query.pageSize}
         onPageChange={query.setPage}
         onPageSizeChange={query.setPageSize}
-        showSearch={searchable}
+        showSearch={searchable && !ranged}
         search={query.search}
         onSearchChange={query.setSearch}
         headerAction={ranged ? (
@@ -162,9 +160,9 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
             <ColumnVisibilityMenu columns={fields.map((field) => ({ id: field, label: fieldLabels[field] }))} value={visibleColumns} onChange={(value) => setHiddenColumns(fields.filter((field) => !value.includes(field)))} />
             <ExportMenu columns={exportColumns} visibleIds={visibleColumns} disabled={query.loading || Boolean(query.error) || query.total === 0}
               exportFile={async (selected, format, signal) => {
-                const file = await downloadCatalogExport(catalog.slug, { filters: toFilters(range), search: query.search, columns: selected, format, signal });
+                const file = await downloadCatalogExport(catalog.slug, { filters: toFilters(shown), search: query.search, columns: selected, format, signal });
                 if (signal.aborted) return;
-                downloadBlob(file, `${catalog.slug === "admisiones" ? "radicador-admisiones" : "radicador-transacciones"}_${range.fecha_inicial}_${range.fecha_final}.${format}`);
+                downloadBlob(file, `${[catalog.slug === "admisiones" ? "radicador-admisiones" : "radicador-transacciones", shown.fecha_inicial, shown.fecha_final].filter(Boolean).join("_")}.${format}`);
               }} />
           </>
         ) : canManage ? <Button type="button" onClick={() => setEditing({})}><Plus aria-hidden="true" />{noun.button}</Button> : undefined}

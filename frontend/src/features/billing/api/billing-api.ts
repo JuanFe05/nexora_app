@@ -28,18 +28,23 @@ type BillingPageResponse<Row> = {
   offset: number;
 };
 
-export function createBillingFetcher<Row>(resource: string, searchable: boolean, filters: Record<string, string> = {}): PagedFetcher<Row> {
+export type BillingFilters = Record<string, string | string[]>;
+
+export function createBillingFetcher<Row>(resource: string, searchable: boolean, filters: BillingFilters = {}): PagedFetcher<Row> {
   return ({ q, limit, offset, signal }) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (searchable && q.trim()) params.set("q", q.trim());
-    for (const [name, value] of Object.entries(withoutEmpty(filters))) params.set(name, value);
+    appendFilters(params, filters);
     return httpClient.get<BillingPageResponse<Row>>(`/billing/${resource}?${params}`, { signal });
   };
 }
 
-/** Empty filter values mean "Todos": the parameter is omitted, never sent as an empty string. */
-export function withoutEmpty(filters: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ""));
+/** Empty filter values ("" or []) mean "Todos": the parameter is omitted. A list is sent as repeated parameters. */
+export function appendFilters(params: URLSearchParams, filters: BillingFilters) {
+  for (const [name, value] of Object.entries(filters)) {
+    if (Array.isArray(value)) for (const item of value) params.append(name, item);
+    else if (value !== "") params.set(name, value);
+  }
 }
 
 /** Every row of a catalog, following the backend pages (limit 200), for selector options. */
@@ -70,9 +75,10 @@ export function deleteOwnCatalogItem(slug: string, id: string) {
 /** Same rows the table shows (period and search), streamed by the backend as one file. */
 export function downloadCatalogExport(
   slug: string,
-  options: { filters: Record<string, string>; search: string; columns: readonly ExportColumn[]; format: ExportFormat; signal: AbortSignal },
+  options: { filters: BillingFilters; search: string; columns: readonly ExportColumn[]; format: ExportFormat; signal: AbortSignal },
 ) {
-  const params = new URLSearchParams(withoutEmpty(options.filters));
+  const params = new URLSearchParams();
+  appendFilters(params, options.filters);
   if (options.search.trim()) params.set("q", options.search.trim());
   params.set("formato", options.format);
   for (const column of options.columns) params.append("columnas", `${column.id}:${column.type}`);

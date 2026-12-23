@@ -191,20 +191,25 @@ describe("Facturación", () => {
     const router = mount(`/facturacion/${path}`);
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     const table = within(screen.getByRole("table", { name: title }));
+    const ranged = path === "catalogos/admisiones" || path === "catalogos/transacciones";
+    if (ranged) {
+      // Radicadores list nothing until Consultar applies the filters.
+      expect(await table.findByText("Aplique los filtros para consultar")).toBeVisible();
+      expect(httpClient.get).not.toHaveBeenCalledWith(expect.stringContaining(`/billing/${endpoint}?`), expect.anything());
+      fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+    }
     expect(await table.findByRole("cell", { name: value })).toBeVisible();
     expect(table.queryByRole("columnheader", { name: "ID" })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/facturacion/${path}`);
-    const ranged = path === "catalogos/admisiones" || path === "catalogos/transacciones";
     expect(httpClient.get).toHaveBeenCalledWith(
-      ranged ? expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&fecha_inicial=\\d{4}-\\d{2}-\\d{2}&fecha_final=\\d{4}-\\d{2}-\\d{2}$`))
-        : `/billing/${endpoint}?limit=10&offset=0`,
+      `/billing/${endpoint}?limit=10&offset=0`,
       { signal: expect.any(AbortSignal) },
     );
-    if (!isSync && !ranged) expect(httpClient.get).toHaveBeenCalledTimes(1);
-    if (["catalogos/admisiones", "catalogos/transacciones", "catalogos/empresas", "catalogos/pacientes"].includes(path)) {
+    if (!isSync && !path.endsWith("admisiones") && !path.endsWith("transacciones")) expect(httpClient.get).toHaveBeenCalledTimes(1);
+    if (["catalogos/empresas", "catalogos/pacientes"].includes(path)) {
       fireEvent.change(screen.getByRole("searchbox", { name: `Buscar en ${title}` }), { target: { value: "Ana & José" } });
       await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-        expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&q=Ana\\+%26\\+Jos%C3%A9(&fecha_inicial=.+&fecha_final=.+)?$`)), { signal: expect.any(AbortSignal) },
+        expect.stringMatching(new RegExp(`^/billing/${endpoint}\\?limit=10&offset=0&q=Ana\\+%26\\+Jos%C3%A9$`)), { signal: expect.any(AbortSignal) },
       ));
     } else {
       expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
@@ -255,86 +260,59 @@ describe("Facturación", () => {
     expect(table.parentElement).not.toHaveClass("overflow-auto");
   });
 
-  it.each(["admisiones", "transacciones"])("%s se consulta por el período elegido: 7 días por defecto, aplicar vuelve a la página 1 y un período inválido no consulta", async (slug) => {
+  it.each([["admisiones", "Número de admisión"], ["transacciones", "Número de transacción"]])("%s: filtros opcionales, combinables y Limpiar restablece todo", async (slug, numberLabel) => {
     auth.roles = ["ADMINISTRADOR"];
     auth.permissions = [billingPermissions[0]];
-    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+    vi.mocked(httpClient.get).mockImplementation(async (url) => {
+      if (String(url).startsWith("/billing/catalogs/estados-origen?")) return { items: [{ id: "11111111-1111-1111-1111-111111111111", nombre: "Radicado" }, { id: "44444444-4444-4444-4444-444444444444", nombre: "Anulado" }], total: 2, limit: 200, offset: 0 };
+      if (String(url).startsWith("/billing/catalogs/estados-gestion?")) return { items: [{ id: "22222222-2222-2222-2222-222222222222", nombre: "En gestión", activo: true }, { id: "33333333-3333-3333-3333-333333333333", nombre: "Retirada", activo: false }], total: 2, limit: 200, offset: 0 };
+      return { items: [], total: 0, limit: 10, offset: 0 };
+    });
     mount(`/facturacion/catalogos/${slug}`);
-    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
-    const first = String(vi.mocked(httpClient.get).mock.calls.find(([url]) => String(url).startsWith(`/billing/catalogs/${slug}?`))![0]);
-    const [, start, end] = /fecha_inicial=(\d{4}-\d{2}-\d{2})&fecha_final=(\d{4}-\d{2}-\d{2})/.exec(first)!;
-    expect((Date.parse(end) - Date.parse(start)) / 86_400_000).toBe(6);
-    const pastStart = bogotaDay(-30);
-    const pastEnd = bogotaDay(-2);
+    const form = await screen.findByRole("form", { name: "Filtros de consulta" });
+    const url = () => String(vi.mocked(httpClient.get).mock.calls.filter(([u]) => String(u).startsWith(`/billing/catalogs/${slug}?`)).at(-1)![0]);
+    // Sin consulta no hay registros; «Consultar» sin filtros lista todos: nada es obligatorio.
+    expect(await screen.findByText("Aplique los filtros para consultar")).toBeVisible();
+    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    await waitFor(() => expect(url()).toBe(`/billing/catalogs/${slug}?limit=10&offset=0`));
     const setDate = (label: RegExp, value: string) => {
       const input = within(form).getByLabelText(label) as HTMLInputElement & { _flatpickr: { setDate(v: string, t: boolean, f: string): void } };
       act(() => input._flatpickr.setDate(value, true, "Y-m-d"));
     };
+    const consult = () => fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    const user = userEvent.setup();
 
-    const calls = vi.mocked(httpClient.get).mock.calls.length;
-    setDate(/Fecha inicial/, pastStart);
+    // Solo fecha inicial.
+    setDate(/Fecha inicial/, bogotaDay(-30));
+    consult();
+    await waitFor(() => expect(url()).toBe(`/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${bogotaDay(-30)}`));
+    // Rango invertido: no consulta.
     setDate(/Fecha final/, bogotaDay(-40));
-    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
+    const calls = vi.mocked(httpClient.get).mock.calls.length;
+    consult();
     expect(within(form).getByLabelText(/Fecha final/)).toHaveAccessibleDescription("La fecha final no puede ser anterior a la fecha inicial.");
     expect(httpClient.get).toHaveBeenCalledTimes(calls);
-
-    setDate(/Fecha final/, pastEnd);
-    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
-    await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-      `/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${pastStart}&fecha_final=${pastEnd}`, { signal: expect.any(AbortSignal) },
-    ));
-  });
-
-  it("admisiones: los estados filtran la consulta; los inactivos no se ofrecen", async () => {
-    auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
-    vi.mocked(httpClient.get).mockImplementation(async (url) => {
-      if (String(url).startsWith("/billing/catalogs/estados-origen?")) return { items: [{ id: "11111111-1111-1111-1111-111111111111", nombre: "Radicado" }], total: 1, limit: 200, offset: 0 };
-      if (String(url).startsWith("/billing/catalogs/estados-gestion?")) return { items: [{ id: "22222222-2222-2222-2222-222222222222", nombre: "En gestión", activo: true }, { id: "33333333-3333-3333-3333-333333333333", nombre: "Retirada", activo: false }], total: 2, limit: 200, offset: 0 };
-      return { items: [], total: 0, limit: 10, offset: 0 };
-    });
-    mount("/facturacion/catalogos/admisiones");
-    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
-    const user = userEvent.setup();
-    const origin = within(form).getByRole("combobox", { name: "Estado de origen" });
+    // Combinación: rango, número y varios estados.
+    setDate(/Fecha final/, bogotaDay(-2));
+    await user.type(within(form).getByLabelText(numberLabel), " 123 ");
+    const origin = within(form).getByRole("combobox", { name: /Estado de origen/ });
     await waitFor(() => expect(origin).toBeEnabled());
     await user.click(origin);
     await user.click(await screen.findByRole("option", { name: "Radicado" }));
-    const management = within(form).getByRole("combobox", { name: "Estado de gestión" });
-    await waitFor(() => expect(management).toBeEnabled());
+    await user.click(await screen.findByRole("option", { name: "Anulado" }));
+    await user.keyboard("{Escape}");
+    const management = within(form).getByRole("combobox", { name: /Estado de gestión/ });
     await user.click(management);
     expect(screen.queryByRole("option", { name: "Retirada" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "En gestión" }));
-    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
-    await waitFor(() => expect(httpClient.get).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^\/billing\/catalogs\/admisiones\?limit=10&offset=0&fecha_inicial=\d{4}-\d{2}-\d{2}&fecha_final=\d{4}-\d{2}-\d{2}&estado_origen=11111111-1111-1111-1111-111111111111&estado_gestion=22222222-2222-2222-2222-222222222222$/),
-      { signal: expect.any(AbortSignal) },
-    ));
-  });
-
-  it.each(["admisiones", "transacciones"])("%s: los calendarios deshabilitan los días futuros y la consulta de fechas futuras no se envía", async (slug) => {
-    auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
-    vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
-    mount(`/facturacion/catalogos/${slug}`);
-    const form = await screen.findByRole("form", { name: "Periodo de consulta" });
-    const today = bogotaDay();
-    const tomorrow = bogotaDay(1);
-    for (const label of [/Fecha inicial/, /Fecha final/]) {
-      fireEvent.click(within(form).getByLabelText(label));
-      await waitFor(() => expect(screen.getAllByRole("gridcell").some(cell => cell.dataset.iso === today)).toBe(true));
-      const cells = screen.getAllByRole("gridcell");
-      expect(cells.find(cell => cell.dataset.iso === today)).toBeEnabled();
-      const future = cells.find(cell => cell.dataset.iso === tomorrow);
-      if (future) expect(future).toBeDisabled();
-      fireEvent.keyDown(within(form).getByLabelText(label), { key: "Escape" });
-      await waitFor(() => expect(screen.queryByLabelText("Calendario")).toBeNull());
-    }
-    const calls = vi.mocked(httpClient.get).mock.calls.length;
-    const input = within(form).getByLabelText(/Fecha final/) as HTMLInputElement & { _flatpickr: { setDate(v: string, t: boolean, f: string): void } };
-    act(() => input._flatpickr.setDate(bogotaDay(5), true, "Y-m-d"));
-    fireEvent.click(within(form).getByRole("button", { name: "Consultar" }));
-    expect(vi.mocked(httpClient.get).mock.calls.length).toBe(calls);
+    await user.keyboard("{Escape}");
+    consult();
+    await waitFor(() => expect(url()).toBe(`/billing/catalogs/${slug}?limit=10&offset=0&fecha_inicial=${bogotaDay(-30)}&fecha_final=${bogotaDay(-2)}&numero=123&estado_origen=11111111-1111-1111-1111-111111111111&estado_origen=44444444-4444-4444-4444-444444444444&estado_gestion=22222222-2222-2222-2222-222222222222`));
+    // Limpiar restablece los campos y vuelve a consultar sin filtros.
+    fireEvent.click(within(form).getByRole("button", { name: "Limpiar" }));
+    expect(await screen.findByText("Aplique los filtros para consultar")).toBeVisible();
+    expect(within(form).getByLabelText(numberLabel)).toHaveValue("");
+    expect(within(form).getByLabelText(/Fecha inicial/)).toHaveValue("");
   });
 
   it("los demás catálogos no muestran el selector de período ni envían fechas", async () => {
@@ -343,7 +321,7 @@ describe("Facturación", () => {
     vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
     mount("/facturacion/catalogos/empresas");
     await screen.findByRole("table", { name: "Empresas" });
-    expect(screen.queryByRole("form", { name: "Periodo de consulta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Filtros de consulta" })).not.toBeInTheDocument();
     expect(String(vi.mocked(httpClient.get).mock.calls[0][0])).not.toContain("fecha_");
   });
 
@@ -361,6 +339,7 @@ describe("Facturación", () => {
       total: 1, limit: 25, offset: 0,
     });
     mount("/facturacion/catalogos/admisiones");
+    fireEvent.click(await screen.findByRole("button", { name: "Consultar" }));
     const table = within(await screen.findByRole("table", { name: "Radicador Admisiones" }));
     expect(await table.findByRole("cell", { name: "07/12/2026 02:57:40 p. m." })).toBeVisible();
     expect(table.getByRole("cell", { name: "09/12/2026 10:30:05 a. m." })).toBeVisible();
