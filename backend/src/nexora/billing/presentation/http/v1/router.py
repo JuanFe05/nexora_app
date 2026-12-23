@@ -45,8 +45,10 @@ from nexora.billing.presentation.http.v1.schemas import (
     SyncScheduleResponse,
 )
 from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
+from nexora.identity_access.domain.exceptions.identity import PermissionDenied
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     ContainerDep,
+    PrincipalDep,
     SessionDep,
     require_permission,
 )
@@ -88,10 +90,42 @@ Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
 CatalogPath = Annotated[str, Path(description=", ".join(Catalog))]
 
+#: Quien filtra Radicadores necesita leer estos dos catalogos de estados.
+_RADICADOR_LOOKUPS = {Catalog.SOURCE_STATUSES, Catalog.MANAGEMENT_STATUSES}
+
+
+def catalog_permission(catalog: Catalog | str, action: str) -> str:
+    """`facturacion.catalogos.<slug con _>.<ver|gestionar>`: un permiso propio por catalogo."""
+    return f"facturacion.catalogos.{str(catalog).replace('-', '_')}.{action}"
+
+
+def _view_gate(catalog: CatalogPath, principal: PrincipalDep) -> None:
+    """403 sin el permiso del catalogo; un slug desconocido lo resuelve el handler (404)."""
+    try:
+        selected = Catalog(catalog)
+    except ValueError:
+        return
+    codes = [catalog_permission(selected, "ver")]
+    if selected in _RADICADOR_LOOKUPS:
+        codes += [catalog_permission(c, "ver") for c in (Catalog.ADMISSIONS, Catalog.TRANSACTIONS)]
+    if not any(principal.has_permission(code) for code in codes):
+        raise PermissionDenied(codes[0])
+
+
+def _manage_gate(catalog: CatalogPath, principal: PrincipalDep) -> None:
+    try:
+        selected = Catalog(catalog)
+    except ValueError:
+        return
+    if selected in OWN_CATALOGS and not principal.has_permission(
+        catalog_permission(selected, "gestionar")
+    ):
+        raise PermissionDenied(catalog_permission(selected, "gestionar"))
+
 
 @billing_router.get(
     "/catalogs/{catalog}",
-    dependencies=[Depends(require_permission("facturacion.catalogos.ver"))],
+    dependencies=[Depends(_view_gate)],
     response_model=PageResponse[CatalogItem],
     responses={404: {"description": "Catálogo de facturación no encontrado"}},
     summary="Consultar un catálogo de facturación",
@@ -142,7 +176,7 @@ async def list_catalog(
 
 @billing_router.get(
     "/catalogs/{catalog}/export",
-    dependencies=[Depends(require_permission("facturacion.catalogos.ver"))],
+    dependencies=[Depends(_view_gate)],
     response_class=StreamingResponse,
     responses={404: {"description": "Catálogo no exportable"}},
     summary="Exportar Radicador Admisiones o Radicador Transacciones (CSV, Excel o TXT)",
@@ -250,12 +284,11 @@ def _own_data(catalog: Catalog, body: OwnCatalogWrite) -> OwnCatalogData:
 _DUPLICATE = "Ya existe un registro con ese código o nombre."
 _IN_USE = "No se puede eliminar: el registro está en uso. Desactívelo en su lugar."
 _MISSING = "Registro del catálogo no encontrado"
-_MANAGE = "facturacion.catalogos.gestionar"
 
 
 @billing_router.post(
     "/catalogs/{catalog}",
-    dependencies=[Depends(require_permission(_MANAGE))],
+    dependencies=[Depends(_manage_gate)],
     status_code=201,
     response_model=OwnCatalogItem,
     responses={404: {"description": "Catálogo no editable"}, 409: {"description": _DUPLICATE}},
@@ -273,7 +306,7 @@ async def create_own_catalog_item(
 
 @billing_router.put(
     "/catalogs/{catalog}/{item_id}",
-    dependencies=[Depends(require_permission(_MANAGE))],
+    dependencies=[Depends(_manage_gate)],
     response_model=OwnCatalogItem,
     responses={404: {"description": _MISSING}, 409: {"description": _DUPLICATE}},
     summary="Actualizar un registro de un catálogo propio de facturación",
@@ -292,7 +325,7 @@ async def update_own_catalog_item(
 
 @billing_router.delete(
     "/catalogs/{catalog}/{item_id}",
-    dependencies=[Depends(require_permission(_MANAGE))],
+    dependencies=[Depends(_manage_gate)],
     status_code=204,
     responses={404: {"description": _MISSING}, 409: {"description": _IN_USE}},
     summary="Eliminar un registro de un catálogo propio de facturación",

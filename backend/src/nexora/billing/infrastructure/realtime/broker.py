@@ -4,6 +4,21 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import text
 
+# Permission(s) that scope a catalog event: one per catalog. Radicador events need their
+# own Radicador view; the two status lookups also serve both Radicadores; a coarse
+# synchronization (no resource) reaches whoever sees either Radicador.
+_REQUIRED = """CASE
+    WHEN datos->>'tipo_registro' = 'ADMISION' THEN ARRAY['facturacion.catalogos.admisiones.ver']
+    WHEN datos->>'tipo_registro' = 'TRANSACCION'
+        THEN ARRAY['facturacion.catalogos.transacciones.ver']
+    WHEN datos->>'catalogo' IN ('estados-origen', 'estados-gestion') THEN ARRAY[
+        'facturacion.catalogos.' || replace(datos->>'catalogo', '-', '_') || '.ver',
+        'facturacion.catalogos.admisiones.ver', 'facturacion.catalogos.transacciones.ver']
+    WHEN datos->>'catalogo' IS NOT NULL
+        THEN ARRAY['facturacion.catalogos.' || replace(datos->>'catalogo', '-', '_') || '.ver']
+    ELSE ARRAY['facturacion.catalogos.admisiones.ver', 'facturacion.catalogos.transacciones.ver']
+END"""
+
 # Catalog scope uses current active roles and direct grants minus revocations.
 # Recipient UUID alone is not authority for a historical return event. Keep this
 # predicate shared by replay and delivery, and apply it before the replay LIMIT.
@@ -16,22 +31,20 @@ _AUTHORIZED = """
         EXISTS (SELECT 1 FROM iam.asignacion_rol ar JOIN iam.rol r ON r.id = ar.rol_id
                 WHERE ar.usuario_id = u.id AND r.estado = 'activo'
                   AND r.codigo = 'ADMINISTRADOR')
-        OR (
-            NOT EXISTS (SELECT 1 FROM iam.permiso_usuario pu
-                        JOIN iam.permiso p ON p.id = pu.permiso_id
-                        WHERE pu.usuario_id = u.id AND pu.tipo = 'revocado'
-                          AND p.codigo = 'facturacion.catalogos.ver')
+        OR EXISTS (
+            SELECT 1 FROM iam.permiso p WHERE p.codigo = ANY({REQ})
+            AND NOT EXISTS (SELECT 1 FROM iam.permiso_usuario pu
+                            WHERE pu.usuario_id = u.id AND pu.permiso_id = p.id
+                              AND pu.tipo = 'revocado')
             AND (
                 EXISTS (SELECT 1 FROM iam.permiso_usuario pu
-                        JOIN iam.permiso p ON p.id = pu.permiso_id
-                        WHERE pu.usuario_id = u.id AND pu.tipo = 'otorgado'
-                          AND p.codigo = 'facturacion.catalogos.ver')
+                        WHERE pu.usuario_id = u.id AND pu.permiso_id = p.id
+                          AND pu.tipo = 'otorgado')
                 OR EXISTS (
                     SELECT 1 FROM iam.asignacion_rol ar JOIN iam.rol r ON r.id = ar.rol_id
                     JOIN iam.rol_permiso rp ON rp.rol_id = r.id
-                    JOIN iam.permiso p ON p.id = rp.permiso_id
                     WHERE ar.usuario_id = u.id AND r.estado = 'activo'
-                      AND p.codigo = 'facturacion.catalogos.ver')
+                      AND rp.permiso_id = p.id)
             )
         )
     )
@@ -41,7 +54,7 @@ AND (:a OR datos->>'id_devolucion' IS NULL OR EXISTS (
     WHERE CAST(d.id_devolucion AS text) = datos->>'id_devolucion'
       AND d.id_usuario_asignado = CAST(:u AS uuid)
 ))
-"""
+""".replace("{REQ}", _REQUIRED)
 
 
 @dataclass(eq=False)

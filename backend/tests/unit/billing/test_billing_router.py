@@ -18,7 +18,7 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
 
 CATALOG = "/test-api/billing/catalogs/empresas"
 RUNS = "/test-api/billing/sync/runs"
-CATALOG_PERMISSION = "facturacion.catalogos.ver"
+CATALOG_PERMISSION = "facturacion.catalogos.empresas.ver"
 SYNC_PERMISSION = "facturacion.sincronizacion.ver"
 TOKEN = {"Authorization": "Bearer test-token"}
 
@@ -146,3 +146,22 @@ def test_openapi_lists_protected_operations_with_typed_responses(http):
             assert (
                 "$ref" in operation["responses"][success]["content"]["application/json"]["schema"]
             )
+
+
+def test_each_catalog_needs_its_own_view_permission(http):
+    client, authentication, _ = http
+    authentication.permissions = frozenset({"facturacion.catalogos.admisiones.ver"})
+    assert client.get(CATALOG, headers=TOKEN).status_code == 403
+    assert client.get(CATALOG.replace("empresas", "admisiones"), headers=TOKEN).status_code == 200
+    # Radicador viewers may read the status lookups used by their filters, not other catalogs.
+    assert client.get(CATALOG.replace("empresas", "estados-origen"), headers=TOKEN).status_code == 200
+    assert client.get(CATALOG.replace("empresas", "pacientes"), headers=TOKEN).status_code == 403
+
+
+def test_managing_an_own_catalog_needs_its_own_permission(http):
+    client, authentication, _ = http
+    url = CATALOG.replace("empresas", "estados-gestion")
+    body = {"codigo": "X", "nombre": "X", "descripcion": None, "activo": True}
+    authentication.permissions = frozenset({"facturacion.catalogos.motivos_devoluciones.gestionar"})
+    response = client.post(url, json=body, headers=TOKEN)
+    assert response.status_code == 403

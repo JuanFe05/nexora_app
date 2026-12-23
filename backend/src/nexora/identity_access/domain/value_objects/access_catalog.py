@@ -73,6 +73,23 @@ def _facturacion(code: str, name: str) -> PermissionSpec:
     return PermissionSpec(f"facturacion.{code}", name, "facturacion", name)
 
 
+#: Catalogos de facturacion con permisos propios: (clave del permiso, nombre, editable).
+#: La clave es el slug de la API con `_` en lugar de `-`: `facturacion.catalogos.<clave>.ver`.
+BILLING_CATALOG_PERMISSIONS: tuple[tuple[str, str, bool], ...] = (
+    ("admisiones", "Radicador Admisiones", False),
+    ("transacciones", "Radicador Transacciones", False),
+    ("empresas", "Empresas", False),
+    ("pacientes", "Pacientes", False),
+    ("tipos_empresas", "Tipos de empresas", False),
+    ("tipos_documentos", "Tipos de documentos", False),
+    ("sexos", "Sexos", False),
+    ("estados_origen", "Estados de origen", False),
+    ("estados_gestion", "Estados de gestion", True),
+    ("estados_devoluciones", "Estados de devoluciones", True),
+    ("motivos_devoluciones", "Motivos de devoluciones", True),
+)
+
+
 PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _identity("users.view", "Consultar usuarios"),
     _identity("users.create", "Crear usuarios"),
@@ -127,8 +144,15 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _facturacion("devoluciones.aprobar", "Aprobar devoluciones en preauditoria"),
     _facturacion("devoluciones.cancelar", "Cancelar devoluciones en preauditoria"),
     _facturacion("sync.manual", "Ejecutar sincronizacion manual"),
-    _facturacion("catalogos.ver", "Consultar catalogos de facturacion"),
-    _facturacion("catalogos.gestionar", "Administrar catalogos propios de facturacion"),
+    *(
+        _facturacion(f"catalogos.{key}.ver", f"Consultar {label}")
+        for key, label, _editable in BILLING_CATALOG_PERMISSIONS
+    ),
+    *(
+        _facturacion(f"catalogos.{key}.gestionar", f"Administrar {label}")
+        for key, label, editable in BILLING_CATALOG_PERMISSIONS
+        if editable
+    ),
     _facturacion("sincronizacion.ver", "Consultar la sincronizacion de datos de facturacion"),
     _facturacion("sincronizacion.ejecutar", "Solicitar sincronizaciones manuales de facturacion"),
 )
