@@ -1,6 +1,6 @@
 """Use cases for the public read model of billing."""
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import date
 from uuid import UUID
 
@@ -34,8 +34,9 @@ class BillingQueries:
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
-        source_status_id: UUID | None = None,
-        management_status_id: UUID | None = None,
+        source_status_ids: Sequence[UUID] | None = None,
+        management_status_ids: Sequence[UUID] | None = None,
+        numero: str | None = None,
     ) -> ReadPage:
         searchable = {Catalog.ADMISSIONS, Catalog.TRANSACTIONS, Catalog.COMPANIES, Catalog.PATIENTS}
         search = q if catalog in searchable else None
@@ -47,8 +48,9 @@ class BillingQueries:
             q=search,
             date_from=date_from if ranged else None,
             date_to=date_to if ranged else None,
-            source_status_id=source_status_id if ranged else None,
-            management_status_id=management_status_id if ranged else None,
+            source_status_ids=source_status_ids if ranged else None,
+            management_status_ids=management_status_ids if ranged else None,
+            numero=numero if ranged else None,
         )
         if catalog in OPERATIONAL:
             return ReadPage(
@@ -61,10 +63,11 @@ class BillingQueries:
         catalog: Catalog,
         *,
         q: str | None,
-        date_from: date,
-        date_to: date,
-        source_status_id: UUID | None = None,
-        management_status_id: UUID | None = None,
+        date_from: date | None,
+        date_to: date | None,
+        source_status_ids: Sequence[UUID] | None = None,
+        management_status_ids: Sequence[UUID] | None = None,
+        numero: str | None = None,
     ) -> AsyncIterator[list[dict[str, object]]]:
         """Every row of the same query the table uses (same filters, order and display rules)."""
         if catalog not in OPERATIONAL:
@@ -78,8 +81,9 @@ class BillingQueries:
                 q=q,
                 date_from=date_from,
                 date_to=date_to,
-                source_status_id=source_status_id,
-                management_status_id=management_status_id,
+                source_status_ids=source_status_ids,
+                management_status_ids=management_status_ids,
+                numero=numero,
             )
             if not page.items:
                 return

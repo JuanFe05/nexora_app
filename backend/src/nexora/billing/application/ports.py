@@ -1,6 +1,6 @@
 """Repository contracts for billing catalogs and synchronization."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -91,8 +91,9 @@ class BillingReadRepository(Protocol):
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
-        source_status_id: UUID | None = None,
-        management_status_id: UUID | None = None,
+        source_status_ids: Sequence[UUID] | None = None,
+        management_status_ids: Sequence[UUID] | None = None,
+        numero: str | None = None,
     ) -> ReadPage: ...
 
     async def list_sync_runs(self, *, limit: int, offset: int) -> ReadPage: ...

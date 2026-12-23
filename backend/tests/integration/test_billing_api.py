@@ -617,16 +617,45 @@ async def test_admissions_and_transactions_search_and_paging(client, admin, bill
     assert page["items"][0]["numero_admision"] == "79307"
 
 
-async def test_admissions_and_transactions_require_and_apply_the_date_range(
-    client, admin, billing_db
-):
+async def test_admissions_and_transactions_apply_optional_filters(client, admin, billing_db):
+    await _operational_rows(billing_db)
+    states = {
+        row.code: str(row.id)
+        for row in (await billing_db.execute(select(SourceStatusModel))).scalars()
+    }
+    other = SourceStatusModel(code="9", name="OTRO")
+    billing_db.add(other)
+    await billing_db.flush()
+
+    async def numbers(catalog, key, params):
+        response = await client.get(f"{CATALOGS}/{catalog}", headers=admin, params=params)
+        assert response.status_code == 200, (catalog, params)
+        return sorted(item[key] for item in response.json()["items"])
+
+    for catalog, key, number in (
+        ("admisiones", "numero_admision", "79307"),
+        ("transacciones", "numero_transaccion", "277924"),
+    ):
+        everything = await numbers(catalog, key, {})
+        assert len(everything) == 2 and number in everything
+        assert await numbers(catalog, key, {"numero": number}) == [number]
+        assert await numbers(catalog, key, {"numero": "zzz"}) == []
+        assert await numbers(catalog, key, {"numero": "  "}) == everything
+        both = {"estado_origen": [states["1"], str(other.id)]}
+        assert await numbers(catalog, key, both) == everything
+        assert await numbers(catalog, key, {"estado_origen": [str(other.id)]}) == []
+        assert await numbers(catalog, key, both | {"numero": number}) == [number]
+    only_start = {"fecha_inicial": "2026-12-02"}
+    only_end = {"fecha_final": "2026-12-01"}
+    assert await numbers("admisiones", "numero_admision", only_start) == ["79308"]
+    assert await numbers("admisiones", "numero_admision", only_end) == ["79307"]
+
+
+async def test_admissions_and_transactions_validate_the_date_range(client, admin, billing_db):
     await _operational_rows(billing_db)
     for catalog in ("admisiones", "transacciones"):
         url = f"{CATALOGS}/{catalog}"
         for params in (
-            {},
-            {"fecha_inicial": "2026-12-01"},
-            {"fecha_final": "2026-12-01"},
             {"fecha_inicial": "2026-12-02", "fecha_final": "2026-12-01"},
             {"fecha_inicial": "01/12/2026", "fecha_final": "2026-12-01"},
         ):

@@ -105,27 +105,28 @@ async def list_catalog(
         str | None, Query(description="Búsqueda en admisiones, transacciones, empresas y pacientes")
     ] = None,
     fecha_inicial: Annotated[
-        date | None, Query(description="Obligatoria en admisiones y transacciones (día en Bogotá)")
+        date | None, Query(description="Opcional en admisiones y transacciones (día en Bogotá)")
     ] = None,
     fecha_final: Annotated[
-        date | None, Query(description="Obligatoria en admisiones y transacciones (inclusiva)")
+        date | None, Query(description="Opcional en admisiones y transacciones (inclusiva)")
+    ] = None,
+    numero: Annotated[
+        str | None, Query(description="Número de admisión o transacción (coincidencia parcial)")
     ] = None,
     estado_origen: Annotated[
-        UUID | None, Query(description="Estado de origen almacenado; omitir = Todos")
+        list[UUID] | None, Query(description="Estados de origen (repetible); omitir = Todos")
     ] = None,
     estado_gestion: Annotated[
-        UUID | None, Query(description="Estado de gestión almacenado; omitir = Todos")
+        list[UUID] | None, Query(description="Estados de gestión (repetible); omitir = Todos")
     ] = None,
 ) -> ReadPage:
     try:
         selected = Catalog(catalog)
     except ValueError:
         raise HTTPException(404, "Catálogo de facturación no encontrado") from None
-    if selected in {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}:
-        if fecha_inicial is None or fecha_final is None:
-            raise HTTPException(422, "Indique la fecha inicial y la fecha final de la consulta.")
-        if fecha_final < fecha_inicial:
-            raise HTTPException(422, "La fecha final no puede ser anterior a la fecha inicial.")
+    ranged = selected in {Catalog.ADMISSIONS, Catalog.TRANSACTIONS}
+    if ranged and fecha_inicial and fecha_final and fecha_final < fecha_inicial:
+        raise HTTPException(422, "La fecha final no puede ser anterior a la fecha inicial.")
     return await queries.list_catalog(
         selected,
         limit=limit,
@@ -133,8 +134,9 @@ async def list_catalog(
         q=q,
         date_from=fecha_inicial,
         date_to=fecha_final,
-        source_status_id=estado_origen,
-        management_status_id=estado_gestion,
+        source_status_ids=estado_origen,
+        management_status_ids=estado_gestion,
+        numero=numero.strip() if numero else None,
     )
 
 
@@ -148,15 +150,20 @@ async def list_catalog(
 async def export_catalog(
     catalog: CatalogPath,
     queries: QueriesDep,
-    fecha_inicial: Annotated[date, Query(description="Inicio del periodo (día en Bogotá)")],
-    fecha_final: Annotated[date, Query(description="Fin del periodo (inclusivo)")],
     formato: Annotated[Literal["csv", "xlsx", "txt"], Query()],
     columnas: Annotated[
         list[str], Query(min_length=1, max_length=20, description="Repetibles como id:tipo")
     ],
     q: Annotated[str | None, Query(description="Misma búsqueda que la tabla")] = None,
-    estado_origen: Annotated[UUID | None, Query(description="Mismo filtro que la tabla")] = None,
-    estado_gestion: Annotated[UUID | None, Query(description="Mismo filtro que la tabla")] = None,
+    fecha_inicial: Annotated[date | None, Query(description="Inicio (opcional)")] = None,
+    fecha_final: Annotated[date | None, Query(description="Fin (opcional, inclusivo)")] = None,
+    numero: Annotated[str | None, Query(description="Mismo filtro que la tabla")] = None,
+    estado_origen: Annotated[
+        list[UUID] | None, Query(description="Mismo filtro que la tabla")
+    ] = None,
+    estado_gestion: Annotated[
+        list[UUID] | None, Query(description="Mismo filtro que la tabla")
+    ] = None,
 ) -> StreamingResponse:
     try:
         selected_catalog = Catalog(catalog)
@@ -164,7 +171,7 @@ async def export_catalog(
         selected_catalog = None
     if selected_catalog not in COLUMNS:
         raise HTTPException(404, "Catálogo de facturación no exportable")
-    if fecha_final < fecha_inicial:
+    if fecha_inicial and fecha_final and fecha_final < fecha_inicial:
         raise HTTPException(422, "La fecha final no puede ser anterior a la fecha inicial.")
     available = {key: (key, label, kind) for key, label, kind in COLUMNS[selected_catalog]}
     selected: dict[str, tuple[str, str, str]] = {}
@@ -184,8 +191,9 @@ async def export_catalog(
         q=q.strip() if q else None,
         date_from=fecha_inicial,
         date_to=fecha_final,
-        source_status_id=estado_origen,
-        management_status_id=estado_gestion,
+        source_status_ids=estado_origen,
+        management_status_ids=estado_gestion,
+        numero=numero.strip() if numero else None,
     )
     chunks = labeled_chunks(columns, rows)
     first = await anext(chunks, None)  # fail before headers when the database is unavailable
@@ -210,7 +218,8 @@ async def export_catalog(
         if selected_catalog is Catalog.ADMISSIONS
         else "radicador-transacciones"
     )
-    filename = f"{prefix}_{fecha_inicial}_{fecha_final}.{extension}"
+    period = "_".join(str(day) for day in (fecha_inicial, fecha_final) if day)
+    filename = f"{prefix}_{period}.{extension}" if period else f"{prefix}.{extension}"
     return StreamingResponse(
         body(),
         media_type=media_type,

@@ -206,15 +206,15 @@ def _within(query: Select[Any], column: Any, date_from: date | None, date_to: da
     return query
 
 
-def _states(query: Select[Any], model, source_status_id: Any, management_status_id: Any):
-    """Source id and DISPLAYED management code resolved from catalog id."""
-    if source_status_id is not None:
-        query = query.where(model.source_status_id == source_status_id)
-    if management_status_id is not None:
-        selected_code = (select(ManagementStatusModel.code)
-                         .where(ManagementStatusModel.id == management_status_id)
-                         .correlate(None).scalar_subquery())
-        query = query.where(query.selected_columns.estado_gestion_codigo == selected_code)
+def _states(query: Select[Any], model, source_status_ids: Any, management_status_ids: Any):
+    """Source ids and DISPLAYED management codes resolved from catalog ids (OR within each list)."""
+    if source_status_ids:
+        query = query.where(model.source_status_id.in_(list(source_status_ids)))
+    if management_status_ids:
+        selected_codes = (select(ManagementStatusModel.code)
+                          .where(ManagementStatusModel.id.in_(list(management_status_ids)))
+                          .correlate(None).scalar_subquery())
+        query = query.where(query.selected_columns.estado_gestion_codigo.in_(selected_codes))
     return query
 
 
@@ -222,8 +222,9 @@ def _admissions(
     q: str | None,
     date_from: date | None,
     date_to: date | None,
-    source_status_id: Any = None,
-    management_status_id: Any = None,
+    source_status_ids: Any = None,
+    management_status_ids: Any = None,
+    numero: str | None = None,
 ) -> Select[Any]:
     model = AdmissionModel
     query = _operational(
@@ -233,7 +234,9 @@ def _admissions(
         model.admission_date.label("fecha_admision"),
         model.invoice_number.label("numero_factura"),
     )
-    query = _states(query, model, source_status_id, management_status_id)
+    query = _states(query, model, source_status_ids, management_status_ids)
+    if numero:
+        query = query.where(model.admission_number.icontains(numero, autoescape=True))
     return _within(query, model.admission_date, date_from, date_to).order_by(
         model.admission_date.desc(), model.id
     )
@@ -243,8 +246,9 @@ def _transactions(
     q: str | None,
     date_from: date | None,
     date_to: date | None,
-    source_status_id: Any = None,
-    management_status_id: Any = None,
+    source_status_ids: Any = None,
+    management_status_ids: Any = None,
+    numero: str | None = None,
 ) -> Select[Any]:
     model = TransactionModel
     query = _operational(
@@ -256,7 +260,9 @@ def _transactions(
         model.patient_paid_value.label("valor_liquidado_paciente"),
         model.entity_charge_value.label("valor_cargo_entidad"),
     )
-    query = _states(query, model, source_status_id, management_status_id)
+    query = _states(query, model, source_status_ids, management_status_ids)
+    if numero:
+        query = query.where(model.transaction_number.icontains(numero, autoescape=True))
     return _within(query, model.transaction_date, date_from, date_to).order_by(
         model.transaction_date.desc(), model.id
     )
@@ -317,17 +323,18 @@ class SqlAlchemyBillingReadRepository:
         q: str | None,
         date_from: date | None = None,
         date_to: date | None = None,
-        source_status_id: Any = None,
-        management_status_id: Any = None,
+        source_status_ids: Any = None,
+        management_status_ids: Any = None,
+        numero: str | None = None,
     ) -> ReadPage:
         match catalog:
             case Catalog.ADMISSIONS:
                 query = _admissions(
-                    q, date_from, date_to, source_status_id, management_status_id
+                    q, date_from, date_to, source_status_ids, management_status_ids, numero
                 )
             case Catalog.TRANSACTIONS:
                 query = _transactions(
-                    q, date_from, date_to, source_status_id, management_status_id
+                    q, date_from, date_to, source_status_ids, management_status_ids, numero
                 )
             case Catalog.COMPANIES:
                 query = _companies(q)
