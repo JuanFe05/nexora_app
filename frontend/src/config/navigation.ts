@@ -12,12 +12,8 @@ import {
   UsersIcon,
   type IconProps,
 } from "@/icons";
-import { PERMISSIONS, type PermissionCode } from "@/features/auth/permissions";
+import { CATALOG_PERMISSIONS, PERMISSIONS, type PermissionCode } from "@/features/auth/permissions";
 import { billingCatalogPath, billingCatalogs, billingReturns, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
-
-const billingCatalogAccess = {
-  requiredPermission: PERMISSIONS.facturacionCatalogosVer,
-};
 
 export type NavigationItem = {
   label: string;
@@ -161,7 +157,7 @@ export const navigation: NavigationSection[] = [
         items: billingCatalogs.map(({ slug, title }) => ({
           label: title,
           path: billingCatalogPath(slug),
-          ...billingCatalogAccess,
+          requiredPermission: CATALOG_PERMISSIONS[slug].view,
         })),
       },
       {

@@ -9,7 +9,7 @@ import {
   RequirePermission,
   RequireRole,
 } from "@/features/auth/components/route-guards";
-import { PERMISSIONS } from "@/features/auth/permissions";
+import { CATALOG_PERMISSIONS, PERMISSIONS } from "@/features/auth/permissions";
 import { billingCatalogPath, billingCatalogs, billingReturns, billingStorage, billingSupports, billingSync } from "@/features/billing/resources";
 
 const SupportDeliveryPage = lazy(() => import("@/features/billing/pages/support-delivery-page"));
@@ -81,13 +81,13 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <HomePage /> },
           { path: "/configuracion/perfil", element: <ProfilePage /> },
-          {
-            element: <RequirePermission permission={PERMISSIONS.facturacionCatalogosVer} />,
-            children: billingCatalogs.map((catalog) => ({
+          ...billingCatalogs.map((catalog) => ({
+            element: <RequirePermission permission={CATALOG_PERMISSIONS[catalog.slug].view} />,
+            children: [{
               path: billingCatalogPath(catalog.slug),
               element: <BillingPage key={catalog.slug} catalog={catalog} />,
-            })),
-          },
+            }],
+          })),
           {
             element: <RequirePermission permission={PERMISSIONS.facturacionSincronizacionVer} />,
             children: [{ path: billingSync.path, element: <BillingPage key="sync" /> }],

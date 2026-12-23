@@ -8,7 +8,7 @@ import { ManagementStatusBadge, SourceStatusBadge } from "../status-badges";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { PERMISSIONS } from "@/features/auth/permissions";
+import { CATALOG_PERMISSIONS } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/use-auth";
 import { DocumentTextIcon } from "@/icons";
 import { useMemo, useState } from "react";
@@ -96,7 +96,8 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   const editable = isEditable(catalog);
   const noun = ownNouns[catalog.slug] ?? { button: "Nuevo registro", dialog: "registro" };
   const { hasPermission } = useAuth();
-  const canManage = editable && hasPermission(PERMISSIONS.facturacionCatalogosGestionar);
+  const manage = CATALOG_PERMISSIONS[catalog.slug].manage;
+  const canManage = editable && !!manage && hasPermission(manage);
   const toast = useToast();
   const [editing, setEditing] = useState<{ record?: OwnCatalogRecord } | null>(null);
   const [removing, setRemoving] = useState<OwnCatalogRecord | null>(null);

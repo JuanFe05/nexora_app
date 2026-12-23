@@ -17,7 +17,7 @@ function mount(open = true, pathname = "/") {
   return render(<MemoryRouter initialEntries={[pathname]}><SidebarProvider defaultOpen={open}><AppSidebar /></SidebarProvider></MemoryRouter>);
 }
 
-const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver", "facturacion.soportes.ver"];
+const billingPermissions = ["facturacion.catalogos.empresas.ver", "facturacion.sincronizacion.ver", "facturacion.soportes.ver"];
 
 it("muestra los tres grupos de Facturación con Envío de Soportes navegable y sin icono", async () => {
   auth.permissions.push("pym_services.reports.bai_nutricion_cyd.view", ...billingPermissions);
@@ -61,7 +61,7 @@ it("muestra Envío de Soportes a un asesor que solo tiene el permiso soportes.ve
 it.each([{ roles: [] }, { roles: ["COOR_FACTURACION"] }])(
   "muestra catálogos y sincronización de Facturación solo con el permiso, sin exigir rol: $roles", ({ roles }) => {
     auth.roles = roles;
-    auth.permissions.push("facturacion.catalogos.ver", "facturacion.sincronizacion.ver");
+    auth.permissions.push("facturacion.catalogos.empresas.ver", "facturacion.sincronizacion.ver");
     mount();
     const section = screen.getByRole("navigation", { name: "FACTURACIÓN" });
     expect(within(section).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Catálogos", "Sincronización"]);

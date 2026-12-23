@@ -112,7 +112,11 @@ const billingPages = [
   ["catalogos/estados-origen", "Estados de origen", "catalogs/estados-origen", "nombre", "Activo"],
   ["sincronizacion", "Sincronización de Datos", "sync/runs", "consulta", "Completa"],
 ];
-const billingPermissions = ["facturacion.catalogos.ver", "facturacion.sincronizacion.ver"];
+const catalogViews = [
+  "admisiones", "transacciones", "empresas", "pacientes", "tipos_empresas", "tipos_documentos",
+  "sexos", "estados_origen", "estados_gestion", "estados_devoluciones", "motivos_devoluciones",
+].map((key) => `facturacion.catalogos.${key}.ver`);
+const billingPermissions = [catalogViews, "facturacion.sincronizacion.ver"] as const;
 
 describe("Facturación", () => {
   it("allows preauditar-only users into returns", async () => {
@@ -144,16 +148,16 @@ describe("Facturación", () => {
 
   it.each(billingPages)("permite %s con el permiso aunque el usuario no sea administrador", async (path) => {
     auth.roles = ["COOR_ESTADISTICA"];
-    auth.permissions = billingPermissions;
+    auth.permissions = [...catalogViews, "facturacion.sincronizacion.ver"];
     const router = mount(`/facturacion/${path}`);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/facturacion/${path}`));
     expect(screen.queryByRole("heading", { name: "Inicio" })).not.toBeInTheDocument();
   });
 
-  it.each([["catalogos/empresas", billingPermissions[1]], ["sincronizacion", billingPermissions[0]]])(
+  it.each([["catalogos/empresas", [billingPermissions[1]]], ["sincronizacion", catalogViews], ["catalogos/pacientes", ["facturacion.catalogos.empresas.ver"]]])(
     "redirige sin el permiso correspondiente a %s", async (path, permission) => {
       auth.roles = ["ADMINISTRADOR"];
-      auth.permissions = [permission];
+      auth.permissions = permission;
       const router = mount(`/facturacion/${path}`);
       expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
       expect(router.state.location.pathname).toBe("/");
@@ -181,7 +185,7 @@ describe("Facturación", () => {
 
   it.each(billingPages)("muestra la página de solo lectura %s", async (path, title, endpoint, field, value) => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[path === "sincronizacion" ? 1 : 0]];
+    auth.permissions = path === "sincronizacion" ? [billingPermissions[1]] : catalogViews;
     const isSync = path === "sincronizacion";
     vi.mocked(httpClient.get).mockImplementation(async (url) => url === "/billing/sync/schedule"
       ? { estado: "INACTIVA", frecuencia: "DIARIA", hora_programada: "06:00", zona_horaria: "America/Bogota", proxima_ejecucion: "2026-06-03T06:00:00-05:00", ultimo_latido: null, tipo_sincronizacion: "RECONCILIACION", estrategia_deteccion: "RECONCILIACION_HASH", cambio_tracking_disponible: null, intervalo_reconciliacion_horas: 24, ultima_ejecucion_exitosa: null, ultima_reconciliacion_completa: null, ultimo_resultado: null }
@@ -221,7 +225,7 @@ describe("Facturación", () => {
 
   it("consulta la página siguiente usando el total del servidor", async () => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
+    auth.permissions = catalogViews;
     vi.mocked(httpClient.get)
       .mockResolvedValueOnce({ items: [{ id: 1, nombre_empresa: "Primera" }], total: 26, limit: 25, offset: 0 })
       .mockResolvedValueOnce({ items: [{ id: 26, nombre_empresa: "Segunda" }], total: 26, limit: 10, offset: 10 });
@@ -248,7 +252,7 @@ describe("Facturación", () => {
 
   it("los catálogos inician con 10 registros por página y no fuerzan la altura de la tarjeta", async () => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
+    auth.permissions = catalogViews;
     vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
     mount("/facturacion/catalogos/empresas");
     const table = await screen.findByRole("table", { name: "Empresas" });
@@ -260,7 +264,7 @@ describe("Facturación", () => {
 
   it.each([["admisiones", "Número de admisión"], ["transacciones", "Número de transacción"]])("%s: filtros opcionales, combinables y Limpiar restablece todo", async (slug, numberLabel) => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
+    auth.permissions = catalogViews;
     vi.mocked(httpClient.get).mockImplementation(async (url) => {
       if (String(url).startsWith("/billing/catalogs/estados-origen?")) return { items: [{ id: "11111111-1111-1111-1111-111111111111", nombre: "Radicado" }, { id: "44444444-4444-4444-4444-444444444444", nombre: "Anulado" }], total: 2, limit: 200, offset: 0 };
       if (String(url).startsWith("/billing/catalogs/estados-gestion?")) return { items: [{ id: "22222222-2222-2222-2222-222222222222", nombre: "En gestión", activo: true }, { id: "33333333-3333-3333-3333-333333333333", nombre: "Retirada", activo: false }], total: 2, limit: 200, offset: 0 };
@@ -315,7 +319,7 @@ describe("Facturación", () => {
 
   it("los demás catálogos no muestran el selector de período ni envían fechas", async () => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
+    auth.permissions = catalogViews;
     vi.mocked(httpClient.get).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
     mount("/facturacion/catalogos/empresas");
     await screen.findByRole("table", { name: "Empresas" });
@@ -325,7 +329,7 @@ describe("Facturación", () => {
 
   it("muestra fechas legibles en America/Bogota, valores monetarios y sin columna ID en admisiones", async () => {
     auth.roles = ["ADMINISTRADOR"];
-    auth.permissions = [billingPermissions[0]];
+    auth.permissions = catalogViews;
     vi.mocked(httpClient.get).mockResolvedValue({
       items: [{
         id: "a1", id_origen: 10, numero_admision: "79307", fecha_admision: "2026-12-07T19:57:40.769413Z",

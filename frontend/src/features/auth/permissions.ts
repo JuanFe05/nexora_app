@@ -39,8 +39,20 @@ export const PERMISSIONS = {
   facturacionDevolucionesCrear: "facturacion.devoluciones.crear",
   facturacionDevolucionesCorregir: "facturacion.devoluciones.corregir",
   facturacionSyncManual: "facturacion.sync.manual",
-  facturacionCatalogosVer: "facturacion.catalogos.ver",
-  facturacionCatalogosGestionar: "facturacion.catalogos.gestionar",
+  facturacionCatalogosAdmisionesVer: "facturacion.catalogos.admisiones.ver",
+  facturacionCatalogosTransaccionesVer: "facturacion.catalogos.transacciones.ver",
+  facturacionCatalogosEmpresasVer: "facturacion.catalogos.empresas.ver",
+  facturacionCatalogosPacientesVer: "facturacion.catalogos.pacientes.ver",
+  facturacionCatalogosTiposEmpresasVer: "facturacion.catalogos.tipos_empresas.ver",
+  facturacionCatalogosTiposDocumentosVer: "facturacion.catalogos.tipos_documentos.ver",
+  facturacionCatalogosSexosVer: "facturacion.catalogos.sexos.ver",
+  facturacionCatalogosEstadosOrigenVer: "facturacion.catalogos.estados_origen.ver",
+  facturacionCatalogosEstadosGestionVer: "facturacion.catalogos.estados_gestion.ver",
+  facturacionCatalogosEstadosGestionGestionar: "facturacion.catalogos.estados_gestion.gestionar",
+  facturacionCatalogosEstadosDevolucionesVer: "facturacion.catalogos.estados_devoluciones.ver",
+  facturacionCatalogosEstadosDevolucionesGestionar: "facturacion.catalogos.estados_devoluciones.gestionar",
+  facturacionCatalogosMotivosDevolucionesVer: "facturacion.catalogos.motivos_devoluciones.ver",
+  facturacionCatalogosMotivosDevolucionesGestionar: "facturacion.catalogos.motivos_devoluciones.gestionar",
   facturacionSincronizacionVer: "facturacion.sincronizacion.ver",
   facturacionSincronizacionEjecutar: "facturacion.sincronizacion.ejecutar",
   usersView: "identity.users.view",
@@ -63,3 +75,27 @@ export const PERMISSIONS = {
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+/** Each billing catalog has its own view permission (and manage, for the editable ones). */
+export const CATALOG_PERMISSIONS: Record<string, { view: PermissionCode; manage?: PermissionCode }> = {
+  admisiones: { view: PERMISSIONS.facturacionCatalogosAdmisionesVer },
+  transacciones: { view: PERMISSIONS.facturacionCatalogosTransaccionesVer },
+  empresas: { view: PERMISSIONS.facturacionCatalogosEmpresasVer },
+  pacientes: { view: PERMISSIONS.facturacionCatalogosPacientesVer },
+  "tipos-empresas": { view: PERMISSIONS.facturacionCatalogosTiposEmpresasVer },
+  "tipos-documentos": { view: PERMISSIONS.facturacionCatalogosTiposDocumentosVer },
+  sexos: { view: PERMISSIONS.facturacionCatalogosSexosVer },
+  "estados-origen": { view: PERMISSIONS.facturacionCatalogosEstadosOrigenVer },
+  "estados-gestion": {
+    view: PERMISSIONS.facturacionCatalogosEstadosGestionVer,
+    manage: PERMISSIONS.facturacionCatalogosEstadosGestionGestionar,
+  },
+  "estados-devoluciones": {
+    view: PERMISSIONS.facturacionCatalogosEstadosDevolucionesVer,
+    manage: PERMISSIONS.facturacionCatalogosEstadosDevolucionesGestionar,
+  },
+  "motivos-devoluciones": {
+    view: PERMISSIONS.facturacionCatalogosMotivosDevolucionesVer,
+    manage: PERMISSIONS.facturacionCatalogosMotivosDevolucionesGestionar,
+  },
+};
