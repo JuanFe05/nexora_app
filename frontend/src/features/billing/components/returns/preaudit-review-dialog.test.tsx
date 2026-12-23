@@ -197,3 +197,41 @@ it("hides creator identity for every AUX_ASESORES holder", async () => {
  expect(screen.queryByText("Usuario que realizó la devolución")).toBeNull();
  expect(screen.getByText("Motivos de devolución").closest("section")?.parentElement).not.toHaveClass("md:grid-cols-2");
 });
+
+it("hides the review modal while approval is confirmed and restores it on cancel", async () => {
+  const user = userEvent.setup(); mount();
+  await user.click(await screen.findByRole("button", { name: "Aprobar devolución" }));
+  const popup = await screen.findByRole("alertdialog");
+  await waitFor(() => expect(screen.queryByText("Información del registro")).toBeNull());
+  expect(popup).toBeVisible();
+  await user.click(within(popup).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(await screen.findByText("Información del registro")).toBeVisible();
+  expect(api.approve).not.toHaveBeenCalled();
+});
+
+it("hides the review modal for the cancel decision and restores it on dismiss", async () => {
+  const user = userEvent.setup(); mount();
+  await user.click(await screen.findByRole("button", { name: "Cancelar devolución" }));
+  const popup = await screen.findByRole("alertdialog");
+  await waitFor(() => expect(screen.queryByText("Información del registro")).toBeNull());
+  await user.click(within(popup).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(await screen.findByText("Información del registro")).toBeVisible();
+  expect(api.cancel).not.toHaveBeenCalled();
+});
+it("keeps pending edits when the save confirmation is dismissed", async () => {
+  permissions = [...permissions, "facturacion.devoluciones.editar"];
+  vi.mocked(api.getReturn).mockResolvedValue({ ...detail, motivos: [{ id: "m1", nombre: "Motivo" }], observacion: "Original" });
+  vi.mocked(api.listReturnReasons).mockResolvedValue([{ id: "m1", nombre: "Motivo", codigo: "M1" }]);
+  const user = userEvent.setup(); mount();
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
+  await user.type(await screen.findByLabelText("Observación de la devolución"), " cambio");
+  await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+  const popup = await screen.findByRole("alertdialog");
+  await waitFor(() => expect(screen.queryByText("Información del registro")).toBeNull());
+  await user.click(within(popup).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(await screen.findByLabelText("Observación de la devolución")).toHaveValue("Original cambio");
+  expect(api.editReview).not.toHaveBeenCalled();
+});
