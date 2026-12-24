@@ -222,6 +222,8 @@ class UserAdministration(_Base):
             second_last_name=command.second_last_name,
             phone_number=command.phone_number,
             password_changed_at=self._clock.now(),
+            # The password assigned at creation is temporary: the user changes it at first login.
+            password_change_required=True,
         )
         await self._repo.add_user(user)
         await self._tx.commit()
