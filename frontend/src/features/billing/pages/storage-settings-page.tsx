@@ -42,7 +42,19 @@ const toDraft = (config: StorageConfig): StorageInput => ({
   ruta_raiz: config.ruta_raiz ?? "",
   carpeta_admisiones: config.carpeta_admisiones, patron_admisiones: config.patron_admisiones,
   carpeta_transacciones: config.carpeta_transacciones, patron_transacciones: config.patron_transacciones,
+  carpeta_correcciones: config.carpeta_correcciones,
 });
+
+const CARD_CLASS = "flex min-w-0 flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-white/[0.03]";
+const ICON_CLASS = "flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400";
+const PREVIEW_CLASS = "max-h-48 overflow-auto rounded-xl bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300";
+
+/** Same layout as the backend: the correction folder goes right after the company folder. */
+function correctionPatternFor(pattern: string, folder: string): string {
+  const parts = pattern.split("/").filter(Boolean);
+  const cut = parts.findIndex((part) => part.includes(COMPANY_VAR)) + 1;
+  return [...parts.slice(0, cut), folder.trim() || "correcciones", ...parts.slice(cut)].join("/") + "/";
+}
 
 const kinds: { kind: RecordKind; title: string; description: string; folder: keyof StorageInput; pattern: keyof StorageInput; folderLabel: string; patternLabel: string }[] = [
   { kind: "admision", title: "Ruta de admisiones", description: "Define cómo se organizarán las carpetas correspondientes a las admisiones.", folder: "carpeta_admisiones", pattern: "patron_admisiones", folderLabel: "Carpeta principal de admisiones", patternLabel: "Patrón de carpeta de cada admisión" },
@@ -98,6 +110,8 @@ export default function StorageSettingsPage() {
   const dirty = (Object.keys(saved) as (keyof StorageInput)[]).some((key) => saved[key] !== draft[key]);
   const errors = Object.fromEntries(kinds.map((k) => [k.kind, patternError(k.kind, draft[k.folder], draft[k.pattern])])) as Record<RecordKind, string | null>;
   const rootMissing = !draft.ruta_raiz.trim();
+  const admissionCorrection = correctionPatternFor(draft.patron_admisiones, draft.carpeta_correcciones);
+  const transactionCorrection = correctionPatternFor(draft.patron_transacciones, draft.carpeta_correcciones);
   const savedStatus = statusBadge(config.ruta_raiz ? config.estado : "sin_configurar");
   const problem = config.ruta_raiz && !config.disponible ? config.mensaje : null;
   const change = (patch: Partial<StorageInput>) => { setTest(null); setDraft({ ...draft, ...patch }); };
@@ -165,10 +179,13 @@ export default function StorageSettingsPage() {
       <Section label="Configuración de rutas" title="Configuración de rutas" description={`Variables del sistema: ${COMPANY_VAR}, ${RECORD_VAR.admision} y ${RECORD_VAR.transaccion}. No se pueden sustituir por otros valores.`}>
         <div className="grid gap-6 md:grid-cols-2">
           {kinds.map((k) => (
-            <section key={k.kind} aria-label={k.title} className="flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
-              <div>
-                <h3 className="font-semibold text-gray-800 dark:text-white/90">{k.title}</h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400">{k.description}</p>
+            <section key={k.kind} aria-label={k.title} className={CARD_CLASS}>
+              <div className="flex min-w-0 items-start gap-3">
+                <span aria-hidden="true" className={ICON_CLASS}><Folder className="size-5" /></span>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-gray-800 dark:text-white/90">{k.title}</h3>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{k.description}</p>
+                </div>
               </div>
               <Field controlId={`storage-${k.kind}-folder`}>
                 <FieldLabel>{k.folderLabel}</FieldLabel>
@@ -183,12 +200,52 @@ export default function StorageSettingsPage() {
               {errors[k.kind] && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{errors[k.kind]}</p>}
               <div>
                 <h4 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400"><FileText aria-hidden="true" className="size-3.5" /> Vista previa</h4>
-                <pre aria-label={`Vista previa de ${k.title.toLowerCase()}`} className="max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300">
+                <pre aria-label={`Vista previa de ${k.title.toLowerCase()}`} className={PREVIEW_CLASS}>
                   {errors[k.kind] ? "Corrige el patrón para ver la vista previa." : previewTree(k.kind, draft[k.pattern], draft.ruta_raiz)}
                 </pre>
               </div>
             </section>
           ))}
+          <section aria-label="Carpeta de correcciones" className={`${CARD_CLASS} md:col-span-2`}>
+            <div className="flex min-w-0 items-start gap-3">
+              <span aria-hidden="true" className={ICON_CLASS}><FolderSearch className="size-5" /></span>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-gray-800 dark:text-white/90">Carpeta de correcciones</h3>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Guarda los soportes reenviados en una carpeta aparte, sin sufijo de versión.</p>
+              </div>
+            </div>
+            <Field controlId="storage-correction-folder" className="w-full md:w-[calc(50%-0.75rem)]">
+              <FieldLabel>Carpeta principal de correcciones</FieldLabel>
+              <Input id="storage-correction-folder" value={draft.carpeta_correcciones} maxLength={120} disabled={!canManage || saving}
+                onChange={(event) => change({ carpeta_correcciones: event.target.value })} />
+            </Field>
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-4">
+                <Field controlId="storage-correction-admision-pattern">
+                  <FieldLabel>Ruta de admisiones reenviadas</FieldLabel>
+                  <Input id="storage-correction-admision-pattern" value={admissionCorrection} readOnly className="font-mono" />
+                </Field>
+                <div>
+                  <h4 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400"><FileText aria-hidden="true" className="size-3.5" /> Vista previa</h4>
+                  <pre aria-label="Vista previa de correcciones de admisiones" className={PREVIEW_CLASS}>
+                    {previewTree("admision", admissionCorrection, draft.ruta_raiz)}
+                  </pre>
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-col gap-4 border-gray-200 md:border-l md:pl-6 dark:border-gray-800">
+                <Field controlId="storage-correction-transaccion-pattern">
+                  <FieldLabel>Ruta de transacciones reenviadas</FieldLabel>
+                  <Input id="storage-correction-transaccion-pattern" value={transactionCorrection} readOnly className="font-mono" />
+                </Field>
+                <div>
+                  <h4 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400"><FileText aria-hidden="true" className="size-3.5" /> Vista previa</h4>
+                  <pre aria-label="Vista previa de correcciones de transacciones" className={PREVIEW_CLASS}>
+                    {previewTree("transaccion", transactionCorrection, draft.ruta_raiz)}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400">Los ejemplos son ilustrativos: al guardar soportes se usan los datos reales de cada empresa, admisión y transacción.</p>
       </Section>

@@ -736,6 +736,9 @@ class StorageConfigModel(_Audit, Base):
     updated_by_user_id: Mapped[UUID | None] = mapped_column(
         "id_usuario_actualiza", PG_UUID(as_uuid=True)
     )
+    correction_folder: Mapped[str] = mapped_column(
+        "carpeta_correcciones", String(120), nullable=False, server_default="correcciones"
+    )
 
 
 class StorageConfigAuditModel(Base):

@@ -15,9 +15,11 @@ export type StorageConfig = {
   patron_admisiones: string;
   carpeta_transacciones: string;
   patron_transacciones: string;
+  /** Carpeta bajo cada empresa para los soportes reenviados (correcciones). */
+  carpeta_correcciones: string;
 };
 /** Editable part of the configuration; saved in one operation. */
-export type StorageInput = Pick<StorageConfig, "carpeta_admisiones" | "patron_admisiones" | "carpeta_transacciones" | "patron_transacciones"> & { ruta_raiz: string };
+export type StorageInput = Pick<StorageConfig, "carpeta_admisiones" | "patron_admisiones" | "carpeta_transacciones" | "patron_transacciones" | "carpeta_correcciones"> & { ruta_raiz: string };
 export type StorageValidation = { valida: boolean; mensaje: string; estado: string };
 export type FolderEntry = { nombre: string; ruta: string };
 

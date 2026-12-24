@@ -54,6 +54,7 @@ class SqlAlchemyStorageRepository:
             row.admissions_pattern,
             row.transactions_folder,
             row.transactions_pattern,
+            row.correction_folder,
         )
         return StorageConfig(row.name, row.root_path, row.updated_at, author, patterns)
 
@@ -68,6 +69,7 @@ class SqlAlchemyStorageRepository:
         row.admissions_pattern = patterns.admissions_pattern
         row.transactions_folder = patterns.transactions_folder
         row.transactions_pattern = patterns.transactions_pattern
+        row.correction_folder = patterns.correction_folder
         row.updated_by_user_id = user_id
         self._session.add(
             StorageConfigAuditModel(

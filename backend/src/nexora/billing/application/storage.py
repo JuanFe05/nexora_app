@@ -46,6 +46,8 @@ class PathPatterns:
     admissions_pattern: str = "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/"
     transactions_folder: str = "Transacciones"
     transactions_pattern: str = "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/"
+    # Resubmitted (corrected) supports: {EMPRESA}/<correction_folder>/<kind folder>/<NUMERO>.
+    correction_folder: str = "correcciones"
 
     def for_kind(self, slug: str) -> tuple[str, str]:
         """(folder name, pattern) of a record kind slug (`admision` or `transaccion`)."""
@@ -95,12 +97,25 @@ def validate_pattern(slug: str, folder: str, pattern: str) -> tuple[str, str]:
     return folder, "/".join(segments) + "/"
 
 
+def _validate_correction_folder(name: str) -> str:
+    """One plain folder name: the correction folder is a single segment, never a path."""
+    cleaned = name.strip()
+    if not cleaned or cleaned in {".", ".."} or "/" in cleaned or "\\" in cleaned:
+        raise ValueError(
+            "La carpeta de correcciones debe ser un solo nombre, sin separadores ni '.' o '..'."
+        )
+    if len(cleaned) > 120:
+        raise ValueError("La carpeta de correcciones no puede superar 120 caracteres.")
+    return cleaned
+
+
 def validate_patterns(patterns: PathPatterns) -> PathPatterns:
     adm = validate_pattern("admision", patterns.admissions_folder, patterns.admissions_pattern)
     tra = validate_pattern(
         "transaccion", patterns.transactions_folder, patterns.transactions_pattern
     )
-    return PathPatterns(*adm, *tra)
+    correction = _validate_correction_folder(patterns.correction_folder)
+    return PathPatterns(*adm, *tra, correction)
 
 
 def record_folder(patterns: PathPatterns, slug: str, company: str, number: str) -> tuple[str, ...]:
@@ -109,6 +124,16 @@ def record_folder(patterns: PathPatterns, slug: str, company: str, number: str) 
     values = {EMPRESA_VAR: safe_segment(company), _RECORD_VARS[slug]: safe_segment(number)}
     segments = [part for part in pattern.split("/") if part]
     return tuple(_TOKEN.sub(lambda m: values[m.group(0)], part) for part in segments)
+
+
+def correction_folder(
+    patterns: PathPatterns, slug: str, company: str, number: str
+) -> tuple[str, ...]:
+    """Record folder with the correction folder placed right after the company folder."""
+    segments = [part for part in patterns.for_kind(slug)[1].split("/") if part]
+    cut = next((i + 1 for i, part in enumerate(segments) if EMPRESA_VAR in part), 0)
+    base = record_folder(patterns, slug, company, number)
+    return (*base[:cut], safe_segment(patterns.correction_folder), *base[cut:])
 
 
 MAX_PDF_TAIL = 1024

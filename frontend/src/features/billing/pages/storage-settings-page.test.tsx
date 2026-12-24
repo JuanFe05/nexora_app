@@ -15,7 +15,7 @@ vi.mock("../api/storage-api");
 const SHARE = "\\\\PC-ARCHIVOS\\Almacenamiento";
 const config: api.StorageConfig = {
   nombre: "Almacenamiento de soportes", ruta_raiz: `${SHARE}\\Facturacion`, recurso_compartido: SHARE, carpeta_destino: "Facturacion",
-  carpeta_admisiones: "Admisiones", patron_admisiones: "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/", carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/",
+  carpeta_admisiones: "Admisiones", patron_admisiones: "{EMPRESA}/Admisiones/{NUMERO_ADMISION}/", carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/", carpeta_correcciones: "correcciones",
   estado: "disponible", disponible: true, mensaje: "La ruta está disponible y tiene los permisos necesarios.",
   fecha_actualizacion: "2026-12-01T10:00:00Z", usuario_actualiza: "Ana Perez",
 };
@@ -86,7 +86,7 @@ it("saves root and both patterns in one operation and shows the new update", asy
   await user.click(screen.getByRole("button", { name: "Guardar configuración" }));
   expect(api.saveStorage).toHaveBeenCalledExactlyOnceWith({
     ruta_raiz: `${SHARE}\\Facturacion`, carpeta_admisiones: "Ingresos", patron_admisiones: "{EMPRESA}/Ingresos/{NUMERO_ADMISION}/",
-    carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/",
+    carpeta_transacciones: "Transacciones", patron_transacciones: "{EMPRESA}/Transacciones/{NUMERO_TRANSACCION}/", carpeta_correcciones: "correcciones",
   });
   expect(await screen.findByText(/Luis Gomez/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Guardar configuración" })).toBeDisabled();

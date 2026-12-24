@@ -37,6 +37,7 @@ class StorageWrite(BaseModel):
     patron_admisiones: str | None = Field(default=None, max_length=300)
     carpeta_transacciones: str | None = Field(default=None, max_length=120)
     patron_transacciones: str | None = Field(default=None, max_length=300)
+    carpeta_correcciones: str | None = Field(default=None, max_length=120)
 
 
 class StorageResponse(BaseModel):
@@ -53,6 +54,7 @@ class StorageResponse(BaseModel):
     patron_admisiones: str
     carpeta_transacciones: str
     patron_transacciones: str
+    carpeta_correcciones: str
 
 
 class FolderItem(BaseModel):
@@ -66,6 +68,7 @@ class FolderListing(BaseModel):
 
 def _pattern_fields(patterns: PathPatterns) -> dict[str, str]:
     return {
+        "carpeta_correcciones": patterns.correction_folder,
         "carpeta_admisiones": patterns.admissions_folder,
         "patron_admisiones": patterns.admissions_pattern,
         "carpeta_transacciones": patterns.transactions_folder,
@@ -81,6 +84,7 @@ def _merge_patterns(body: StorageWrite, current: PathPatterns) -> PathPatterns:
             body.patron_admisiones or current.admissions_pattern,
             body.carpeta_transacciones or current.transactions_folder,
             body.patron_transacciones or current.transactions_pattern,
+            body.carpeta_correcciones or current.correction_folder,
         )
     )
 
