@@ -18,19 +18,22 @@ export type FormDialogProps = {
   children: ReactNode;
   /** Optional dialog sizing; other consumers retain sm:max-w-xl. */
   className?: string;
+  /** Optional header typography; defaults keep the shared TailAdmin style. */
+  titleClassName?: string;
+  descriptionClassName?: string;
 };
 
 /**
  * TailAdmin «Dialog with Form»: diálogo modal con encabezado, cuerpo con scroll y pie Cancelar/Guardar.
  * No se cierra (Escape, clic fuera, botón X) mientras guarda.
  */
-export function FormDialog({ open, onOpenChange, title, description, formId, submitLabel = "Guardar", pendingLabel = "Guardando…", pending = false, submitDisabled = false, children, className }: FormDialogProps) {
+export function FormDialog({ open, onOpenChange, title, description, formId, submitLabel = "Guardar", pendingLabel = "Guardando…", pending = false, submitDisabled = false, children, className, titleClassName, descriptionClassName }: FormDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
       <DialogContent className={cn("max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl", className)} aria-busy={pending}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : null}
+          <DialogTitle className={titleClassName}>{title}</DialogTitle>
+          {description ? <DialogDescription className={descriptionClassName}>{description}</DialogDescription> : null}
         </DialogHeader>
         <div className="-mx-2 overflow-y-auto px-2 py-1">{children}</div>
         <DialogFooter className="border-t border-gray-200 pt-4 dark:border-gray-800">
