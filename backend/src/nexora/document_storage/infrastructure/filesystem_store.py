@@ -225,6 +225,28 @@ class FilesystemDocumentStore:
         except OSError as exc:
             raise StorageUnavailableError(report_for(exc)) from exc
 
+    def move(
+        self,
+        location: StorageLocation,
+        source: tuple[str, ...],
+        target: tuple[str, ...],
+    ) -> None:
+        """Relocate a file without overwriting: an existing target raises DocumentExistsError."""
+        ops = self._ops
+        try:
+            if not ops.exists(ops.path(location, source)):
+                raise StorageUnavailableError(
+                    AccessReport(AccessStatus.NOT_FOUND, "El archivo a mover no existe.")
+                )
+            ops.makedirs(ops.path(location, target[:-1]))
+            ops.rename(ops.path(location, source), ops.path(location, target), overwrite=False)
+        except FileExistsError as exc:
+            raise DocumentExistsError(target[-1]) from exc
+        except StorageUnavailableError, DocumentExistsError:
+            raise
+        except OSError as exc:
+            raise StorageUnavailableError(report_for(exc)) from exc
+
     def read(self, location: StorageLocation, segments: tuple[str, ...]) -> bytes:
         try:
             return self._ops.read(self._ops.path(location, segments))

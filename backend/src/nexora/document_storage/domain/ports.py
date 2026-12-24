@@ -61,6 +61,13 @@ class DocumentStore(Protocol):
 
     def exists(self, location: StorageLocation, segments: tuple[str, ...]) -> bool: ...
 
+    def move(
+        self,
+        location: StorageLocation,
+        source: tuple[str, ...],
+        target: tuple[str, ...],
+    ) -> None: ...
+
     def write(
         self,
         location: StorageLocation,

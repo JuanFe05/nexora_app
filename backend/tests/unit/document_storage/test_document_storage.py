@@ -301,3 +301,17 @@ def test_unreachable_smb_server_reports_unreachable_instead_of_crashing(smb, mon
     report = svc.check(svc.parse(UNC))
     assert report.status is AccessStatus.UNREACHABLE
     assert "desconectado" in report.message
+
+
+def test_move_relocates_a_document_and_never_overwrites(service):
+    svc, root = service
+    location = svc.parse(str(root))
+    svc.write(location, ("corr", "HEV_1.pdf"), b"previous", overwrite=False)
+    svc.move(location, ("corr", "HEV_1.pdf"), ("corr", "historial", "HEV_1_old.pdf"))
+    assert not (root / "corr" / "HEV_1.pdf").exists()
+    assert (root / "corr" / "historial" / "HEV_1_old.pdf").read_bytes() == b"previous"
+    svc.write(location, ("corr", "HEV_1.pdf"), b"new", overwrite=False)
+    with pytest.raises(DocumentExistsError):
+        svc.move(location, ("corr", "HEV_1.pdf"), ("corr", "historial", "HEV_1_old.pdf"))
+    assert (root / "corr" / "HEV_1.pdf").read_bytes() == b"new"
+    assert (root / "corr" / "historial" / "HEV_1_old.pdf").read_bytes() == b"previous"

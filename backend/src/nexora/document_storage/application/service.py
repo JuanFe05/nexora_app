@@ -142,6 +142,14 @@ class DocumentStorageService:
     ) -> None:
         self._store(location).write(location, relative, content, overwrite=overwrite)
 
+    def move(
+        self,
+        location: StorageLocation,
+        source: tuple[str, ...],
+        target: tuple[str, ...],
+    ) -> None:
+        self._store(location).move(location, source, target)
+
     def read(self, location: StorageLocation, relative_path: str) -> bytes:
         return self._store(location).read(location, relative_segments(relative_path))
 
