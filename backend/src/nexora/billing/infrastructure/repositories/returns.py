@@ -208,6 +208,20 @@ class ReturnRepository:
             )
         ).scalar_one_or_none()
 
+    async def versions_at(self, relative_path: str) -> list[ReturnVersionModel]:
+        """Every stored version that points at this file path (used when a file is moved)."""
+        return list(
+            (
+                await self._session.execute(
+                    select(ReturnVersionModel).where(
+                        ReturnVersionModel.relative_path == relative_path
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
     async def versions(self, document_ids: list[UUID]) -> list[ReturnVersionModel]:
         if not document_ids:
             return []

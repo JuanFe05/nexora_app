@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +17,7 @@ from uuid import UUID, uuid4
 
 from nexora.billing.application.storage import (
     PathPatterns,
+    correction_folder,
     record_folder,
     safe_segment,
     support_file_name,
@@ -662,26 +662,27 @@ class ReturnService:
         if record is None:
             raise ReturnError(404, "Registro no encontrado.")
         sequence = doc.sequence
-        stored_name = ""
         if doc.support_id is not None:
             support = await self._supports.get_support(kind, ret.record_id, doc.support_id)
             sequence = support.sequence if support else 1
-            stored_name = support.file_name if support else ""
         number = str(record["numero"])
         version = (versions[-1].version if versions else 0) + 1
-        # Include corrections not yet resent, as well as the previous cycle's support.
-        suffixes = [
-            int(match.group(1))
-            for file_name in [stored_name, *(v.file_name for v in versions)]
-            if (match := re.search(r"_v(\d+)\.pdf$", file_name, re.IGNORECASE))
-        ]
-        label = max(version, 1 + max(suffixes, default=0))
-        base = support_file_name(doc.support_type, number, sequence).removesuffix(".pdf")
-        name = f"{base}_v{label}.pdf"
-        folder = record_folder(self._patterns, kind.slug, str(record["empresa"]), number)
+        # Resubmitted supports keep the support name, without a version suffix. They are stored
+        # under {EMPRESA}/<correcciones>/<Admisiones|Transacciones>/<NUMERO>.
+        name = support_file_name(doc.support_type, number, sequence)
+        folder = correction_folder(self._patterns, kind.slug, str(record["empresa"]), number)
+        location = self._location()
+        target_path = "/".join((*folder, name))
         try:
+            # A previous cycle's file with the same name moves to historial/: never overwritten.
+            if await asyncio.to_thread(self._storage.exists, location, (*folder, name)):
+                stamp = self._now().strftime("%Y%m%d%H%M%S")
+                history = (*folder, "historial", f"{name.removesuffix('.pdf')}_{stamp}.pdf")
+                await asyncio.to_thread(self._storage.move, location, (*folder, name), history)
+                for previous in await self._repo.versions_at(target_path):
+                    previous.relative_path = "/".join(history)
             await asyncio.to_thread(
-                self._storage.write, self._location(), (*folder, name), content, overwrite=False
+                self._storage.write, location, (*folder, name), content, overwrite=False
             )
         except DocumentExistsError:
             raise ReturnError(

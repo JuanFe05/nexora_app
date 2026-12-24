@@ -660,7 +660,10 @@ async def test_advisor_corrects_only_returned_and_resends_keeping_versions(clien
 
     folder = world["nas"] / "EPS Norte" / "Admisiones" / "79308"
     assert (folder / "HEV_79308.pdf").read_bytes() == pdf("HEV")  # original kept
-    assert (folder / "HEV_79308_v2.pdf").read_bytes() == pdf("hev2")
+    # Resubmitted support: no version suffix, under {EMPRESA}/correcciones/<kind>/<numero>.
+    corrections = world["nas"] / "EPS Norte" / "correcciones" / "Admisiones" / "79308"
+    assert (corrections / "HEV_79308.pdf").read_bytes() == pdf("hev2")
+    assert not (folder / "HEV_79308_v2.pdf").exists()
     assert (folder / "PDX_79308.pdf").read_bytes() == pdf("PDX")  # not returned: untouched
     view = (await client.get(f"{RETURNS}/{return_id}", headers=world["aux"])).json()
     hev = next(d for d in view["documentos"] if d["tipo_soporte"] == "HEV")
