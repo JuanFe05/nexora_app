@@ -48,7 +48,7 @@ Eliminar no concede consultar, crear, editar ni asignar roles.
   «Las contraseñas no coinciden.» asociado al campo y se enfoca el primer error;
   no se envía ninguna mutación. La confirmación nunca forma parte del payload de API.
   La contraseña conserva su política
-  (6–24 caracteres Unicode, sin recortar espacios, con mayúscula, minúscula, número y
+  (6–24 caracteres Unicode, sin recortar espacios, con al menos una letra, número y
   carácter especial de puntuación o símbolo). Los requisitos se actualizan en vivo con
   estados accesibles: gris y círculo neutral para pendientes, verde y check para cumplidos,
   rojo y cruz para incumplidos tras desenfocar la contraseña o intentar guardar.

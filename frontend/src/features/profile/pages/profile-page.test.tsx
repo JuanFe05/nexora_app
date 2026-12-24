@@ -278,20 +278,20 @@ describe("cambio de contraseña", () => {
   it("actualiza requisitos en vivo sin serializar el secreto y reinicia al cerrar", async () => {
     const user = userEvent.setup(); await loaded(); await editPassword(user);
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
-    expect(within(list).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(list).getAllByText("pendiente")).toHaveLength(4);
     await user.type(next(), "Abc123!x");
-    expect(within(list).getAllByText("cumplido")).toHaveLength(5);
+    expect(within(list).getAllByText("cumplido")).toHaveLength(4);
     expect(next()).toHaveAccessibleDescription(/Entre 6 y 24 caracteres/);
     expect(next()).not.toHaveAttribute("value");
     expect(document.body.innerHTML).not.toContain("Abc123!x");
-    await user.clear(next()); await user.type(next(), "abc12!");
-    expect(within(list).getAllByText("cumplido")).toHaveLength(4);
+    await user.clear(next()); await user.type(next(), "123456!");
+    expect(within(list).getAllByText("cumplido")).toHaveLength(3);
     expect(within(list).getAllByText("pendiente")).toHaveLength(1);
     await user.clear(next());
-    expect(within(list).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(list).getAllByText("pendiente")).toHaveLength(4);
     await user.click(screen.getByRole("button", { name: "Cancelar" })); await closed();
     await editPassword(user);
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
     expect(api.changePassword).not.toHaveBeenCalled();
   });
   it("exige los tres campos con mensajes accesibles y foco", async () => {
@@ -299,7 +299,7 @@ describe("cambio de contraseña", () => {
     expect(current()).toHaveFocus();
     for (const field of [current(), next(), confirmation()]) {
       expect(field).toBeRequired(); expect(field).toHaveAttribute("aria-invalid", "true");
-      if (field === next()) expect(field).toHaveAccessibleDescription("Entre 6 y 24 caracteres pendiente Al menos una letra mayúscula pendiente Al menos una letra minúscula pendiente Al menos un número pendiente Al menos un carácter especial (@, #, $, %, &, !…) pendiente 0 de 5 requisitos cumplidos. Este campo es obligatorio.");
+      if (field === next()) expect(field).toHaveAccessibleDescription("Entre 6 y 24 caracteres pendiente Al menos una letra pendiente Al menos un número pendiente Al menos un carácter especial (@, #, $, %, &, !…) pendiente 0 de 4 requisitos cumplidos. Este campo es obligatorio.");
       else expect(field).toHaveAccessibleDescription("Este campo es obligatorio.");
     }
     expect(api.changePassword).not.toHaveBeenCalled();
@@ -313,7 +313,7 @@ describe("cambio de contraseña", () => {
     expect(api.changePassword).not.toHaveBeenCalled(); expect(document.body.innerHTML).not.toContain("privada");
   });
   it.each([
-    ["actual-privada", "corta", "corta", "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra mayúscula, una minúscula, un número y un carácter especial."],
+    ["actual-privada", "corta", "corta", "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra, un número y un carácter especial."],
     ["actual-privada", "Nueva-privada-123", "distinta", "Las contraseñas no coinciden."],
     ["Misma-privada-123", "Misma-privada-123", "Misma-privada-123", "La contraseña nueva debe ser diferente de la actual."],
   ])("rechaza longitud, discrepancia o igualdad sin enviar", async (actual, nueva, confirm, message) => {
@@ -329,7 +329,7 @@ describe("cambio de contraseña", () => {
     expect(next()).toHaveAttribute("aria-invalid", "false"); expect(confirmation()).toHaveAttribute("aria-invalid", "false");
     for (const field of [current(), next(), confirmation()]) expect(field).toHaveValue("");
     expect(document.body.innerHTML).not.toContain("actual-privada");
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
   });
   it("429 anuncia Retry-After sin marcar campos ni revelar secretos", async () => {
     vi.mocked(api.changePassword).mockRejectedValue(new ApiError(429, "Nueva-privada-123", null, "42"));
@@ -349,7 +349,7 @@ describe("cambio de contraseña", () => {
     await user.click(screen.getByRole("button", { name: "Actualizando…" }));
     await user.click(screen.getByRole("button", { name: "Cerrar" })); await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
     expect(api.changePassword).toHaveBeenCalledExactlyOnceWith({ contrasena_actual: "actual-privada", contrasena_nueva: "Nueva-privada-123" });
     await act(async () => { resolve(); });
     expect(await screen.findByRole("status")).toHaveTextContent("Contraseña actualizada. Se cerraron tus otras sesiones.");

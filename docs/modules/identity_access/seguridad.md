@@ -58,8 +58,7 @@ configurar el administrador inicial (bootstrap). Una sola fuente de dominio,
 | Regla | Definicion |
 | --- | --- |
 | Longitud | 6-24 code points Unicode, sin recortar ni normalizar |
-| Mayuscula | Al menos un caracter de categoria Unicode `Lu` |
-| Minuscula | Al menos un caracter de categoria Unicode `Ll` |
+| Letra | Al menos un caracter de categoria Unicode `Lu` o `Ll` |
 | Numero | Al menos un caracter de categoria Unicode `Nd` |
 | Especial | Al menos un caracter de categoria `P*` (puntuacion) o `S*` (simbolo); `@ # $ % & !` cumplen |
 

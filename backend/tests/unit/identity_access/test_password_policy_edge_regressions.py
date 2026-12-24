@@ -11,7 +11,8 @@ from nexora.identity_access.presentation.http.v1.schemas.profile import Password
     [
         ("Ab1\u00a0\u2003\u200b", False),
         ("Ab1\u0301xx", False),
-        ("ǅab1!x", False),
+        ("ǅab1!x", True),  # Lowercase letters satisfy the single letter rule.
+        ("ǅǅǅǅǅ1!", False),  # Only titlecase letters: no Lu or Ll.
         ("Ab²!xx", False),
         ("𐐀𐐨١😀xx", True),
         ("Ab1😀" + "x" * 20, True),

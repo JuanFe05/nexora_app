@@ -47,8 +47,8 @@ describe("validación de contraseña", () => {
   it.each([5, 25])("rechaza nueva con %s caracteres", (length) => {
     expect(validatePassword({ ...valid, contrasena_nueva: "n".repeat(length) }).contrasena_nueva).toBeTruthy();
   });
-  it.each(["abc12!", "ABC12!", "Abcde!", "Abc123", "Ab1   "])("rechaza clases ausentes en %s", password => {
-    expect(validatePassword({ ...valid, contrasena_nueva: password, confirmacion: password })).toEqual({ contrasena_nueva: "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra mayúscula, una minúscula, un número y un carácter especial." });
+  it.each(["123456!", "Abcde!", "Abc123", "Ab1   "])("rechaza clases ausentes en %s", password => {
+    expect(validatePassword({ ...valid, contrasena_nueva: password, confirmacion: password })).toEqual({ contrasena_nueva: "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra, un número y un carácter especial." });
   });
   it.each(["x", "a".repeat(128)])("conserva contraseña actual legacy %s", actual => {
     expect(validatePassword({ ...valid, contrasena_actual: actual })).toEqual({});

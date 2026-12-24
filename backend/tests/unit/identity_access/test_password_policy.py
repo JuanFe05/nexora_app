@@ -25,19 +25,21 @@ from nexora.identity_access.presentation.http.v1.schemas.profile import Password
         ("Ab1!xx", ()),
         ("Ab1!" + "x" * 20, ()),
         ("Ab1!" + "x" * 21, ("length",)),
-        ("abc1!x", ("uppercase",)),
-        ("ABC1!X", ("lowercase",)),
+        ("abc1!x", ()),  # One letter is enough; case no longer matters.
+        ("ABC1!X", ()),
+        ("123456!", ("letter",)),
         ("Abcd!x", ("digit",)),
         ("Abc123", ("special",)),
         ("Ab1 \t\n", ("special",)),
         ("Éé١!xx", ()),
-        ("ǅabc1!", ("uppercase",)),  # Lt is not Lu.
+        ("ǅabc1!", ()),
+        ("ǅǅǅǅǅ1!", ("letter",)),  # Lt is neither Lu nor Ll.
         ("Ab²!xx", ("digit",)),  # No is not Nd.
         ("𐐀𐐨١😀xx", ()),
         ("Ab1😀" + "x" * 20, ()),  # 24 code points, 25 UTF-16 units.
         ("Ab1😀" + "x" * 21, ("length",)),
         (" Ab1! ", ()),  # No stripping; both spaces contribute to length.
-        ("", ("length", "uppercase", "lowercase", "digit", "special")),
+        ("", ("length", "letter", "digit", "special")),
     ],
 )
 def test_ordered_violations(password: str, expected: tuple[str, ...]) -> None:
@@ -55,8 +57,8 @@ def test_ascii_message_names_only_failed_rules_without_secret() -> None:
         "La contrasena debe cumplir: entre 6 y 24 caracteres; al menos un numero"
     )
     assert password_policy_message(password_policy_violations("")) == (
-        "La contrasena debe cumplir: entre 6 y 24 caracteres; al menos una letra mayuscula; "
-        "al menos una letra minuscula; al menos un numero; al menos un caracter especial"
+        "La contrasena debe cumplir: entre 6 y 24 caracteres; al menos una letra; "
+        "al menos un numero; al menos un caracter especial"
     )
     assert password_policy_message(password_policy_violations("")).isascii()
 
@@ -100,8 +102,7 @@ def test_all_consumers_accept_and_preserve_compliant_password(password: str) -> 
     [
         "Ab1!x",
         "Ab1!" + "x" * 21,
-        "abc1!x",
-        "ABC1!X",
+        "123456!",
         "Abcd!x",
         "Abc123",
         "Ab1 \t\n",

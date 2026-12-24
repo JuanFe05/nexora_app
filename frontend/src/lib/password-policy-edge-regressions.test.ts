@@ -5,7 +5,8 @@ describe("Unicode password policy edge regressions", () => {
   it.each([
     ["Ab1\u00a0\u2003\u200b", false],
     ["Ab1\u0301xx", false],
-    ["ǅab1!x", false],
+    ["ǅab1!x", true],
+    ["ǅǅǅǅǅ1!", false],
     ["Ab²!xx", false],
     ["𐐀𐐨١😀xx", true],
     ["Ab1😀" + "x".repeat(20), true],
@@ -17,7 +18,7 @@ describe("Unicode password policy edge regressions", () => {
 
   it("does not classify whitespace or formatting characters as specials", () => {
     expect(evaluatePasswordPolicy("Ab1\u00a0\u2003\u200b")).toEqual({
-      length: true, uppercase: true, lowercase: true, digit: true, special: false,
+      length: true, letter: true, digit: true, special: false,
     });
   });
 });

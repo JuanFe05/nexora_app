@@ -50,8 +50,8 @@ Ejemplo:
 ```
 
 La actual admite claves legacy de 1-128 caracteres, sin requisitos de composicion; login
-conserva el mismo limite. La nueva exige 6-24 code points Unicode, una mayuscula (`Lu`), una
-minuscula (`Ll`), un numero (`Nd`) y un especial (`P*` o `S*`, como `@ # $ % & !`). No se
+conserva el mismo limite. La nueva exige 6-24 code points Unicode, al menos una letra (`Lu` o `Ll`), un
+numero (`Nd`) y un especial (`P*` o `S*`, como `@ # $ % & !`). No se
 recortan espacios: cuentan para la longitud, pero no como especial.
 La nueva debe ser diferente de la actual (`422` si son iguales). La validacion definitiva
 reutiliza `domain/value_objects/password_policy.py`, igual que crear usuarios y bootstrap.

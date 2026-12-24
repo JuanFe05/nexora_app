@@ -54,7 +54,7 @@ describe("Usuarios", () => {
     expect(screen.getByLabelText(/^Contraseña/)).toHaveAccessibleDescription(/^Entre 6 y 24 caracteres\./);
     expect(screen.queryByText(/Solo se establece al crear/)).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
-    for (const text of ["Entre 6 y 24 caracteres.", "Al menos una letra mayúscula.", "Al menos una letra minúscula.", "Al menos un número.", "Al menos un carácter especial (@, #, $, %, &, !)."]) expect(within(list).getByText(text, { exact: true })).toBeVisible();
+    for (const text of ["Entre 6 y 24 caracteres.", "Al menos una letra.", "Al menos un número.", "Al menos un carácter especial (@, #, $, %, &, !)."]) expect(within(list).getByText(text, { exact: true })).toBeVisible();
   });
   it("toggles both secrets independently and resets visibility when cleared, reset or submitted", async () => {
     renderPage();
@@ -90,7 +90,7 @@ describe("Usuarios", () => {
     const password = screen.getByLabelText(/^Contraseña/);
     const confirmation = screen.getByLabelText(/^Confirmar contraseña/);
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
-    fireEvent.change(password, { target: { value: "abc12!" } });
+    fireEvent.change(password, { target: { value: "123456!" } });
     expect(within(list).getByText("pendiente")).toBeInTheDocument();
     fireEvent.blur(password);
     expect(within(list).getByText("incumplido").closest("li")).toHaveClass("text-red-600", "dark:text-red-400");
@@ -108,7 +108,7 @@ describe("Usuarios", () => {
     expect(api.createUser).not.toHaveBeenCalled(); expect(api.assignUserRole).not.toHaveBeenCalled();
     act(() => (password as HTMLInputElement).form!.reset());
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(within(list).getAllByText("incumplido")).toHaveLength(5);
+    expect(within(list).getAllByText("incumplido")).toHaveLength(4);
     expect(api.createUser).not.toHaveBeenCalled();
   });
   it("never loads roles in creation", async () => {
@@ -164,7 +164,7 @@ describe("Usuarios", () => {
     act(() => password.form?.reset());
     expect(password).toHaveValue("");
     expect(confirmation).toHaveValue("");
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
     expect(api.createUser).not.toHaveBeenCalled();
   });
   it("edits only account, personal data and access with prefilled values", async () => {
@@ -181,22 +181,22 @@ describe("Usuarios", () => {
     await user.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     const password = screen.getByLabelText(/^Contraseña/);
     const list = screen.getByRole("list", { name: "Requisitos de contraseña" });
-    expect(within(list).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(list).getAllByText("pendiente")).toHaveLength(4);
     await user.type(password, "Abc123!x");
-    expect(within(list).getAllByText("cumplido")).toHaveLength(5);
+    expect(within(list).getAllByText("cumplido")).toHaveLength(4);
     expect(password).toHaveAccessibleDescription(/Entre 6 y 24 caracteres/);
     expect(password).not.toHaveAttribute("value");
     expect(document.body.innerHTML).not.toContain("Abc123!x");
-    await user.clear(password); await user.type(password, "abc12!");
-    expect(within(list).getAllByText("cumplido")).toHaveLength(4);
+    await user.clear(password); await user.type(password, "123456!");
+    expect(within(list).getAllByText("cumplido")).toHaveLength(3);
     expect(within(list).getAllByText("pendiente")).toHaveLength(1);
     await user.clear(password);
-    expect(within(list).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(list).getAllByText("pendiente")).toHaveLength(4);
     await user.type(screen.getByLabelText(/^Confirmar contraseña/), "Abc123!x");
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Nuevo usuario" }));
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
     expect(screen.getByLabelText(/^Confirmar contraseña/)).toHaveValue("");
     expect(api.createUser).not.toHaveBeenCalled();
   });
@@ -282,7 +282,7 @@ describe("Usuarios", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(screen.getByLabelText(/^Contraseña/)).toHaveValue("");
     expect(screen.getByLabelText(/^Confirmar contraseña/)).toHaveValue("");
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("pendiente")).toHaveLength(4);
   });
   it("sends only changed fields and never mutates roles", async () => {
     await openEdit();

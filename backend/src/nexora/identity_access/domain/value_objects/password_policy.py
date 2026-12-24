@@ -10,7 +10,7 @@ from unicodedata import category
 MIN = 6
 MAX = 24
 
-PasswordRule = Literal["length", "uppercase", "lowercase", "digit", "special"]
+PasswordRule = Literal["length", "letter", "digit", "special"]
 
 
 def password_policy_violations(password: str) -> tuple[PasswordRule, ...]:
@@ -18,8 +18,7 @@ def password_policy_violations(password: str) -> tuple[PasswordRule, ...]:
     categories = {category(character) for character in password}
     checks: tuple[tuple[PasswordRule, bool], ...] = (
         ("length", MIN <= len(password) <= MAX),
-        ("uppercase", "Lu" in categories),
-        ("lowercase", "Ll" in categories),
+        ("letter", "Lu" in categories or "Ll" in categories),
         ("digit", "Nd" in categories),
         ("special", any(value.startswith(("P", "S")) for value in categories)),
     )
@@ -30,8 +29,7 @@ def password_policy_message(violations: tuple[PasswordRule, ...]) -> str:
     """Mensaje ASCII compartido; solo nombra reglas, nunca incluye la clave."""
     descriptions = {
         "length": f"entre {MIN} y {MAX} caracteres",
-        "uppercase": "al menos una letra mayuscula",
-        "lowercase": "al menos una letra minuscula",
+        "letter": "al menos una letra",
         "digit": "al menos un numero",
         "special": "al menos un caracter especial",
     }

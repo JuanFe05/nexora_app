@@ -6,7 +6,7 @@ const user: User = { id: "u", nombre_usuario: "ana", correo: "ana@example.org", 
 const values = { ...userValues(user), contrasena: "Abc123!x" };
 describe("user validation and payloads", () => {
   it("requires creation fields, trims text but never trims a password", () => {
-    expect(validateUser({ ...values, nombre_usuario: "  ", correo: "", primer_nombre: "", primer_apellido: "", contrasena: "" }, null)).toEqual({ nombre_usuario: "Este campo es obligatorio.", correo: "Este campo es obligatorio.", primer_nombre: "Este campo es obligatorio.", primer_apellido: "Este campo es obligatorio.", contrasena: "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra mayúscula, una minúscula, un número y un carácter especial." });
+    expect(validateUser({ ...values, nombre_usuario: "  ", correo: "", primer_nombre: "", primer_apellido: "", contrasena: "" }, null)).toEqual({ nombre_usuario: "Este campo es obligatorio.", correo: "Este campo es obligatorio.", primer_nombre: "Este campo es obligatorio.", primer_apellido: "Este campo es obligatorio.", contrasena: "La contraseña debe tener entre 6 y 24 caracteres, al menos una letra, un número y un carácter especial." });
     expect(validateUser({ ...values, contrasena: " Ab1! " }, null)).toEqual({});
     expect(validateUser({ ...values, contrasena: " ".repeat(12) }, null).contrasena).toBeTruthy();
     expect(createUserBody({ ...values, primer_nombre: " Ana ", contrasena: " Abc123!x " })).toEqual({ nombre_usuario: "ana", correo: "ana@example.org", primer_nombre: "ANA", primer_apellido: "SOL", contrasena: " Abc123!x " });
@@ -38,8 +38,8 @@ describe("user validation and payloads", () => {
     const password = `Ab1!${"x".repeat(length - 4)}`;
     expect(!!validateUser({ ...values, contrasena: password }, null).contrasena).toBe(length < 6 || length > 24);
   });
-  it.each(["abc12!", "ABC12!", "Abcde!", "Abc123", "Ab1   "])("rejects missing classes in %s", password => {
-    expect(validateUser({ ...values, contrasena: password }, null).contrasena).toBe("La contraseña debe tener entre 6 y 24 caracteres, al menos una letra mayúscula, una minúscula, un número y un carácter especial.");
+  it.each(["123456!", "Abcde!", "Abc123", "Ab1   "])("rejects missing classes in %s", password => {
+    expect(validateUser({ ...values, contrasena: password }, null).contrasena).toBe("La contraseña debe tener entre 6 y 24 caracteres, al menos una letra, un número y un carácter especial.");
   });
   it("mirrors the backend string email contract without inventing a format restriction", () => {
     expect(validateUser({ ...values, correo: "internal-address" }, null)).toEqual({});

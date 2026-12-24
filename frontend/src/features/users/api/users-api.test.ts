@@ -62,7 +62,7 @@ describe("users API", () => {
   it("maps 422 locations without echoing password input or raw messages", () => {
     const result = userError(new ApiError(422, "secret-password", { detail: [{ loc: ["body", "correo"], msg: "bad" }, { loc: ["body", "contrasena"], msg: "secret-password", input: "secret-password" }] }));
     expect(result.fields.correo).toBe("Revisa este campo.");
-    expect(result.fields.contrasena).toBe("La contraseña debe tener entre 6 y 24 caracteres, al menos una letra mayúscula, una minúscula, un número y un carácter especial.");
+    expect(result.fields.contrasena).toBe("La contraseña debe tener entre 6 y 24 caracteres, al menos una letra, un número y un carácter especial.");
     expect(JSON.stringify(result)).not.toContain("secret-password");
     expect(userError(new ApiError(422, "raw", { detail: [{ loc: ["query", "unknown"] }] })).message).toBe("Revisa los datos e inténtalo de nuevo.");
   });

@@ -151,8 +151,8 @@ El campo es de solo lectura: no se acepta en cuerpos de creacion o edicion.
 
 ### Contrasena al crear usuarios
 
-`POST /api/v1/users` exige en `contrasena` 6-24 code points Unicode, una mayuscula (`Lu`),
-una minuscula (`Ll`), un numero (`Nd`) y un especial (`P*` o `S*`, como `@ # $ % & !`). No
+`POST /api/v1/users` exige en `contrasena` 6-24 code points Unicode, al menos una letra (`Lu` o `Ll`),
+un numero (`Nd`) y un especial (`P*` o `S*`, como `@ # $ % & !`). No
 recorta espacios; los espacios no son especiales. Una clave invalida produce 422 sin `input`
 ni `ctx`, con un mensaje que nombra las reglas incumplidas. Bootstrap y cambio de clave usan
 la misma fuente de backend: `domain/value_objects/password_policy.py`.
@@ -192,7 +192,7 @@ no permitidos producen `422`. `nombre_usuario` es de solo lectura; tampoco se ac
 
 Entrada: `{"contrasena_actual": "<actual>", "contrasena_nueva": "<nueva>"}`.
 Actual de 1-128 caracteres, incluidas claves legacy sin requisitos de composicion.
-Nueva de 6-24 code points Unicode con mayuscula (`Lu`), minuscula (`Ll`), numero (`Nd`) y
+Nueva de 6-24 code points Unicode con al menos una letra (`Lu` o `Ll`), numero (`Nd`) y
 especial (`P*` o `S*`, como `@ # $ % & !`), diferente de la actual. No se recortan espacios;
 no cuentan como especial. La validacion definitiva usa el mismo modulo unico que crear
 usuarios y bootstrap. Salida `204` sin cuerpo.

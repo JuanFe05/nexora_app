@@ -65,7 +65,7 @@ describe.each([false, true])("premium profile (dark=%s)", (dark) => {
     await act(async () => navigateOutside("?tab=general"));
     expect(screen.getByRole("dialog", { name: "Cambiar contraseña" })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Nueva contraseña/)).toHaveValue("Nueva-123!");
-    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("cumplido")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Requisitos de contraseña" })).getAllByText("cumplido")).toHaveLength(4);
     expect(api.listSessions).not.toHaveBeenCalled();
   });
   it("supports direct sessions links and lazy loading only once until refresh", async () => {
