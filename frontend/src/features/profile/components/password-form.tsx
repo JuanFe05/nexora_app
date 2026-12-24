@@ -91,12 +91,12 @@ export function PasswordEditor({ onSaved, onClose }: { onSaved: () => void; onCl
           // New password and confirmation validation depend on each other.
           setErrors({});
         }} />)}
-      {mandatory && <Button type="submit" disabled={pending}>{pending ? "Actualizando…" : "Cambiar contraseña"}</Button>}
+      {mandatory && <Button type="submit" size="xl" className="w-full" disabled={pending}>{pending ? "Actualizando…" : "Cambiar contraseña"}</Button>}
     </form>
   );
 
   if (!onClose) return <div className="space-y-5">
-    <p className="text-sm text-gray-600 dark:text-gray-300">{description}</p>
+    <p className="text-sm text-gray-500 dark:text-gray-400">{description}</p>
     {form}
   </div>;
   return (
