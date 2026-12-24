@@ -113,6 +113,8 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Filtros de consulta</h2>
         <form aria-label="Filtros de consulta" onSubmit={apply} className="space-y-5">
           <div className={`grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 ${advisors ? "2xl:grid-cols-6" : "2xl:grid-cols-5"}`}>
+            <DateField id={`${view}-from`} label="Fecha inicial" value={from} onChange={setFrom} />
+            <DateField id={`${view}-to`} label="Fecha final" value={to} onChange={setTo} />
             <Field controlId={`${view}-kind`} className="min-w-0"><FieldLabel>Tipo de registro</FieldLabel><Select value={kind || ALL} items={kindItems} onValueChange={(value) => setKind(value === ALL ? "" : (value as RecordKind))}>
               <SelectTrigger id={`${view}-kind`} className="w-full"><SelectValue placeholder="Tipo de registro" /></SelectTrigger>
               <SelectContent>{kindItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
@@ -122,8 +124,6 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
               <SelectTrigger id={`${view}-status`} className="w-full"><SelectValue placeholder="Estado de devolución" /></SelectTrigger>
               <SelectContent>{statusItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select></Field>
-            <DateField id={`${view}-from`} label="Fecha inicial" value={from} onChange={setFrom} />
-            <DateField id={`${view}-to`} label="Fecha final" value={to} onChange={setTo} />
             {advisors && <Field controlId={`${view}-advisor`} className="min-w-0"><FieldLabel>Asesor responsable</FieldLabel><Select value={advisor || ALL} items={[{ value: ALL, label: "Todos" }, ...advisors.map(a => ({ value: a.id, label: a.nombre }))]}
               onValueChange={value => setAdvisor(!value || value === ALL ? "" : value)}>
               <SelectTrigger id={`${view}-advisor`}><SelectValue /></SelectTrigger>
@@ -136,7 +136,7 @@ export function ReturnsList({ view, detailed, statuses, actionLabel, onOpen, onE
           </div>
         </form>
       </Card>
-      <DataTable title="Resultados" headerAction={actions} columns={columns} rows={query.items} loading={query.loading}
+      <DataTable title="Resultados" headerAction={actions} singleLine columns={columns} rows={query.items} loading={query.loading}
         emptyState={filtered ? { title: "No hay registros con los filtros aplicados", description: "Hay filtros activos en esta pestaña. Usa «Limpiar» para ver todos los registros." } : undefined}
         error={query.error ? { message: query.error.message, onRetry: query.reload } : null}
         total={query.total} page={query.page} onPageChange={query.setPage} pageSize={query.pageSize}
