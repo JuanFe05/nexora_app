@@ -46,7 +46,7 @@ it("uses the same shell for create, with fixed header and footer", async () => {
   expect(dialog).toHaveClass("sm:max-w-[1200px]", "overflow-hidden", "max-h-[90dvh]");
   expect(dialog.querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
   expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass("shrink-0");
-  expect(await screen.findByRole("button", { name: "Crear devolución" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Siguiente" })).toBeDisabled();
 });
 it("removes original and folder document presentation even with available files", async () => {
   vi.mocked(api.getReturn).mockResolvedValue({ ...detail, almacenamiento_disponible: true,
@@ -130,7 +130,8 @@ it.each(["approve", "cancel"] as const)("confirms %s and enforces decision notes
   if (action !== "approve") expect(confirmButton).toHaveClass("bg-red-500");
   await user.click(confirmButton);
   expect(api[action]).toHaveBeenCalledWith("d1", ...(action === "approve" ? [] : [{ observacion: "Justificación" }]));
-  expect(await screen.findByText("La devolución fue actualizada correctamente.")).toBeVisible();
+  expect(await screen.findByText(action === "approve" ? "La devolución fue aprobada correctamente." : "La devolución fue actualizada correctamente.")).toBeVisible();
+  if (action === "approve") expect(screen.queryByRole("dialog", { name: "Revisar devolución" })).toBeNull();
   expect(changed).toHaveBeenCalledTimes(1);
 });
 it.each([403, 409])("retains API %s error inside detail without refreshing", async status => {
@@ -186,8 +187,9 @@ it("locks confirmation while pending and reloads once", async () => {
  expect(within(popup).getByRole("button",{name:"Guardando…"})).toBeDisabled();
  expect(within(popup).getByRole("button",{name:"Cancelar"})).toBeDisabled();
  expect(api.approve).toHaveBeenCalledTimes(1); resolve({});
- await screen.findByText("La devolución fue actualizada correctamente.");
- expect(api.getReturn).toHaveBeenCalledTimes(2);
+ await screen.findByText("La devolución fue aprobada correctamente.");
+ expect(screen.queryByRole("dialog", { name: "Revisar devolución" })).toBeNull();
+ expect(api.getReturn).toHaveBeenCalledTimes(1);
 });
 
 it("hides creator identity for every AUX_ASESORES holder", async () => {

@@ -284,11 +284,11 @@ it("shows progressive search, explanatory states and the exact missing requireme
   await user.click(await screen.findByRole("button", { name: "Crear devolución" }));
   expect(screen.getByText("Consulte el registro y registre los motivos y la observación de la devolución")).toBeVisible();
   expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
-  expect(screen.getByRole("button", {name: "Confirmación"})).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", {name: "Confirmación"})).toBeNull();
   expect(screen.getByPlaceholderText("Describa las observaciones y los detalles de la devolución...")).toBeVisible();
   expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
   expect(screen.getByLabelText("Observación de la devolución")).toBeDisabled();
   expect(screen.getByText("0/2000")).toBeVisible();
   await user.type(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción"), "79308");
@@ -299,30 +299,6 @@ it("shows progressive search, explanatory states and the exact missing requireme
   expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled();
 });
 
-it("updates the summary and counter and clears the entire draft", async () => {
-  const user = userEvent.setup();
-  await openCreate(user);
-  const summary = screen.getByRole("region", { name: "Confirmación" });
-  expect(summary).toHaveTextContent("Juan Perez");
-  expect(summary).toHaveTextContent("EPS Norte");
-  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
-  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
-  await user.type(screen.getByLabelText("Observación de la devolución"), "   ");
-  expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
-  expect(screen.getByText("3/2000")).toBeVisible();
-  await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-  expect(summary).toHaveTextContent("Documento ilegible");
-  expect(summary).toHaveTextContent("Revisar");
-  expect(screen.getByRole("button", { name: "Crear devolución" })).toBeEnabled();
-  expect(screen.getByLabelText("Observación de la devolución")).toHaveAttribute("maxlength", "2000");
-  await user.click(screen.getByRole("button", { name: "Limpiar" }));
-  expect(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción")).toHaveValue("");
-  expect(screen.getByRole("combobox", { name: "Tipo de registro" })).toHaveTextContent("Seleccione...");
-  expect(screen.getByLabelText("Observación de la devolución")).toHaveValue("");
-  expect(screen.queryByRole("button", { name: "Quitar Documento ilegible" })).toBeNull();
-  expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
-});
 
 it.each([
   { usuario_envia: null, bloqueo: null },
@@ -340,7 +316,7 @@ it.each([
     await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
     expect(screen.getByText("No se pudo identificar al asesor responsable.")).toBeVisible();
   }
-  expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
   expect(api.createReturn).not.toHaveBeenCalled();
 });
 
@@ -358,23 +334,6 @@ it("clears old results during a new query and prevents duplicate queries", async
   await screen.findByText("Fecha del último envío exitoso");
 });
 
-it("collapses confirmation without losing the live draft", async () => {
-  const user = userEvent.setup();
-  await openCreate(user);
-  const toggle = screen.getByRole("button", {name:"Confirmación"});
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await user.type(screen.getByLabelText("Observación de la devolución"), "Borrador");
-  const summary = screen.getByRole("region", {name:"Confirmación"});
-  expect(summary).toHaveTextContent("Borrador");
-  expect(summary).toHaveTextContent("EPS Norte");
-  expect(summary).toHaveTextContent("Sin factura");
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(within(summary).queryByText("Borrador")).toBeNull();
-  await user.click(toggle);
-  expect(summary).toHaveTextContent("Borrador");
-  expect(api.createReturn).not.toHaveBeenCalled();
-});
 
 it.each([
   {numero_factura:"F123", message:"Este registro ya está facturado. No es posible registrar una devolución."},
@@ -386,7 +345,7 @@ it.each([
   vi.mocked(api.lookupReturnRecord).mockResolvedValue({...lookup,...state});
   await user.click(screen.getByRole("button", {name:"Consultar"}));
   expect(await screen.findByText(message)).toBeVisible();
-  expect(screen.getByRole("button", {name:"Crear devolución"})).toBeDisabled();
+  expect(screen.getByRole("button", {name:"Siguiente"})).toBeDisabled();
   expect(api.createReturn).not.toHaveBeenCalled();
 });
 
@@ -398,8 +357,9 @@ it("prevents duplicate submissions while creating", async () => {
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-  const confirmation = within(screen.getByRole("dialog", { name: "Crear devolución" }));
-  await user.dblClick(confirmation.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  const confirmation = within(await screen.findByRole("dialog", { name: "Confirmación de devolución" }));
+  await user.dblClick(confirmation.getByRole("button", { name: "Confirmar devolución" }));
   expect(confirmation.getByRole("button", { name: "Registrando…" })).toBeDisabled();
   expect(api.createReturn).toHaveBeenCalledTimes(1);
   resolve({ id: "d2" });
@@ -412,24 +372,25 @@ it("validates general reasons and observation, then creates exactly one general 
   await openCreate(user);
   expect(screen.queryByText(/Seleccionar soportes a devolver/)).toBeNull();
   expect(screen.queryByRole("checkbox", { name: /^Devolver / })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(api.createReturn).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText("Observación de la devolución"), "Observación sin motivo");
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(api.createReturn).not.toHaveBeenCalled();
   await user.clear(screen.getByLabelText("Observación de la devolución"));
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(api.createReturn).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText("Observación de la devolución"), "   ");
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(api.createReturn).not.toHaveBeenCalled();
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Falta firma" }));
   await user.clear(screen.getByLabelText("Observación de la devolución"));
   await user.type(screen.getByLabelText("Observación de la devolución"), " Revisar soportes ");
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  await user.click(await screen.findByRole("button", { name: "Confirmar devolución" }));
 
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m1", "m2"], observacion: "Revisar soportes" });
@@ -478,20 +439,6 @@ it("auxiliar creates a new general cycle and retains cycle history", async () =>
  expect(await screen.findByRole("dialog", {name:"Historial completo"})).toHaveTextContent("Revisar soportes");
 });
 
-it("keeps the draft after failure and retries the same general payload", async () => {
- const user = userEvent.setup();
- vi.mocked(api.createReturn).mockRejectedValueOnce(new Error("fallo de creación")).mockResolvedValueOnce({id:"d2"});
- await openCreate(user);
- await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
-  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
- await user.type(screen.getByLabelText("Observación de la devolución"), "Ilegible");
- for (let attempt = 1; attempt <= 2; attempt++) {
-   await user.click(screen.getByRole("button", {name:"Crear devolución"}));
-   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(attempt));
-   if (attempt === 1) expect(await screen.findByLabelText("Observación de la devolución")).toHaveValue("Ilegible");
- }
- expect(vi.mocked(api.createReturn).mock.calls[1][0]).toEqual(vi.mocked(api.createReturn).mock.calls[0][0]);
-});
 
 it("uploads sequential corrections, retries only failures and resends only the completed batch", async () => {
  const user = userEvent.setup();
@@ -526,23 +473,6 @@ it("uploads sequential corrections, retries only failures and resends only the c
  expect(api.uploadReturnCorrection).toHaveBeenCalledTimes(4);
  expect(api.uploadReturnCorrection).toHaveBeenLastCalledWith("d1","CRC",expect.any(File), undefined);
 });
-it("shows a long observation in the full-width confirmation with expand and collapse", async () => {
-  const user = userEvent.setup();
-  await openCreate(user);
-  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
-  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
-  await user.keyboard("{Escape}");
-  const long = "Observación extensa ".repeat(30).trim();
-  fireEvent.change(screen.getByLabelText("Observación de la devolución"), { target: { value: long } });
-  const summary = screen.getByRole("region", { name: "Confirmación" });
-  expect(within(summary).getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
-  const text = within(summary).getByText(long);
-  expect(text).toHaveClass("line-clamp-3");
-  await user.click(within(summary).getByRole("button", { name: "Ver observación completa" }));
-  expect(text).not.toHaveClass("line-clamp-3");
-  await user.click(within(summary).getByRole("button", { name: "Ver menos" }));
-  expect(text).toHaveClass("line-clamp-3");
-});
 
 it("filters reasons with the internal search and supports select all and clear", async () => {
   const user = userEvent.setup();
@@ -574,7 +504,8 @@ it("removes a chosen reason from the options and submits only the remaining reas
   expect(screen.queryByRole("button", { name: "Quitar Documento ilegible" })).toBeNull();
   expect(screen.getByRole("button", { name: "Quitar Falta firma" })).toBeVisible();
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar firma");
-  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  await user.click(await screen.findByRole("button", { name: "Confirmar devolución" }));
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m2"], observacion: "Revisar firma" });
 });
@@ -704,4 +635,91 @@ it.each([["AuxiliarDetailDialog", AuxiliarDetailDialog]] as const)("hides tracea
   expect(screen.queryByText("Trazabilidad del proceso")).toBeNull();
   expect(screen.queryByRole("button",{name:"Historial completo"})).toBeNull();
  } finally { denied = []; }
+});
+
+it("keeps the consulted record, reasons and observation when going back from confirmation", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+  await user.type(screen.getByPlaceholderText("Describa las observaciones y los detalles de la devolución..."), "Observación de prueba");
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  await user.click(await screen.findByRole("button", { name: "Volver" }));
+  expect(await screen.findByText("Fecha del último envío exitoso")).toBeVisible();
+  expect(screen.getByPlaceholderText("Describa las observaciones y los detalles de la devolución...")).toHaveValue("Observación de prueba");
+  expect(screen.getAllByText("79308").length).toBeGreaterThan(0);
+  expect(api.lookupReturnRecord).toHaveBeenCalledTimes(1);
+});
+it("updates the summary and counter and clears the entire draft", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+  await user.type(screen.getByLabelText("Observación de la devolución"), "   ");
+  expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+  expect(screen.getByText("3/2000")).toBeVisible();
+  await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
+  expect(screen.getByRole("button", { name: "Siguiente" })).toBeEnabled();
+  expect(screen.getByLabelText("Observación de la devolución")).toHaveAttribute("maxlength", "2000");
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  const summary = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  expect(summary).toHaveTextContent("Juan Perez");
+  expect(summary).toHaveTextContent("EPS Norte");
+  expect(summary).toHaveTextContent("Documento ilegible");
+  expect(summary).toHaveTextContent("Revisar");
+  await user.click(within(summary).getByRole("button", { name: "Volver" }));
+  await user.click(screen.getByRole("button", { name: "Limpiar" }));
+  expect(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción")).toHaveValue("");
+  expect(screen.getByRole("combobox", { name: "Tipo de registro" })).toHaveTextContent("Seleccione...");
+  expect(screen.getByLabelText("Observación de la devolución")).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Quitar Documento ilegible" })).toBeNull();
+});
+it("keeps the live draft when going back from the confirmation step", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+  await user.type(screen.getByLabelText("Observación de la devolución"), "Borrador");
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  const summary = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  expect(summary).toHaveTextContent("Borrador");
+  expect(summary).toHaveTextContent("EPS Norte");
+  expect(summary).toHaveTextContent("Sin factura");
+  await user.click(within(summary).getByRole("button", { name: "Volver" }));
+  expect(screen.getByLabelText("Observación de la devolución")).toHaveValue("Borrador");
+  expect(api.createReturn).not.toHaveBeenCalled();
+});
+it("keeps the draft after failure and retries the same general payload", async () => {
+ const user = userEvent.setup();
+ vi.mocked(api.createReturn).mockRejectedValueOnce(new Error("fallo de creación")).mockResolvedValueOnce({id:"d2"});
+ await openCreate(user);
+ await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+ await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+ await user.type(screen.getByLabelText("Observación de la devolución"), "Ilegible");
+ await user.click(screen.getByRole("button", { name: "Siguiente" }));
+ for (let attempt = 1; attempt <= 2; attempt++) {
+   await user.click(await screen.findByRole("button", { name: "Confirmar devolución" }));
+   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(attempt));
+   if (attempt === 1) expect(await screen.findByRole("dialog", { name: "Confirmación de devolución" })).toHaveTextContent("Ilegible");
+ }
+ expect(vi.mocked(api.createReturn).mock.calls[1][0]).toEqual(vi.mocked(api.createReturn).mock.calls[0][0]);
+});
+it("shows a long observation in the full-width confirmation with expand and collapse", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+  await user.keyboard("{Escape}");
+  const long = "Observación extensa ".repeat(30).trim();
+  fireEvent.change(screen.getByLabelText("Observación de la devolución"), { target: { value: long } });
+  await user.click(screen.getByRole("button", { name: "Siguiente" }));
+  const summary = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  expect(within(summary).getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
+  const text = within(summary).getByText(long);
+  expect(text).toHaveClass("line-clamp-3");
+  await user.click(within(summary).getByRole("button", { name: "Ver observación completa" }));
+  expect(text).not.toHaveClass("line-clamp-3");
+  await user.click(within(summary).getByRole("button", { name: "Ver menos" }));
+  expect(text).toHaveClass("line-clamp-3");
 });

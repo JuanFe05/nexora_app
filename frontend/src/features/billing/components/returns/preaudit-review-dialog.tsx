@@ -60,9 +60,18 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
     if (!detail || !confirmation || !allowed(confirmation) || lock.current) return;
     if (confirmation === "cancel" && (!note.trim() || note.length > 2000)) return;
     lock.current = true; setBusy(true); setActionError(null);
+    const action = confirmation;
     try {
-      if (confirmation === "approve") await approve(detail.id);
-      else if (confirmation === "cancel") await cancel(detail.id, { observacion: note.trim() });
+      if (action === "approve") {
+        await approve(detail.id);
+        // Approval finishes here: close both modals, no detail reopening.
+        setConfirmation(null); setReviewVisible(false); setEditing(false); setNote("");
+        toast.success("La devolución fue aprobada correctamente.");
+        onChanged();
+        onClose();
+        return;
+      }
+      if (action === "cancel") await cancel(detail.id, { observacion: note.trim() });
       else await editReview(detail.id, { motivos: picked, observacion: observation.trim() });
       setConfirmation(null); setReviewVisible(true); setEditing(false); setNote(""); toast.success("La devolución fue actualizada correctamente."); onChanged(); await reload();
     } catch (cause) { setConfirmation(null); setReviewVisible(true); setActionError(errorMessage(cause, "No se pudo completar la acción.")); }
