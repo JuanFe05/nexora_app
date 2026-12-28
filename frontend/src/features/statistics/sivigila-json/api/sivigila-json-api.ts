@@ -29,11 +29,12 @@ async function upload(regime: Regime, file: File, signal?: AbortSignal) {
 
 export const sivigilaJsonApi = {
   fetchStatus: (signal?: AbortSignal) => httpClient.get<ImportStatus>(PATH, { signal }),
-  fetchData: (regime: Regime, signal?: AbortSignal) => httpClient.get<ProcessedData>(`${PATH}/${regime}/datos`, { signal }),
-  download: (regime: Regime, table: TableId, columns: readonly ExportColumn[], format: ExportFormat, signal: AbortSignal) => {
+  fetchData: (signal?: AbortSignal) => httpClient.get<ProcessedData>(`${PATH}/datos`, { signal }),
+  clear: (signal?: AbortSignal) => httpClient.delete<void>(PATH, { signal }),
+  download: (table: TableId, columns: readonly ExportColumn[], format: ExportFormat, signal: AbortSignal) => {
     const params = new URLSearchParams({ tabla: table, formato: format });
     for (const column of columns) params.append("columnas", `${column.id}:${column.type}`);
-    return httpClient.get<Blob>(`${PATH}/${regime}/export?${params}`, { signal, responseType: "blob" });
+    return httpClient.get<Blob>(`${PATH}/export?${params}`, { signal, responseType: "blob" });
   },
   upload,
 };

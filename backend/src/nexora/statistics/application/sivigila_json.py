@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from nexora.statistics.domain.filters import InvalidReportFilter
+from nexora.statistics.domain.general_billing import month_name, parse_date
 
 REGIMES = {"subsidiado": "Régimen Subsidiado", "contributivo": "Régimen Contributivo"}
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -48,8 +49,28 @@ def inspect_document(content: bytes) -> dict[str, Any]:
     }
 
 
-def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
-    """Aplana sin normalizar valores ni calcular campos derivados."""
+def flatten_document(data: dict[str, Any], regime: str, name: str) -> dict[str, Any]:
+    """Aplana conservando valores originales y trazabilidad."""
+    reserved_keys = {
+        "tipoRegimen", "archivoOrigen", "numDocumentoUsuario", "numDocumentoIdObligado",
+        "diaAtencion", "mesAtencion", "CUPS_ID_DIA_MES",
+    }
+
+    def validate(value: Any, *, root: bool = False) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                # El documento raíz es obligatorio y fuente del derivado.
+                if key in reserved_keys and not (root and key == "numDocumentoIdObligado"):
+                    raise InvalidReportFilter(f"El archivo usa un campo reservado: «{key}».")
+                validate(child)
+        elif isinstance(value, list):
+            for child in value:
+                validate(child)
+
+    validate(data, root=True)
+    trace = {"tipoRegimen": "Subsidiado" if regime == "subsidiado" else "Contributivo",
+             "archivoOrigen": name}
+
     def row(added: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
         # A source key must never replace the regime or the patient association.
         if reserved := next((key for key in added if key in source), None):
@@ -58,12 +79,12 @@ def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
                 else value for key, value in (added | source).items()}
 
     rows: dict[str, list[dict[str, Any]]] = {
-        "transaccion": [row({"regimen": regime},
+        "transaccion": [row(trace,
                             {k: v for k, v in data.items() if k != "usuarios"})],
         "usuarios": [], "consultas": [], "procedimientos": [],
     }
     for user in data["usuarios"]:
-        rows["usuarios"].append(row({"regimen": regime},
+        rows["usuarios"].append(row(trace,
                                     {k: v for k, v in user.items() if k != "servicios"}))
         services = user.get("servicios")
         if services is None:
@@ -77,11 +98,21 @@ def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
             if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
                 raise InvalidReportFilter(f"El campo «{table}» debe ser una lista de objetos.")
             for item in items:
+                date = str(item.get("fechaInicioAtencion") or "")[:10]
+                parsed = parse_date(date)
+                day = f"{parsed.day:02d}" if parsed else ""
+                month = month_name(date)
+                code = "codConsulta" if table == "consultas" else "codProcedimiento"
                 rows[table].append(row({
-                    "regimen": regime, "numFactura": data["numFactura"],
+                    **trace, "numFactura": data["numFactura"],
                     "usuario_consecutivo": user.get("consecutivo"),
                     "usuario_tipoDocumentoIdentificacion": user.get("tipoDocumentoIdentificacion"),
-                    "usuario_numDocumentoIdentificacion": user.get("numDocumentoIdentificacion"),
+                    "numDocumentoUsuario": user.get("numDocumentoIdentificacion"),
+                    "numDocumentoIdObligado": data["numDocumentoIdObligado"],
+                    "diaAtencion": day, "mesAtencion": month,
+                    "CUPS_ID_DIA_MES": "".join(str(v) if v is not None else "" for v in (
+                        item.get(code), user.get("numDocumentoIdentificacion"), day, month,
+                    )),
                 }, item))
     return {table: {"columns": [{"id": key, "label": key, "type": "text"}
                                 for key in dict.fromkeys(k for item in items for k in item)],
@@ -110,7 +141,7 @@ class SivigilaJsonStore:
             raise InvalidReportFilter("Solo se admiten archivos .json.")
         def process() -> tuple[dict[str, Any], str, dict[str, Any]]:
             summary = inspect_document(content)
-            tables = flatten_document(json.loads(content.decode("utf-8-sig")), regime)
+            tables = flatten_document(json.loads(content.decode("utf-8-sig")), regime, name)
             return summary, hashlib.sha256(content).hexdigest(), tables
 
         summary, digest, tables = await asyncio.to_thread(process)
@@ -140,9 +171,27 @@ class SivigilaJsonStore:
             for regime in REGIMES
         }
 
-    def data(self, user: str, regime: str) -> dict[str, Any] | None:
-        entry = self._entries.get((user, regime))
-        return entry.tables if entry else None
+    def data(self, user: str) -> dict[str, Any] | None:
+        entries = [entry for regime in REGIMES
+                   if (entry := self._entries.get((user, regime)))]
+        if not entries:
+            return None
+        result = {}
+        for table in ("transaccion", "usuarios", "consultas", "procedimientos"):
+            rows = [row for entry in entries for row in entry.tables[table]["rows"]]
+            columns = list(dict.fromkeys(key for row in rows for key in row))
+            result[table] = {
+                "columns": [{"id": key, "label": key, "type": "text"} for key in columns],
+                "rows": rows,
+            }
+        return result | {
+            "totales": {table: len(value["rows"]) for table, value in result.items()},
+            "archivos": self.status(user),
+        }
+
+    def clear(self, user: str) -> None:
+        for regime in REGIMES:
+            self._remove((user, regime))
 
     def content(self, user: str, regime: str) -> bytes | None:
         """Archivo conservado para la siguiente fase."""

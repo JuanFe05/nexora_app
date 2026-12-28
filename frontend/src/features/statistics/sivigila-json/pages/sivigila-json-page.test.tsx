@@ -5,17 +5,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http/api-error";
 import { sivigilaJsonApi } from "../api/sivigila-json-api";
-import type { ImportedFile } from "../types";
+import type { ImportedFile, ProcessedData } from "../types";
 import SivigilaJsonPage from "./sivigila-json-page";
 
-vi.mock("../api/sivigila-json-api", () => ({ sivigilaJsonApi: { fetchStatus: vi.fn(), fetchData: vi.fn(), upload: vi.fn() } }));
+vi.mock("../api/sivigila-json-api", () => ({ sivigilaJsonApi: { fetchStatus: vi.fn(), fetchData: vi.fn(), clear: vi.fn(), download: vi.fn(), upload: vi.fn() } }));
 
 const imported = (nombre: string): ImportedFile => ({ nombre, tamano: 2048, num_documento_id_obligado: "900", num_factura: "SF1", total_usuarios: 3, importado_en: "2026-01-01T10:00:00Z", expira_en: "2999-01-01T00:00:00Z" });
 const file = (name: string, content = '{"numDocumentoIdObligado":"900","numFactura":"SF1","usuarios":[{}]}') => new File([content], name);
 const select = (label: string, value: File) => fireEvent.change(screen.getByLabelText(label), { target: { files: [value] } });
 const card = (name: string) => within(screen.getByRole("region", { name }));
 const submit = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Importar archivos" });
-const regime = (name: string) => screen.getByRole("tab", { name });
+const tables = (code = "BOTH"): ProcessedData => ({ ...Object.fromEntries(["transaccion", "usuarios", "consultas", "procedimientos"].map((id) => [id, { columns: [{ id: "codigo", label: "codigo", type: "text" }], rows: [{ codigo: code }] }])), totales: { transaccion: 2, usuarios: 404, consultas: 457, procedimientos: 1222 }, archivos: { subsidiado: imported("sub.json"), contributivo: imported("con.json") } } as ProcessedData);
 
 async function open() {
   render(<SivigilaJsonPage />, { wrapper: ToastProvider });
@@ -27,22 +27,23 @@ async function open() {
 afterEach(cleanup);
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(sivigilaJsonApi.fetchData).mockResolvedValue(Object.fromEntries(["transaccion", "usuarios", "consultas", "procedimientos"].map((key) => [key, { columns: [], rows: [] }])) as never);
+  vi.mocked(sivigilaJsonApi.fetchData).mockResolvedValue(tables() as never);
+  vi.mocked(sivigilaJsonApi.clear).mockResolvedValue(undefined);
   vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValue({ subsidiado: null, contributivo: null });
   vi.mocked(sivigilaJsonApi.upload).mockImplementation(async (_regime, value) => imported(value.name));
 });
 
-it("shows the title and both regimes without upload cards until the modal opens", async () => {
+it("shows consolidated tabs without regime tabs or upload cards", async () => {
   render(<SivigilaJsonPage />, { wrapper: ToastProvider });
   expect(screen.getByRole("heading", { name: "Notificación SIVIGILA JSON" })).toBeVisible();
-  await waitFor(() => expect(regime("Régimen Subsidiado")).toBeVisible());
-  expect(regime("Régimen Contributivo")).toBeEnabled();
+  expect(screen.queryByRole("tab", { name: /Régimen/ })).not.toBeInTheDocument();
   expect(await screen.findByText("No se ha importado ningún archivo.")).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Régimen Subsidiado" })).not.toBeInTheDocument();
 });
 
 it("walks a file through its states, imports one regime and updates the page", async () => {
+  vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValueOnce({ subsidiado: null, contributivo: null }).mockResolvedValue({ subsidiado: imported("sub.json"), contributivo: null });
   await open();
   expect(card("Régimen Subsidiado").getByText("Sin archivo")).toBeVisible();
   expect(screen.getByLabelText("JSON Régimen Contributivo")).toHaveAttribute("accept", ".json");
@@ -55,10 +56,9 @@ it("walks a file through its states, imports one regime and updates the page", a
   fireEvent.click(submit());
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(sivigilaJsonApi.upload).toHaveBeenCalledTimes(1);
-  expect(regime("Régimen Subsidiado")).toBeVisible();
-  expect(screen.getByText(/sub\.json/)).toBeVisible();
-  fireEvent.click(regime("Régimen Contributivo"));
-  expect(await screen.findByText("No se ha importado ningún archivo.")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Transacción" })).toBeVisible();
+  expect(await screen.findByText(/sub\.json/)).toBeVisible();
+  expect(sivigilaJsonApi.fetchData).toHaveBeenCalled();
 });
 
 it.each([
@@ -93,8 +93,7 @@ it("retries only the failed regime and keeps the imported one", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Reintentar con.json" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(vi.mocked(sivigilaJsonApi.upload).mock.calls.map(([target]) => target)).toEqual(["subsidiado", "contributivo", "contributivo"]);
-  expect(regime("Régimen Subsidiado")).toBeVisible();
-  fireEvent.click(regime("Régimen Contributivo"));
+  expect(screen.getByRole("tab", { name: "Transacción" })).toBeVisible();
   expect(await screen.findByText(/con\.json/)).toBeVisible();
 });
 
@@ -109,6 +108,7 @@ it("does not accept the same file in both regimes", async () => {
 
 it("restores the conserved imports and offers a retry when the status cannot be loaded", async () => {
   vi.mocked(sivigilaJsonApi.fetchStatus).mockRejectedValueOnce(new ApiError(500, "Sin estado", null)).mockResolvedValue({ subsidiado: imported("previo.json"), contributivo: null });
+  vi.mocked(sivigilaJsonApi.fetchData).mockResolvedValue({ ...tables(), archivos: { subsidiado: imported("previo.json"), contributivo: null } } as never);
   render(<SivigilaJsonPage />, { wrapper: ToastProvider });
   fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
   expect(await screen.findByText(/previo\.json/)).toBeVisible();
@@ -123,17 +123,38 @@ it("shows four indicators and table tabs instead of status cards", async () => {
  expect(screen.queryByText("Estado de importación")).not.toBeInTheDocument();
 });
 
-it("keeps a late response out of the other regime and clears expired data", async () => {
+it("uses consolidated totals and rows, confirms clear and ignores a late fetch", async () => {
   vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValue({ subsidiado: imported("sub.json"), contributivo: imported("con.json") });
-  let resolve!: (value: Awaited<ReturnType<typeof sivigilaJsonApi.fetchData>>) => void;
-  vi.mocked(sivigilaJsonApi.fetchData).mockImplementation((target) => target === "subsidiado" ? new Promise((done) => { resolve = done; }) : Promise.reject(new ApiError(404, "Expirado", null)));
+  let resolve!: (value: never) => void;
+  vi.mocked(sivigilaJsonApi.fetchData).mockImplementationOnce(() => new Promise((done) => { resolve = done; })).mockRejectedValue(new ApiError(404, "No se ha importado ningún archivo.", null));
   render(<SivigilaJsonPage />, { wrapper: ToastProvider });
-  await waitFor(() => expect(sivigilaJsonApi.fetchData).toHaveBeenCalledWith("subsidiado", expect.any(AbortSignal)));
-  fireEvent.click(regime("Régimen Contributivo"));
-  expect(await screen.findByText("No se ha importado ningún archivo.")).toBeVisible();
-  resolve(Object.fromEntries(["transaccion", "usuarios", "consultas", "procedimientos"].map((id) => [id, { columns: [{ id: "codigo", label: "codigo", type: "text" }], rows: [{ codigo: "PRIVATE-SUB" }] }])) as never);
-  await waitFor(() => expect(screen.queryByText("PRIVATE-SUB")).not.toBeInTheDocument());
-  expect(screen.queryByText(/sub\.json/)).not.toBeInTheDocument();
+  await waitFor(() => expect(sivigilaJsonApi.fetchData).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar todo" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/ambos regímenes/)).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  expect(sivigilaJsonApi.clear).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar todo" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Limpiar todo" }));
+  await waitFor(() => expect(sivigilaJsonApi.clear).toHaveBeenCalledTimes(1));
+  resolve(tables("LATE") as never);
+  await screen.findByText("No se ha importado ningún archivo.");
+  expect(screen.queryByText("LATE")).not.toBeInTheDocument();
+  expect(screen.queryByText("404")).not.toBeInTheDocument();
+});
+
+it("renders totals from the server and shows a visible clear error without losing rows", async () => {
+  vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValue({ subsidiado: imported("sub.json"), contributivo: imported("con.json") });
+  vi.mocked(sivigilaJsonApi.clear).mockRejectedValue(new ApiError(500, "No se pudo limpiar", null));
+  render(<SivigilaJsonPage />, { wrapper: ToastProvider });
+  expect(await screen.findByText("404")).toBeVisible();
+  expect(screen.getByText("457")).toBeVisible();
+  expect(screen.getByText("1222")).toBeVisible();
+  expect(screen.getByText("BOTH")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar todo" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Limpiar todo" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo limpiar");
+  expect(screen.getByText("BOTH", { selector: "td" })).toBeInTheDocument();
 });
 
 it("keeps each card's actions in one wrapping row that cannot overflow the card", async () => {
@@ -145,4 +166,35 @@ it("keeps each card's actions in one wrapping row that cannot overflow the card"
   expect(row).toHaveClass("flex", "flex-wrap");
   expect(remove).toHaveClass("whitespace-nowrap");
   expect(remove).not.toHaveClass("sm:w-36");
+});
+
+it("keeps ten rows, pagination, horizontal scrolling and visible-column controls", async () => {
+  vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValue(tables().archivos);
+  const data = tables();
+  data.transaccion.rows = Array.from({ length: 11 }, (_, i) => ({ codigo: `ROW-${i}` }));
+  data.totales.transaccion = 11;
+  vi.mocked(sivigilaJsonApi.fetchData).mockResolvedValue(data as never);
+  render(<SivigilaJsonPage />, { wrapper: ToastProvider });
+  expect(await screen.findByText("Mostrando 1 a 10 de 11 registros")).toBeVisible();
+  expect(screen.queryByText("ROW-10")).not.toBeInTheDocument();
+  expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  expect(screen.getByRole("button", { name: /Columnas visibles/ })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+  expect(screen.getByText("ROW-10")).toBeVisible();
+  expect(screen.getByText("Mostrando 11 a 11 de 11 registros")).toBeVisible();
+});
+
+it("refetches consolidated totals when one regime expires", async () => {
+  const first = tables();
+  first.archivos.subsidiado!.expira_en = new Date(Date.now() - 2000).toISOString();
+  const remaining = tables("REMAINING");
+  remaining.archivos.subsidiado = null;
+  remaining.totales.usuarios = 7;
+  vi.mocked(sivigilaJsonApi.fetchStatus).mockResolvedValueOnce(first.archivos).mockResolvedValue(remaining.archivos);
+  vi.mocked(sivigilaJsonApi.fetchData).mockResolvedValueOnce(first as never).mockResolvedValue(remaining as never);
+  render(<SivigilaJsonPage />, { wrapper: ToastProvider });
+  expect(await screen.findByText("404")).toBeVisible();
+  await waitFor(() => expect(screen.getByText("7")).toBeVisible(), { timeout: 2500 });
+  expect(screen.queryByText("404")).not.toBeInTheDocument();
+  expect(screen.getByText("REMAINING")).toBeVisible();
 });

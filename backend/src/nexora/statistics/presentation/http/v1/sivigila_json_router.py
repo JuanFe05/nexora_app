@@ -48,17 +48,23 @@ def create_sivigila_json_router(*, provider: Callable[..., SivigilaJsonStore]) -
         content = bytearray()
         async for block in request.stream():
             if len(content) + len(block) > sivigila_json.MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "El archivo excede el límite de 25 MB.")
+                raise HTTPException(413, "El archivo excede el límite de 25 MB.",
+                                    headers={"Cache-Control": "no-store"})
             content.extend(block)
         try:
             return await store.load(str(principal.user.id), regimen, nombre, bytes(content))
         except DuplicateImport as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, str(exc), headers={"Cache-Control": "no-store"}) from exc
+
+    @router.delete("", status_code=204, summary="Limpiar ambos regímenes del usuario")
+    async def clear(principal: Principal, store: Store) -> Response:
+        store.clear(str(principal.user.id))
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     def tables(
-        store: SivigilaJsonStore, principal: AuthenticatedPrincipal, regime: str
+        store: SivigilaJsonStore, principal: AuthenticatedPrincipal
     ) -> dict[str, Any]:
-        result = store.data(str(principal.user.id), regime)
+        result = store.data(str(principal.user.id))
         if result is None:
             raise HTTPException(
                 404, "No se ha importado ningún archivo.",
@@ -66,23 +72,22 @@ def create_sivigila_json_router(*, provider: Callable[..., SivigilaJsonStore]) -
             )
         return result
 
-    @router.get("/{regimen}/datos", summary="Consultar las cuatro tablas procesadas")
+    @router.get("/datos", summary="Consultar las cuatro tablas procesadas")
     async def data(
         response: Response, principal: Principal, store: Store,
-        regimen: Literal["subsidiado", "contributivo"],
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
-        return tables(store, principal, regimen)
+        return tables(store, principal)
 
-    @router.get("/{regimen}/export", summary="Exportar una tabla (CSV o Excel)",
+    @router.get("/export", summary="Exportar una tabla (CSV o Excel)",
                 description="columnas repite id:text; conserva los valores originales.")
     async def export(
-        principal: Principal, store: Store, regimen: Literal["subsidiado", "contributivo"],
+        principal: Principal, store: Store,
         tabla: Literal["transaccion", "usuarios", "consultas", "procedimientos"],
         formato: Literal["csv", "xlsx"],
         columnas: Annotated[list[str], Query(min_length=1)],
     ) -> StreamingResponse:
-        table = tables(store, principal, regimen)[tabla]
+        table = tables(store, principal)[tabla]
         parsed = [_parse_column(raw) for raw in columnas]
         known = {c["id"] for c in table["columns"]}
         if (len({c.id for c in parsed}) != len(parsed)
@@ -96,7 +101,7 @@ def create_sivigila_json_router(*, provider: Callable[..., SivigilaJsonStore]) -
 
         writer, media_type, extension = WRITERS[formato]
         return StreamingResponse(writer(parsed, chunks()), media_type=media_type, headers={
-            "Content-Disposition": f'attachment; filename="sivigila-{regimen}-{tabla}.{extension}"',
+            "Content-Disposition": f'attachment; filename="sivigila-{tabla}.{extension}"',
             "Cache-Control": "no-store",
         })
 
