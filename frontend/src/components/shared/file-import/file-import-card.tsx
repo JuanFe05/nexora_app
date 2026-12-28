@@ -25,6 +25,7 @@ export type FileImportCardProps = {
 
 const states = {
   empty: { text: "Sin archivo", variant: "neutral" },
+  validating: { text: "Validando", variant: "info" },
   selected: { text: "Archivo seleccionado", variant: "info" },
   uploading: { text: "Cargando", variant: "brand" },
   success: { text: "Cargado correctamente", variant: "success" },
@@ -36,6 +37,7 @@ function cardState(items: readonly FileImportItem[]): keyof typeof states {
   if (items.some((item) => item.status === "invalid")) return "invalid";
   if (items.some((item) => item.status === "failed")) return "failed";
   if (items.some((item) => item.status === "uploading")) return "uploading";
+  if (items.some((item) => item.validating)) return "validating";
   if (items.length && items.every((item) => item.status === "success")) return "success";
   return items.length ? "selected" : "empty";
 }
@@ -109,7 +111,7 @@ export function FileImportCard({ existing, correctionLabels, slot, items, locked
       {items.length > 0 && (
         <ul className={cn("flex flex-col gap-2.5", result && "min-w-0 box-border")}>
           {items.map((item) => (
-            <SelectedFileCard key={item.id} supportResult={supportResults} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : undefined} status={item.status} message={item.message} detail={item.detail} progress={item.progress}
+            <SelectedFileCard key={item.id} supportResult={supportResults} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : slot.statusLabels?.[item.validating ? "validating" : item.status]} status={item.validating ? "validating" : item.status} message={item.message} detail={item.detail} progress={item.progress}
               accept={slot.accept} locked={locked} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
               onReplace={single ? (file) => onAdd(slot.id, [file]) : onReplace ? (file) => onReplace(item.id, file) : undefined}
               replaceLabel={single ? `Reemplazar archivo de ${slot.title}` : undefined} />

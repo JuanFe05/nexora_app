@@ -353,6 +353,7 @@ const MENUS = {
     ["Encuestas de Calidad", "statistics.administrative.quality_surveys.view"],
     ["Secretaría Gerencia", "statistics.administrative.management_secretariat.view"],
     ["Notificación SIVIGILA", "statistics.administrative.sivigila.view"],
+    ["Notificación SIVIGILA JSON", "statistics.administrative.sivigila_json.view"],
   ],
 } as const;
 

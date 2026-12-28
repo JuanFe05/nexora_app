@@ -19,6 +19,7 @@ const formats: Record<string, string> = {
   png: "Imagen PNG",
   jpg: "Imagen JPEG",
   jpeg: "Imagen JPEG",
+  json: "Documento JSON",
   doc: "Documento Word",
   docx: "Documento Word",
 };
@@ -45,4 +46,4 @@ export function validateFileBasics(file: File, slot: FileImportSlot): string | n
 }
 
 /** Items that still have to be processed: successful ones are never sent again. */
-export const isPending = (item: FileImportItem) => item.status === "selected" || item.status === "failed";
+export const isPending = (item: FileImportItem) => !item.validating && (item.status === "selected" || item.status === "failed");

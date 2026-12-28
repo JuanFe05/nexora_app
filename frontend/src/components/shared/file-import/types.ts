@@ -16,6 +16,8 @@ export type FileImportItem = {
   slotId: string;
   file: File;
   status: FileImportStatus;
+  /** Content check still running (only with `showValidating`); not submittable yet. */
+  validating?: boolean;
   /** Specific validation / processing error, or a success summary line. */
   message?: string;
   /** 0-100. Omit for an indeterminate bar while `uploading`. */
@@ -54,6 +56,8 @@ export type FileImportSlot = {
   disabled?: boolean;
   /** true = mandatory, false = optional (shows a label); omit for no requirement label. */
   required?: boolean;
+  /** Module-specific indicator text per file state; omitted states keep the default. */
+  statusLabels?: Partial<Record<FileImportStatus | "validating", string>>;
   /** A mandatory slot already fulfilled elsewhere (for example files stored in an earlier submission). */
   satisfied?: boolean;
 };

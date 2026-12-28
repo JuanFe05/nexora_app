@@ -20,6 +20,7 @@ const kindVisual: Record<FileKind, { Icon: LucideIcon; tone: string }> = {
   file: { Icon: FileIcon, tone: "bg-gray-100 text-gray-500 ring-gray-200 dark:bg-white/5 dark:text-gray-400 dark:ring-white/10" },
 };
 const indicators = {
+  validating: { text: "Validando", variant: "info" },
   selected: { text: "Archivo seleccionado", variant: "success" },
   uploading: { text: "Cargando", variant: "brand" },
   success: { text: "Cargado correctamente", variant: "success" },
@@ -46,7 +47,7 @@ export type SelectedFileCardProps = {
   replacementOnly?: boolean;
   /** Document type description; defaults to the known format of the extension. */
   description?: string;
-  status: FileImportStatus;
+  status: FileImportStatus | "validating";
   /** Specific validation / processing error, or the success summary. */
   message?: string;
   detail?: readonly string[];
@@ -75,7 +76,7 @@ export function SelectedFileCard({
   replaceLabel = `Reemplazar ${name}`, removeLabel = `Quitar ${name}`, retryLabel = `Reintentar ${name}`, locked = false,
 }: SelectedFileCardProps) {
   const input = useRef<HTMLInputElement>(null);
-  const busy = status === "uploading";
+  const busy = status === "uploading" || status === "validating";
   const failed = status === "invalid" || status === "failed";
   const kind = kinds[extension.toLowerCase()] ?? "file";
   const { Icon, tone } = kindVisual[kind];
@@ -101,7 +102,7 @@ export function SelectedFileCard({
         {busy ? <Spinner aria-label="Procesando" className="size-3.5 motion-reduce:animate-none" /> : failed ? <CircleAlert aria-hidden="true" className="size-3.5" /> : <CircleCheck aria-hidden="true" className="size-3.5" />}
         {statusLabel ?? indicator.text}
       </Badge>}
-      {busy && (
+      {status === "uploading" && (
         <div className="flex w-full flex-col gap-1.5">
           <p role="status" className="text-xs text-brand-600 dark:text-brand-400">Subiendo y procesando archivo…{progress !== undefined && ` ${Math.round(progress)} %`}</p>
           <div role="progressbar" aria-label={`Progreso de ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress === undefined ? undefined : Math.round(progress)} className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">

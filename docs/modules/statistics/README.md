@@ -488,6 +488,25 @@ No se leen libros de usuarios en estas pruebas ni se ha reproducido o demostrado
 raíz del fallo de un archivo real reportado. Pendiente comprobar consultas y rendimiento
 contra SQL Server real y memoria con cargas XLSX de producción.
 
+### Notificación SIVIGILA JSON (importación)
+
+Página: `/estadistica/administrativa/notificacion-sivigila-json`, en Gestión Administrativa,
+inmediatamente debajo de Notificación SIVIGILA. Permiso independiente:
+`statistics.administrative.sivigila_json.view`.
+
+- `GET /statistics/administrative/sivigila-json`: estado de ambos regímenes.
+- `POST /statistics/administrative/sivigila-json/{regimen}?nombre=<archivo.json>`:
+  JSON crudo (sin multipart); `regimen` es `subsidiado` o `contributivo`.
+  Ambas rutas están bajo el prefijo API `/api/v1`.
+- Solo archivos JSON válidos con `numDocumentoIdObligado`, `numFactura` y `usuarios`;
+  máximo **25 MB (25 × 1024 × 1024 bytes)** por archivo. Contenido duplicado vigente
+  para el mismo usuario en cualquiera de los dos regímenes devuelve **409**.
+- Un archivo por usuario y régimen, conservado **30 minutos en memoria**. Se pierde al
+  reiniciar y no se comparte entre procesos con **`API_WORKERS > 1`**.
+- El modal reutilizado de Consumo de Laboratorio permite importar uno o ambos regímenes
+  con estados independientes y reintentar el fallido sin reenviar el importado. La página
+  actualiza el estado sin recargar; esta fase no incluye pestañas ni transformaciones.
+
 ### Notificación SIVIGILA
 
 Ruta frontend: `/estadistica/administrativa/notificacion-sivigila`.

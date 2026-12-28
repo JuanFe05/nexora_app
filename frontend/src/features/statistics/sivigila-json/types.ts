@@ -1,0 +1,13 @@
+export type Regime = "subsidiado" | "contributivo";
+
+export type ImportedFile = {
+  nombre: string;
+  tamano: number;
+  num_documento_id_obligado: string;
+  num_factura: string;
+  total_usuarios: number;
+  importado_en: string;
+  expira_en: string;
+};
+
+export type ImportStatus = Record<Regime, ImportedFile | null>;

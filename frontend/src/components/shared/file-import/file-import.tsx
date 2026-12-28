@@ -67,7 +67,8 @@ export function FileImport({
   const ready = items.filter(isPending).length;
   const done = items.filter((item) => item.status === "success").length;
   const missing = slots.filter((slot) => slot.required && !slot.satisfied && !items.some((item) => item.slotId === slot.id && (item.status === "selected" || item.status === "uploading" || item.status === "success" || item.status === "failed")));
-  const canSubmit = !locked && ready > 0 && invalid === 0 && missing.length === 0;
+  const validating = items.some((item) => item.validating);
+  const canSubmit = !locked && !validating && ready > 0 && invalid === 0 && missing.length === 0;
   const cols = columns ?? (slots.length === 1 ? 1 : 2);
   const summary = [ready > 0 && `${ready} listo${ready === 1 ? "" : "s"} para importar`, done > 0 && `${done} cargado${done === 1 ? "" : "s"}`, invalid > 0 && `${invalid} con error de validación`].filter(Boolean).join(" · ");
 

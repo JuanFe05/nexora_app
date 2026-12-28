@@ -60,6 +60,9 @@ const QualitySurveysPage = lazy(
   () => import("@/features/statistics/quality-surveys/pages/quality-surveys-page"),
 );
 
+const SivigilaJsonPage = lazy(
+  () => import("@/features/statistics/sivigila-json/pages/sivigila-json-page"),
+);
 const SivigilaPage = lazy(
   () => import("@/features/statistics/sivigila/pages/sivigila-page"),
 );
@@ -187,6 +190,15 @@ export const routes: RouteObject[] = [
               {
                 path: "/estadistica/administrativa/encuestas-de-calidad",
                 element: <QualitySurveysPage />,
+              },
+            ],
+          },
+          {
+            element: <RequirePermission permission={PERMISSIONS.sivigilaJsonView} />,
+            children: [
+              {
+                path: "/estadistica/administrativa/notificacion-sivigila-json",
+                element: <SivigilaJsonPage />,
               },
             ],
           },
