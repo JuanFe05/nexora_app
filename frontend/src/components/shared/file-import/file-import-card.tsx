@@ -112,7 +112,7 @@ export function FileImportCard({ existing, correctionLabels, slot, items, locked
         <ul className={cn("flex flex-col gap-2.5", result && "min-w-0 box-border")}>
           {items.map((item) => (
             <SelectedFileCard key={item.id} supportResult={supportResults} name={item.file.name} extension={fileExtension(item.file.name)} size={item.file.size} statusLabel={correctionLabels ? correctionText[item.status] : slot.statusLabels?.[item.validating ? "validating" : item.status]} status={item.validating ? "validating" : item.status} message={item.message} detail={item.detail} progress={item.progress}
-              accept={slot.accept} locked={locked} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
+              accept={slot.accept} locked={locked} fluidActions={slot.fluidActions} onRemove={() => onRemove(item.id)} onRetry={onRetry ? () => onRetry(item) : undefined}
               onReplace={single ? (file) => onAdd(slot.id, [file]) : onReplace ? (file) => onReplace(item.id, file) : undefined}
               replaceLabel={single ? `Reemplazar archivo de ${slot.title}` : undefined} />
           ))}

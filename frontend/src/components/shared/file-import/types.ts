@@ -44,6 +44,8 @@ export type FileImportSlot = {
   hint?: string;
   /** Hides the per-card format/size hint (the owner states it once, for example in the panel description). */
   hideHint?: boolean;
+  /** File actions wrap into rows that share the card width (no fixed-width buttons). */
+  fluidActions?: boolean;
   /** Shows «Eliminar categoría» on the card; the owner decides what removing the whole card means. */
   removable?: boolean;
   icon?: ReactNode;

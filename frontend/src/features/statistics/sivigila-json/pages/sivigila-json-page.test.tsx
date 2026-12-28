@@ -135,3 +135,14 @@ it("keeps a late response out of the other regime and clears expired data", asyn
   await waitFor(() => expect(screen.queryByText("PRIVATE-SUB")).not.toBeInTheDocument());
   expect(screen.queryByText(/sub\.json/)).not.toBeInTheDocument();
 });
+
+it("keeps each card's actions in one wrapping row that cannot overflow the card", async () => {
+  await open();
+  select("JSON Régimen Subsidiado", file("sub.json"));
+  await card("Régimen Subsidiado").findByText("Listo para importar");
+  const remove = screen.getByRole("button", { name: "Quitar sub.json" });
+  const row = remove.parentElement!;
+  expect(row).toHaveClass("flex", "flex-wrap");
+  expect(remove).toHaveClass("whitespace-nowrap");
+  expect(remove).not.toHaveClass("sm:w-36");
+});

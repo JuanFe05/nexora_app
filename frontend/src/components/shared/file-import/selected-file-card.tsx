@@ -65,6 +65,8 @@ export type SelectedFileCardProps = {
   retryLabel?: string;
   /** The whole import is busy or disabled. */
   locked?: boolean;
+  /** Actions wrap into rows and share the card width instead of fixed-width buttons. */
+  fluidActions?: boolean;
 };
 
 /**
@@ -73,7 +75,7 @@ export type SelectedFileCardProps = {
  */
 export function SelectedFileCard({
   supportResult = false, name, extension, size, storedMetadata, statusLabel, replacementOnly = false, description, status, message, detail, progress, accept, onReplace, onRemove, onRetry,
-  replaceLabel = `Reemplazar ${name}`, removeLabel = `Quitar ${name}`, retryLabel = `Reintentar ${name}`, locked = false,
+  replaceLabel = `Reemplazar ${name}`, removeLabel = `Quitar ${name}`, retryLabel = `Reintentar ${name}`, locked = false, fluidActions = false,
 }: SelectedFileCardProps) {
   const input = useRef<HTMLInputElement>(null);
   const busy = status === "uploading" || status === "validating";
@@ -84,7 +86,7 @@ export function SelectedFileCard({
   const editable = status !== "success" || replacementOnly;
   const disabled = locked || busy;
   const result = supportResult && (failed || status === "success");
-  const resultActionSize = result ? "shrink-0 whitespace-nowrap" : actionSize;
+  const resultActionSize = fluidActions ? "min-w-[7.5rem] flex-1 whitespace-nowrap" : result ? "shrink-0 whitespace-nowrap" : actionSize;
 
   return (
     <li className={cn("flex min-w-0 flex-col items-center gap-3.5 rounded-xl border bg-white p-4 text-center shadow-theme-xs sm:p-5 dark:bg-white/3", failed ? "border-red-300 dark:border-red-500/40" : "border-gray-200 dark:border-gray-800", result && "box-border items-start overflow-hidden text-left", result && status === "success" && "border-green-200 dark:border-green-500/30")} >
@@ -125,7 +127,7 @@ export function SelectedFileCard({
         </p>
       )}
       {editable && (
-        <div className={result ? "flex flex-wrap items-center gap-2 min-w-0" : "flex w-full flex-col items-center gap-2 sm:w-auto sm:flex-row sm:justify-center"}>
+        <div className={fluidActions ? "flex w-full min-w-0 flex-wrap items-center justify-center gap-2" : result ? "flex flex-wrap items-center gap-2 min-w-0" : "flex w-full flex-col items-center gap-2 sm:w-auto sm:flex-row sm:justify-center"}>
           {status === "failed" && onRetry && <Button type="button" size="sm" className={resultActionSize} disabled={disabled} aria-label={retryLabel} onClick={onRetry}><RotateCw aria-hidden="true" />Reintentar</Button>}
           {onReplace && (
             <>

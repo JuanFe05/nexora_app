@@ -9,7 +9,7 @@ import type { ImportedFile, Regime } from "../types";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const slots: FileImportSlot[] = REGIMES.map(({ id, title }) => ({
-  id, title, accept: [".json"], maxBytes: MAX_BYTES, hint: "Formato aceptado: JSON (.json)", icon: <DocumentTextIcon />, inputLabel: `JSON ${title}`,
+  id, title, accept: [".json"], maxBytes: MAX_BYTES, hint: "Formato aceptado: JSON (.json)", fluidActions: true, icon: <DocumentTextIcon />, inputLabel: `JSON ${title}`,
   statusLabels: { validating: "Validando", selected: "Listo para importar", uploading: "Importando", success: "Importado", invalid: "Error", failed: "Error" },
 }));
 
