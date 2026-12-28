@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   qualitySurveysView: "statistics.administrative.quality_surveys.view",
   managementSecretariatView: "statistics.administrative.management_secretariat.view",
   sivigilaView: "statistics.administrative.sivigila.view",
+  sivigilaJsonView: "statistics.administrative.sivigila_json.view",
   baiNutricionCydView: "pym_services.reports.bai_nutricion_cyd.view",
   atencionGestantesView: "pym_services.reports.atencion_gestantes.view",
   facturacionSoportesCargar: "facturacion.soportes.cargar",

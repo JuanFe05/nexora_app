@@ -46,6 +46,7 @@ from nexora.pym_services.presentation.http.v1.router import (
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
 from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.moderator_fees import FeeYearNotFound
+from nexora.statistics.application.sivigila_json import SivigilaJsonStore
 from nexora.statistics.domain.filters import InvalidReportFilter
 from nexora.statistics.domain.general_consumption import UnconfiguredFeeYear
 from nexora.statistics.infrastructure.admissions_source import SqlServerAdmissionsSource
@@ -67,6 +68,7 @@ from nexora.statistics.presentation.http.v1.router import (
     management_secretariat_router,
     moderator_fees_router,
     quality_surveys_router,
+    sivigila_json_router,
     sivigila_router,
     statistics_router,
     triage_router,
@@ -99,7 +101,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         finally:
             await app.state.general_consumption_report.aclose()
             await app.state.lab_consumption_report.aclose()
-            for name in ("quality_surveys_report", "management_secretariat_invoices_report"):
+            for name in (
+                "quality_surveys_report",
+                "management_secretariat_invoices_report",
+                "sivigila_json_store",
+            ):
                 report = getattr(app.state, name, None)
                 if report is not None:
                     await report.aclose()
@@ -211,6 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         LabConsumptionInvoicesSource(app.state.container.sqlserver),
         LabConsumptionAdmissionsSource(app.state.container.sqlserver),
     )
+    app.state.sivigila_json_store = SivigilaJsonStore()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.allowed_origins),
@@ -243,6 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admissions_router, prefix=settings.api_prefix)
     app.include_router(triage_router, prefix=settings.api_prefix)
     app.include_router(sivigila_router, prefix=settings.api_prefix)
+    app.include_router(sivigila_json_router, prefix=settings.api_prefix)
     app.include_router(bai_nutricion_cyd_router, prefix=settings.api_prefix)
     app.include_router(atencion_gestantes_router, prefix=settings.api_prefix)
     app.include_router(general_billing_router, prefix=settings.api_prefix)

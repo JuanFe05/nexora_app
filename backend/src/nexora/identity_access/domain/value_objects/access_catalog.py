@@ -124,6 +124,7 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
     _statistics("administrative.quality_surveys.view", "Consultar Encuestas de Calidad"),
     _statistics("administrative.management_secretariat.view", "Consultar Secretaría Gerencia"),
     _statistics("administrative.sivigila.view", "Consultar Notificación SIVIGILA"),
+    _statistics("administrative.sivigila_json.view", "Consultar Notificación SIVIGILA JSON"),
     _pym("reports.bai_nutricion_cyd.view", "Consultar BAI Nutrición CYD"),
     _pym("reports.atencion_gestantes.view", "Consultar Atención Gestantes"),
     _facturacion("soportes.cargar", "Cargar soportes de facturacion"),
