@@ -1,108 +1,98 @@
-"""API de importación de Notificación SIVIGILA JSON."""
+"""API sin estado de Notificación SIVIGILA JSON: procesa y exporta sin conservar nada."""
 
-from collections.abc import Callable
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from nexora.identity_access.application.dto.auth import AuthenticatedPrincipal
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
+from nexora.shared_kernel.export import ExportColumn
 from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application import sivigila_json
-from nexora.statistics.application.sivigila_json import DuplicateImport, SivigilaJsonStore
 from nexora.statistics.domain.filters import InvalidReportFilter
-from nexora.statistics.presentation.http.v1.report_router import _parse_column
 
 PERMISSION = "statistics.administrative.sivigila_json.view"
+TABLES = ("transaccion", "usuarios", "consultas", "procedimientos")
+MAX_EXPORT_ROWS = 200_000
 
 
-def create_sivigila_json_router(*, provider: Callable[..., SivigilaJsonStore]) -> APIRouter:
-    router = APIRouter(prefix="/statistics/administrative/sivigila-json", tags=["estadistica"])
-    Store = Annotated[SivigilaJsonStore, Depends(provider)]
-    Principal = Annotated[AuthenticatedPrincipal, Depends(require_permission(PERMISSION))]
+class ExportColumnIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=120)
+    type: Literal["text"]
 
-    @router.get("", summary="Estado de importación por régimen")
-    async def status(
-        response: Response, principal: Principal, store: Store
-    ) -> dict[str, dict[str, Any] | None]:
-        response.headers["Cache-Control"] = "no-store"
-        return store.status(str(principal.user.id))
 
-    @router.post(
-        "/{regimen}", summary="Importar JSON de un régimen",
-        description=(
-            "JSON crudo, sin multipart; máximo 25 MB; exige numDocumentoIdObligado, numFactura "
-            "y usuarios. Se conserva 30 min en memoria. Contenido repetido: 409."
-        ),
+class ExportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tabla: Literal["transaccion", "usuarios", "consultas", "procedimientos"]
+    formato: Literal["csv", "xlsx"]
+    columnas: list[ExportColumnIn] = Field(min_length=1, max_length=400)
+    filas: list[dict[str, str | int | float | bool | None]] = Field(max_length=MAX_EXPORT_ROWS)
+
+
+router = APIRouter(prefix="/statistics/administrative/sivigila-json", tags=["estadistica"])
+Principal = Depends(require_permission(PERMISSION))
+
+
+@router.post(
+    "/procesar", summary="Procesar un JSON de régimen sin conservarlo",
+    description=(
+        "JSON crudo, máximo 25 MB. Valida y aplana en una sola pasada y devuelve las cuatro "
+        "tablas. No guarda nada en el servidor."
+    ),
+)
+async def procesar(
+    request: Request,
+    principal: Annotated[Any, Principal],
+    regimen: Annotated[Literal["subsidiado", "contributivo"], Query()],
+    nombre: Annotated[str, Query(min_length=1, max_length=255)],
+) -> Response:
+    content = bytearray()
+    async for block in request.stream():
+        if len(content) + len(block) > sivigila_json.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "El archivo excede el límite de 25 MB.")
+        content.extend(block)
+    result = await asyncio.to_thread(
+        sivigila_json.process_document, bytes(content), regimen, nombre
     )
-    async def load(
-        request: Request,
-        response: Response,
-        principal: Principal,
-        store: Store,
-        regimen: Literal["subsidiado", "contributivo"],
-        nombre: Annotated[str, Query(min_length=1, max_length=255)],
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        content = bytearray()
-        async for block in request.stream():
-            if len(content) + len(block) > sivigila_json.MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "El archivo excede el límite de 25 MB.",
-                                    headers={"Cache-Control": "no-store"})
-            content.extend(block)
-        try:
-            return await store.load(str(principal.user.id), regimen, nombre, bytes(content))
-        except DuplicateImport as exc:
-            raise HTTPException(409, str(exc), headers={"Cache-Control": "no-store"}) from exc
+    return Response(
+        content=_json(result), media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
-    @router.delete("", status_code=204, summary="Limpiar ambos regímenes del usuario")
-    async def clear(principal: Principal, store: Store) -> Response:
-        store.clear(str(principal.user.id))
-        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
-    def tables(
-        store: SivigilaJsonStore, principal: AuthenticatedPrincipal
-    ) -> dict[str, Any]:
-        result = store.data(str(principal.user.id))
-        if result is None:
-            raise HTTPException(
-                404, "No se ha importado ningún archivo.",
-                headers={"Cache-Control": "no-store"},
-            )
-        return result
+@router.post(
+    "/exportar", summary="Exportar una tabla procesada (CSV o Excel)",
+    description=(
+        "Recibe las filas ya procesadas en el cuerpo; no consulta nada del servidor. "
+        "Columnas solo de tipo text; valores originales sin alteración."
+    ),
+)
+async def exportar(body: ExportBody, principal: Annotated[Any, Principal]) -> StreamingResponse:
+    ids = [column.id for column in body.columnas]
+    if len(set(ids)) != len(ids):
+        raise InvalidReportFilter("No se permiten columnas duplicadas.")
+    for row in body.filas:
+        if any(key not in ids for key in row):
+            raise InvalidReportFilter("Las filas contienen columnas no declaradas.")
+    columns = [ExportColumn(column.id, column.type) for column in body.columnas]
 
-    @router.get("/datos", summary="Consultar las cuatro tablas procesadas")
-    async def data(
-        response: Response, principal: Principal, store: Store,
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        return tables(store, principal)
+    async def chunks() -> AsyncIterator[list[dict[str, Any]]]:
+        yield body.filas
 
-    @router.get("/export", summary="Exportar una tabla (CSV o Excel)",
-                description="columnas repite id:text; conserva los valores originales.")
-    async def export(
-        principal: Principal, store: Store,
-        tabla: Literal["transaccion", "usuarios", "consultas", "procedimientos"],
-        formato: Literal["csv", "xlsx"],
-        columnas: Annotated[list[str], Query(min_length=1)],
-    ) -> StreamingResponse:
-        table = tables(store, principal)[tabla]
-        parsed = [_parse_column(raw) for raw in columnas]
-        known = {c["id"] for c in table["columns"]}
-        if (len({c.id for c in parsed}) != len(parsed)
-                or any(c.id not in known or c.type != "text" for c in parsed)):
-            raise InvalidReportFilter(
-                "Columnas desconocidas, duplicadas o tipo inválido; usa text."
-            )
-
-        async def chunks():
-            yield table["rows"]
-
-        writer, media_type, extension = WRITERS[formato]
-        return StreamingResponse(writer(parsed, chunks()), media_type=media_type, headers={
-            "Content-Disposition": f'attachment; filename="sivigila-{tabla}.{extension}"',
+    writer, media_type, extension = WRITERS[body.formato]
+    return StreamingResponse(
+        writer(columns, chunks()), media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="sivigila-{body.tabla}.{extension}"',
             "Cache-Control": "no-store",
-        })
+        },
+    )
 
-    return router
+
+def _json(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False).encode("utf-8")

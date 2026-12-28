@@ -46,7 +46,6 @@ from nexora.pym_services.presentation.http.v1.router import (
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
 from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.moderator_fees import FeeYearNotFound
-from nexora.statistics.application.sivigila_json import SivigilaJsonStore
 from nexora.statistics.domain.filters import InvalidReportFilter
 from nexora.statistics.domain.general_consumption import UnconfiguredFeeYear
 from nexora.statistics.infrastructure.admissions_source import SqlServerAdmissionsSource
@@ -68,11 +67,13 @@ from nexora.statistics.presentation.http.v1.router import (
     management_secretariat_router,
     moderator_fees_router,
     quality_surveys_router,
-    sivigila_json_router,
     sivigila_router,
     statistics_router,
     triage_router,
     vital_signs_router,
+)
+from nexora.statistics.presentation.http.v1.sivigila_json_router import (
+    router as sivigila_json_router,
 )
 
 #: Mensaje unico para cualquier fallo de credenciales: no revela si el usuario existe.
@@ -104,7 +105,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             for name in (
                 "quality_surveys_report",
                 "management_secretariat_invoices_report",
-                "sivigila_json_store",
             ):
                 report = getattr(app.state, name, None)
                 if report is not None:
@@ -217,7 +217,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         LabConsumptionInvoicesSource(app.state.container.sqlserver),
         LabConsumptionAdmissionsSource(app.state.container.sqlserver),
     )
-    app.state.sivigila_json_store = SivigilaJsonStore()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.allowed_origins),

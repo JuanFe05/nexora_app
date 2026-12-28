@@ -10,7 +10,6 @@ from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.quality_surveys import QualitySurveysReport
 from nexora.statistics.application.report import Report
 from nexora.statistics.application.sivigila import SivigilaReport
-from nexora.statistics.application.sivigila_json import SivigilaJsonStore
 from nexora.statistics.infrastructure.admissions_source import SqlServerAdmissionsSource
 from nexora.statistics.infrastructure.detailed_invoices_source import (
     SqlServerDetailedInvoicesSource,
@@ -37,9 +36,6 @@ from nexora.statistics.presentation.http.v1.quality_surveys_router import (
     create_quality_surveys_router,
 )
 from nexora.statistics.presentation.http.v1.report_router import create_report_router
-from nexora.statistics.presentation.http.v1.sivigila_json_router import (
-    create_sivigila_json_router,
-)
 from nexora.statistics.presentation.http.v1.sivigila_router import create_sivigila_router
 
 
@@ -50,11 +46,6 @@ def get_lab_consumption_report(request: Request) -> LabConsumptionReport:
 lab_consumption_router = create_lab_consumption_router(provider=get_lab_consumption_report)
 
 
-def get_sivigila_json_store(request: Request) -> SivigilaJsonStore:
-    return request.app.state.sivigila_json_store  # type: ignore[no-any-return]
-
-
-sivigila_json_router = create_sivigila_json_router(provider=get_sivigila_json_store)
 
 
 def get_general_consumption_report(request: Request) -> GeneralConsumptionReport:
