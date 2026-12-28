@@ -64,3 +64,33 @@ def test_optional_services_are_empty(http: Any, services: Any) -> None:
     assert result.status_code == 200
     assert result.json()["consultas"]["rows"] == []
     assert result.json()["procedimientos"]["rows"] == []
+
+
+@pytest.mark.parametrize(
+    ("where", "key"),
+    [
+        ("root", "regimen"),
+        ("user", "regimen"),
+        ("consultas", "regimen"),
+        ("consultas", "numFactura"),
+        ("procedimientos", "usuario_numDocumentoIdentificacion"),
+    ],
+)
+def test_source_keys_cannot_override_regime_or_patient(http: Any, where: str, key: str) -> None:
+    client, _ = http
+    assert send(client, "subsidiado", document()).status_code == 200
+    before = client.get(f"{BASE}/subsidiado/datos", headers=AUTH).content
+    user: dict[str, Any] = {"consecutivo": "01"}
+    extra: dict[str, Any] = {}
+    if where == "root":
+        extra[key] = "x"
+    elif where == "user":
+        user[key] = "x"
+    else:
+        user["servicios"] = {where: [{key: "x"}]}
+
+    response = send(client, "subsidiado", document("F2", usuarios=[user], **extra))
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": f"El archivo usa un campo reservado: «{key}»."}
+    assert client.get(f"{BASE}/subsidiado/datos", headers=AUTH).content == before

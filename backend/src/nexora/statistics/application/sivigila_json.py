@@ -50,18 +50,21 @@ def inspect_document(content: bytes) -> dict[str, Any]:
 
 def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
     """Aplana sin normalizar valores ni calcular campos derivados."""
-    def row(values: dict[str, Any]) -> dict[str, Any]:
+    def row(added: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
+        # A source key must never replace the regime or the patient association.
+        if reserved := next((key for key in added if key in source), None):
+            raise InvalidReportFilter(f"El archivo usa un campo reservado: «{reserved}».")
         return {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list))
-                else value for key, value in values.items()}
+                else value for key, value in (added | source).items()}
 
     rows: dict[str, list[dict[str, Any]]] = {
-        "transaccion": [row({"regimen": regime, **{k: v for k, v in data.items()
-                                                 if k != "usuarios"}})],
+        "transaccion": [row({"regimen": regime},
+                            {k: v for k, v in data.items() if k != "usuarios"})],
         "usuarios": [], "consultas": [], "procedimientos": [],
     }
     for user in data["usuarios"]:
-        rows["usuarios"].append(row({"regimen": regime, **{k: v for k, v in user.items()
-                                                          if k != "servicios"}}))
+        rows["usuarios"].append(row({"regimen": regime},
+                                    {k: v for k, v in user.items() if k != "servicios"}))
         services = user.get("servicios")
         if services is None:
             continue
@@ -79,8 +82,7 @@ def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
                     "usuario_consecutivo": user.get("consecutivo"),
                     "usuario_tipoDocumentoIdentificacion": user.get("tipoDocumentoIdentificacion"),
                     "usuario_numDocumentoIdentificacion": user.get("numDocumentoIdentificacion"),
-                    **item,
-                }))
+                }, item))
     return {table: {"columns": [{"id": key, "label": key, "type": "text"}
                                 for key in dict.fromkeys(k for item in items for k in item)],
                     "rows": items} for table, items in rows.items()}
