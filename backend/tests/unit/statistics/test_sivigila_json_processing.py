@@ -25,8 +25,7 @@ def test_tables_preserve_values_and_export(http: Any) -> None:
     tables = response.json()
     assert list(tables["totales"].values()) == [1, 2, 1, 1]
     assert [c["id"] for c in tables["usuarios"]["columns"]] == [
-        "tipoRegimen", "archivoOrigen", "consecutivo", "numDocumentoIdentificacion",
-        "extra", "late",
+        "consecutivo", "numDocumentoIdentificacion", "extra", "late", "tipoRegimen",
     ]
     row = tables["consultas"]["rows"][0]
     assert row["usuario_consecutivo"] == "01"
@@ -113,7 +112,7 @@ def test_derived_fields_use_parent_and_preserve_source(http: Any, table: str, co
     data = client.get(f"{BASE}/datos", headers=AUTH).json()
     row = data[table]["rows"][0]
     assert row == item | {
-        "tipoRegimen": "Subsidiado", "archivoOrigen": "source.json", "numFactura": "F1",
+        "tipoRegimen": "Subsidiado", "numFactura": "F1",
         "usuario_consecutivo": "02", "usuario_tipoDocumentoIdentificacion": "CC",
         "numDocumentoUsuario": "001", "numDocumentoIdObligado": "900",
         "diaAtencion": "09", "mesAtencion": "ENERO", "CUPS_ID_DIA_MES": "000700109ENERO",
@@ -144,13 +143,15 @@ def test_consolidation_replace_clear_and_isolation(http: Any) -> None:
     assert data["totales"] == {"transaccion": 2, "usuarios": 2, "consultas": 0, "procedimientos": 0}
     assert [r["tipoRegimen"] for r in data["usuarios"]["rows"]] == ["Subsidiado", "Contributivo"]
     assert [c["id"] for c in data["usuarios"]["columns"]] == [
-        "tipoRegimen", "archivoOrigen", "a", "late",
+        "a", "tipoRegimen", "late",
     ]
     assert data["archivos"]["subsidiado"]["nombre"] == "s.json"
     assert data["archivos"]["contributivo"]["nombre"] == "c.json"
     assert send(client, "subsidiado", document("NEW", usuarios=[{}, {}])).status_code == 200
     changed = client.get(f"{BASE}/datos", headers=AUTH).json()
     assert changed["totales"]["usuarios"] == 3
+    assert data["regimenes"] == {"subsidiado": 2, "contributivo": 2}
+    assert changed["regimenes"] == {"subsidiado": 3, "contributivo": 2}
     assert changed["usuarios"]["rows"][-1] == data["usuarios"]["rows"][-1]
     owner = auth.user_id
     auth.user_id = uuid4()
@@ -165,7 +166,9 @@ def test_consolidation_replace_clear_and_isolation(http: Any) -> None:
     assert client.get(f"{BASE}/datos", headers=AUTH).status_code == 404
 
 
-@pytest.mark.parametrize("columns", [None, ["missing:text"], ["a:number"], ["a:text", "a:text"]])
+@pytest.mark.parametrize(
+    "columns", [None, ["missing:text"], ["archivoOrigen:text"], ["a:number"], ["a:text", "a:text"]]
+)
 def test_export_column_validation(http: Any, columns: Any) -> None:
     client, _ = http
     assert send(client, "subsidiado", document()).status_code == 200
@@ -196,6 +199,67 @@ async def test_expiration_removes_only_one_regime_from_consolidation() -> None:
         assert data is not None
         assert data["totales"]["transaccion"] == 1
         assert data["archivos"]["subsidiado"] is None
+        assert data["regimenes"] == {"subsidiado": 0, "contributivo": 2}
         assert data["transaccion"]["rows"][0]["tipoRegimen"] == "Contributivo"
     finally:
         await store.aclose()
+
+
+@pytest.mark.parametrize("regime,label", [("subsidiado", "Subsidiado"),
+                                         ("contributivo", "Contributivo")])
+def test_layout_and_real_regime_counts(http: Any, regime: str, label: str) -> None:
+    import csv
+    import io
+
+    from openpyxl import load_workbook
+
+    client, _ = http
+    service = {"fechaInicioAtencion": "2026-02-03", "codConsulta": "001",
+               "codProcedimiento": "002"}
+    user = {"consecutivo": "1", "numDocumentoIdentificacion": "003",
+            "tipoDocumentoIdentificacion": "CC",
+            "servicios": {"consultas": [service, service | {"late": 4}],
+                          "procedimientos": [service]}}
+    assert send(client, regime, document(usuarios=[user]), "layout.json").status_code == 200
+    response = client.get(f"{BASE}/datos", headers=AUTH)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["regimenes"] == {
+        "subsidiado": 5 if regime == "subsidiado" else 0,
+        "contributivo": 5 if regime == "contributivo" else 0,
+    }
+    assert result["totales"] == {
+        "transaccion": 1, "usuarios": 1, "consultas": 2, "procedimientos": 1,
+    }
+    expected = {
+        "transaccion": ["numDocumentoIdObligado", "numFactura", "tipoRegimen"],
+        "usuarios": [k for k in user if k != "servicios"] + ["tipoRegimen"],
+    }
+    association = ["numFactura", "usuario_consecutivo",
+                   "usuario_tipoDocumentoIdentificacion"]
+    derived = ["numDocumentoUsuario", "numDocumentoIdObligado", "diaAtencion",
+               "mesAtencion", "tipoRegimen", "CUPS_ID_DIA_MES"]
+    for table in ("consultas", "procedimientos"):
+        expected[table] = list(service) + (["late"] if table == "consultas" else [])
+        expected[table] += association + derived
+    for table, columns in expected.items():
+        assert [c["id"] for c in result[table]["columns"]] == columns
+        for row in result[table]["rows"]:
+            assert "archivoOrigen" not in row
+            assert row["tipoRegimen"] == label
+        for fmt in ("csv", "xlsx"):
+            params = [("tabla", table), ("formato", fmt)]
+            params += [("columnas", f"{key}:text") for key in columns]
+            exported = client.get(f"{BASE}/export", headers=AUTH, params=params)
+            assert exported.status_code == 200
+            if fmt == "csv":
+                header = next(csv.reader(io.StringIO(exported.content.decode("utf-8-sig")),
+                                         delimiter=";"))
+            else:
+                workbook = load_workbook(io.BytesIO(exported.content), read_only=True)
+                try:
+                    header = list(next(workbook.active.values))
+                finally:
+                    workbook.close()
+            assert header == columns
+    assert result["archivos"][regime]["nombre"] == "layout.json"

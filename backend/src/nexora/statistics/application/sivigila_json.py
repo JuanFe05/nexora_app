@@ -68,15 +68,14 @@ def flatten_document(data: dict[str, Any], regime: str, name: str) -> dict[str, 
                 validate(child)
 
     validate(data, root=True)
-    trace = {"tipoRegimen": "Subsidiado" if regime == "subsidiado" else "Contributivo",
-             "archivoOrigen": name}
+    trace = {"tipoRegimen": "Subsidiado" if regime == "subsidiado" else "Contributivo"}
 
     def row(added: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
         # A source key must never replace the regime or the patient association.
         if reserved := next((key for key in added if key in source), None):
             raise InvalidReportFilter(f"El archivo usa un campo reservado: «{reserved}».")
         return {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list))
-                else value for key, value in (added | source).items()}
+                else value for key, value in (source | added).items()}
 
     rows: dict[str, list[dict[str, Any]]] = {
         "transaccion": [row(trace,
@@ -104,19 +103,34 @@ def flatten_document(data: dict[str, Any], regime: str, name: str) -> dict[str, 
                 month = month_name(date)
                 code = "codConsulta" if table == "consultas" else "codProcedimiento"
                 rows[table].append(row({
-                    **trace, "numFactura": data["numFactura"],
+                    "numFactura": data["numFactura"],
                     "usuario_consecutivo": user.get("consecutivo"),
                     "usuario_tipoDocumentoIdentificacion": user.get("tipoDocumentoIdentificacion"),
                     "numDocumentoUsuario": user.get("numDocumentoIdentificacion"),
                     "numDocumentoIdObligado": data["numDocumentoIdObligado"],
-                    "diaAtencion": day, "mesAtencion": month,
+                    "diaAtencion": day, "mesAtencion": month, **trace,
                     "CUPS_ID_DIA_MES": "".join(str(v) if v is not None else "" for v in (
                         item.get(code), user.get("numDocumentoIdentificacion"), day, month,
                     )),
                 }, item))
-    return {table: {"columns": [{"id": key, "label": key, "type": "text"}
-                                for key in dict.fromkeys(k for item in items for k in item)],
-                    "rows": items} for table, items in rows.items()}
+    result = {}
+    for table, items in rows.items():
+        added = ["tipoRegimen"]
+        if table in ("consultas", "procedimientos"):
+            added = ["numFactura", "usuario_consecutivo",
+                     "usuario_tipoDocumentoIdentificacion", "numDocumentoUsuario",
+                     "numDocumentoIdObligado", "diaAtencion", "mesAtencion",
+                     "tipoRegimen", "CUPS_ID_DIA_MES"]
+        # Gather every source key before appending associations and derived fields,
+        # including keys first encountered in a later row.
+        keys = dict.fromkeys(key for item in items for key in item)
+        columns = [key for key in keys if key not in added]
+        columns.extend(key for key in added if key in keys)
+        result[table] = {
+            "columns": [{"id": key, "label": key, "type": "text"} for key in columns],
+            "rows": items,
+        }
+    return result
 
 
 @dataclass(frozen=True)
@@ -179,7 +193,9 @@ class SivigilaJsonStore:
         result = {}
         for table in ("transaccion", "usuarios", "consultas", "procedimientos"):
             rows = [row for entry in entries for row in entry.tables[table]["rows"]]
-            columns = list(dict.fromkeys(key for row in rows for key in row))
+            columns = list(dict.fromkeys(
+                column["id"] for entry in entries for column in entry.tables[table]["columns"]
+            ))
             result[table] = {
                 "columns": [{"id": key, "label": key, "type": "text"} for key in columns],
                 "rows": rows,
@@ -187,6 +203,11 @@ class SivigilaJsonStore:
         return result | {
             "totales": {table: len(value["rows"]) for table, value in result.items()},
             "archivos": self.status(user),
+            "regimenes": {
+                regime: sum(len(table["rows"]) for table in entry.tables.values())
+                if (entry := self._entries.get((user, regime))) else 0
+                for regime in REGIMES
+            },
         }
 
     def clear(self, user: str) -> None:

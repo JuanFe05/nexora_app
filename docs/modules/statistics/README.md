@@ -501,15 +501,26 @@ API bajo `/api/v1/statistics/administrative/sivigila-json`:
 - `GET /datos`: `transaccion`, `usuarios`, `consultas`, `procedimientos`,
   cada tabla con `columns: [{id, label, type}]` y `rows`. Filas subsidiadas primero
   y contributivas después; columnas unión en primera aparición. Incluye `totales`
-  por tabla y `archivos` con estado (nombre, tamaño, expiración) por régimen, null
+  por tabla, `regimenes: {subsidiado: n, contributivo: m}` (suma real de filas de las
+  cuatro tablas de cada régimen; 0 si está ausente) y `archivos` con estado
+  (nombre, tamaño, expiración) por régimen, null
   cuando ausente. Sin importaciones vigentes → 404.
 - `GET /export?tabla=transaccion|usuarios|consultas|procedimientos&formato=csv|xlsx`:
   exportación consolidada con escritores compartidos. `columnas=id:text` obligatorio,
   repetible; rechaza desconocidas, duplicadas y otros tipos.
 - `DELETE ""`: limpia ambos regímenes del usuario autenticado, devuelve 204.
 
-Datos privados por usuario; `Cache-Control: no-store`. Cada fila conserva
-`tipoRegimen` (Subsidiado/Contributivo) y `archivoOrigen`. Solo Consultas y Procedimientos
+Datos privados por usuario; `Cache-Control: no-store`. No hay columna de archivo de origen:
+se conserva el nombre del archivo únicamente en el estado de importación.
+Las columnas originales del JSON aparecen primero, en orden de origen. En Consultas y
+Procedimientos siguen las asociaciones `numFactura`, `usuario_consecutivo` y
+`usuario_tipoDocumentoIdentificacion`, luego los derivados en este orden exacto:
+`numDocumentoUsuario`, `numDocumentoIdObligado`, `diaAtencion`, `mesAtencion`,
+`tipoRegimen`, `CUPS_ID_DIA_MES`. Transacción y Usuarios solo añaden `tipoRegimen`
+(Subsidiado/Contributivo), al final. La unión consolidada conserva la primera aparición
+entre regímenes, subsidiado primero; la exportación conserva el orden solicitado de columnas.
+Los contadores de régimen se recalculan desde las filas vigentes tras reemplazo,
+limpieza o expiración. Solo Consultas y Procedimientos
 añaden `numDocumentoUsuario` del padre (nunca del servicio), `numDocumentoIdObligado` raíz,
 `diaAtencion` de dos dígitos y `mesAtencion` en mayúsculas usando Facturación.
 `CUPS_ID_DIA_MES` concatena sin separador código de consulta/procedimiento, documento
@@ -517,8 +528,9 @@ del padre, día y mes. Conserva `usuario_consecutivo` y
 `usuario_tipoDocumentoIdentificacion`; reemplaza `usuario_numDocumentoIdentificacion`.
 Fecha inválida/ausente deja día y mes vacíos; componentes ausentes concatenan vacío.
 
-Valores originales sin normalizar; anidados como texto JSON. Claves reservadas anteriores
-→ 422 atómico, salvo `numDocumentoIdObligado` raíz, obligatorio y fuente del derivado.
+Valores originales sin normalizar; anidados como texto JSON. Las claves reservadas,
+incluido el antiguo nombre de columna de archivo, siguen rechazándose con 422 atómico,
+salvo `numDocumentoIdObligado` raíz, obligatorio y fuente del derivado.
 Servicios opcionales ausentes/null son vacíos; tipos incorrectos → 422 sin reemplazar
 el archivo anterior. Procesamiento fuera del event loop; almacenamiento efímero en memoria,
 no compartido entre procesos con `API_WORKERS > 1`.

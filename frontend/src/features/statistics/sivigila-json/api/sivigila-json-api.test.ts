@@ -26,8 +26,8 @@ it("queries and exports consolidated data and clears both regimes at the root", 
   const signal = new AbortController().signal;
   await sivigilaJsonApi.fetchData(signal);
   expect(get).toHaveBeenLastCalledWith("/statistics/administrative/sivigila-json/datos", { signal });
-  await sivigilaJsonApi.download("usuarios", [{ id: "tipoRegimen", type: "text" }, { id: "archivoOrigen", type: "text" }], "xlsx", signal);
-  expect(get).toHaveBeenLastCalledWith("/statistics/administrative/sivigila-json/export?tabla=usuarios&formato=xlsx&columnas=tipoRegimen%3Atext&columnas=archivoOrigen%3Atext", { signal, responseType: "blob" });
+  await sivigilaJsonApi.download("usuarios", [{ id: "tipoRegimen", type: "text" }, { id: "numFactura", type: "text" }], "xlsx", signal);
+  expect(get).toHaveBeenLastCalledWith("/statistics/administrative/sivigila-json/export?tabla=usuarios&formato=xlsx&columnas=tipoRegimen%3Atext&columnas=numFactura%3Atext", { signal, responseType: "blob" });
   await sivigilaJsonApi.clear(signal);
   expect(remove).toHaveBeenCalledWith("/statistics/administrative/sivigila-json", { signal });
 });

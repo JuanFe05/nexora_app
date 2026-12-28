@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { ClearButton } from "@/components/shared/query-actions";
+import { BoxIcon } from "@/icons/box";
 import { PageHeader } from "@/components/shared/page-header";
 import { formatFileSize } from "@/components/shared/file-import";
 import { ExportMenu } from "@/components/shared/data-table";
@@ -54,6 +56,9 @@ export default function SivigilaJsonPage() {
     setRevision((value) => value + 1);
   };
   const current = data;
+  const [tab, setTab] = useState<string | null>(null);
+  const visibleTabs = TABLES.filter(({ id }) => current && current[id].rows.length > 0);
+  const activeTab = visibleTabs.some(({ id }) => id === tab) ? tab : visibleTabs[0]?.id;
   const files = state.status === "ready" ? Object.values(state.files).filter((entry) => entry !== null) : [];
   useEffect(() => {
     if (clearRequest.current) return;
@@ -116,14 +121,15 @@ export default function SivigilaJsonPage() {
   useEffect(() => () => controller?.abort(), [controller]);
   return <div className="min-w-0 space-y-6">
     <PageHeader icon={<PulseIcon />} title="Notificación SIVIGILA JSON" description="Importa los archivos JSON de los regímenes Subsidiado y Contributivo para la notificación SIVIGILA." />
-    <Card className="flex flex-wrap items-center justify-end gap-3"><Button type="button" size="lg" className="min-w-36" disabled={state.status !== "ready" || clearing || !!controller} onClick={() => setController(new AbortController())}>Importar archivos</Button><Button type="button" size="lg" variant="destructive" disabled={state.status !== "ready" || clearing || !!controller} onClick={() => { setClearError(null); setConfirmClear(true); }}>Limpiar todo</Button></Card>
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{TABLES.map(({ id, indicator }) => <Card key={id}><p className="text-sm text-gray-500 dark:text-gray-400">{indicator}</p><p className="text-2xl font-semibold text-gray-800 dark:text-white/90">{current?.totales[id] ?? 0}</p></Card>)}</div>
+    <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Archivos de importación</h2><div className="flex flex-wrap justify-end gap-3"><ClearButton disabled={state.status !== "ready" || clearing || !!controller} onClear={() => { setClearError(null); setConfirmClear(true); }} /><Button type="button" size="lg" className="min-w-36" disabled={state.status !== "ready" || clearing || !!controller} onClick={() => setController(new AbortController())}>Importar archivos</Button></div></Card>
+    {files.length > 0 && current && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[...TABLES.map(({ id, indicator }) => ({ label: indicator, count: current.totales[id] })), { label: "Régimen Subsidiado", count: current.regimenes.subsidiado }, { label: "Régimen Contributivo", count: current.regimenes.contributivo }].map(({ label, count }) => <Card key={label}><p className="text-sm text-gray-500 dark:text-gray-400">{label}</p><p className="text-2xl font-semibold text-gray-800 dark:text-white/90">{count}</p></Card>)}</div>}
     {state.status === "loading" && <p role="status">Consultando archivos importados…</p>}
     {(state.status === "error" || dataError) && <Card><p role="alert">{state.status === "error" ? state.message : dataError}</p><Button variant="outline" onClick={reload}>Reintentar</Button></Card>}
-    {state.status === "ready" && !files.length && <Card><p>No se ha importado ningún archivo.</p></Card>}
+    {state.status === "ready" && !dataError && (!files.length || (current && !visibleTabs.length)) && <Card><div className="flex flex-col items-center justify-center py-12 text-center text-gray-500 dark:text-gray-400"><div className="mb-3 flex size-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800"><BoxIcon aria-hidden="true" className="size-6 text-gray-800 dark:text-white/90" /></div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">{files.length ? "No hay registros procesados." : "No se ha importado ningún archivo."}</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Importa archivos JSON para ver los resultados.</p></div></Card>}
     {files.map((file) => <p key={file.nombre} className="break-all text-sm text-gray-500 dark:text-gray-400">{file.nombre} · {formatFileSize(file.tamano)} · Disponible hasta las {new Date(file.expira_en).toLocaleTimeString("es-CO")}.</p>)}
-    <Tabs defaultValue="transaccion"><TabsList aria-label="Tablas SIVIGILA">{TABLES.map(({ id, title }) => <TabsTrigger key={id} value={id}>{title}</TabsTrigger>)}</TabsList>{TABLES.map(({ id, title }) => <TabsPanel key={id} value={id}>{current ? <ResultsTable key={`${revision}-${id}`} id={id} title={title} table={current[id]} onExpired={reload} /> : files.length > 0 && !dataError ? <p role="status">Procesando datos…</p> : null}</TabsPanel>)}</Tabs>
+    {files.length > 0 && !current && !dataError && <p role="status">Procesando datos…</p>}
+    {current && visibleTabs.length > 0 && <Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className="min-w-0"><TabsList aria-label="Tablas SIVIGILA">{visibleTabs.map(({ id, title }) => <TabsTrigger key={id} value={id}>{title}</TabsTrigger>)}</TabsList>{visibleTabs.map(({ id, title }) => <TabsPanel key={id} value={id} className="space-y-4"><ResultsTable key={`${revision}-${id}`} id={id} title={title} table={current[id]} onExpired={reload} /></TabsPanel>)}</Tabs>}
     {controller && <ImportDialog controller={controller} onClose={() => { controller.abort(); setController(null); }} onFailed={reload} onImported={reload} />}
-    <Dialog open={confirmClear} onOpenChange={(open) => { if (!clearing) setConfirmClear(open); }}><DialogContent showCloseButton={!clearing}><DialogTitle>Limpiar todo</DialogTitle><DialogDescription>Se eliminarán los archivos importados y todos los resultados procesados de ambos regímenes. Esta acción no se puede deshacer.</DialogDescription>{clearError && <p role="alert">{clearError}</p>}<DialogFooter><Button variant="outline" disabled={clearing} onClick={() => setConfirmClear(false)}>Cancelar</Button><Button variant="destructive" disabled={clearing} onClick={() => void clear()}>Limpiar todo</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={confirmClear} onOpenChange={(open) => { if (!clearing) setConfirmClear(open); }}><DialogContent showCloseButton={!clearing}><DialogTitle>Limpiar</DialogTitle><DialogDescription>Se eliminarán los archivos importados y todos los resultados procesados de ambos regímenes. Esta acción no se puede deshacer.</DialogDescription>{clearError && <p role="alert">{clearError}</p>}<DialogFooter><Button variant="outline" disabled={clearing} onClick={() => setConfirmClear(false)}>Cancelar</Button><Button variant="destructive" disabled={clearing} onClick={() => void clear()}>Limpiar</Button></DialogFooter></DialogContent></Dialog>
   </div>;
 }
