@@ -14,6 +14,7 @@ import { sivigilaJsonApi, type ExportBody } from "../api/sivigila-json-api";
 import { ImportDialog } from "../components/import-dialog";
 import { REGIMES, TITLE } from "../regimes";
 import { consolidate, ORDER, TABLES } from "../consolidate";
+import { columnWidthClass } from "../column-width";
 import type { ProcessedFile, ProcessedTable, Regime, TableId } from "../types";
 
 /** Rows are consolidated subsidiado first, then contributivo, so the order is stable. */
@@ -28,7 +29,8 @@ function ResultsTable({ id, title, table, revision }: { id: TableId; title: stri
     key={revision}
     title={title}
     rows={table.rows}
-    columns={table.columns.map((column) => ({ ...column, header: column.label, cell: (row: Record<string, unknown>) => (row[column.id] == null ? "" : String(row[column.id])) }))}
+    singleLine
+    columns={table.columns.map((column) => ({ ...column, header: column.label, className: columnWidthClass(column.label, table.rows.map((row) => row[column.id])), cell: (row: Record<string, unknown>) => (row[column.id] == null ? "" : String(row[column.id])) }))}
     visible={visible}
     onVisibleChange={setVisible}
     exportAction={<ExportMenu columns={table.columns} visibleIds={visible} disabled={!table.rows.length} exportFile={async (columns, format, signal) => {
