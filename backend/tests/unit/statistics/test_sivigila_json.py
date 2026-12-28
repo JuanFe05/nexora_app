@@ -20,7 +20,8 @@ from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     get_container,
 )
 from nexora.statistics.application import sivigila_json
-from nexora.statistics.application.sivigila_json import SivigilaJsonStore
+from nexora.statistics.application.sivigila_json import DuplicateImport, SivigilaJsonStore
+from nexora.statistics.domain.filters import InvalidReportFilter
 from nexora.statistics.presentation.http.v1.sivigila_json_router import (
     PERMISSION,
     create_sivigila_json_router,
@@ -167,3 +168,44 @@ async def test_store_expires_and_bounds_entries() -> None:
     assert store.status("u2")["subsidiado"] is None
     assert store.content("u2", "subsidiado") is None
     await store.aclose()
+
+
+def test_private_payload_and_cross_user_duplicate_scope(http: Any) -> None:
+    client, auth = http
+    owner = auth.user_id
+    payload = document(usuarios=[{"patient": "SYNTHETIC_PRIVATE_SENTINEL"}])
+    first = send(client, "subsidiado", payload)
+    assert first.status_code == 200
+    assert "SYNTHETIC_PRIVATE_SENTINEL" not in first.text
+    assert "SYNTHETIC_PRIVATE_SENTINEL" not in client.get(BASE, headers=AUTH).text
+
+    auth.user_id = uuid4()
+    assert state(client) == EMPTY
+    assert send(client, "contributivo", payload).status_code == 200
+    auth.user_id = owner
+    before = state(client)
+    duplicate = send(client, "contributivo", payload, "renamed.json")
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"detail": "Este archivo ya fue importado en Régimen Subsidiado."}
+    assert state(client) == before
+
+
+async def test_default_store_keeps_sixteen_entries_and_rejections_keep_bytes() -> None:
+    store = SivigilaJsonStore()
+    payload = document("ORIGINAL")
+    try:
+        await store.load("owner", "subsidiado", "original.json", payload)
+        for name, content, error in [
+            ("bad.json", b"{", InvalidReportFilter),
+            ("copy.json", payload, DuplicateImport),
+        ]:
+            with pytest.raises(error):
+                await store.load("owner", "subsidiado", name, content)
+            assert store.content("owner", "subsidiado") == payload
+        for index in range(15):
+            await store.load(f"user-{index}", "subsidiado", "a.json", document(str(index)))
+        assert store.content("owner", "subsidiado") == payload
+        await store.load("seventeenth", "subsidiado", "a.json", document("17"))
+        assert store.content("owner", "subsidiado") is None
+    finally:
+        await store.aclose()
