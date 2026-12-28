@@ -488,54 +488,42 @@ No se leen libros de usuarios en estas pruebas ni se ha reproducido o demostrado
 raíz del fallo de un archivo real reportado. Pendiente comprobar consultas y rendimiento
 contra SQL Server real y memoria con cargas XLSX de producción.
 
-### Notificación SIVIGILA JSON (consolidación)
+### Notificación SIVIGILA JSON (sin estado)
 
 Página: `/estadistica/administrativa/notificacion-sivigila-json`.
 Permiso independiente `statistics.administrative.sivigila_json.view` (401/403).
-API bajo `/api/v1/statistics/administrative/sivigila-json`:
+API bajo `/api/v1/statistics/administrative/sivigila-json`. **El servidor no guarda nada**:
+no hay almacén, TTL, estado ni rutas de consulta o borrado. Cada petición es independiente.
 
-- `GET ""`: estado de ambos regímenes.
-- `POST /{regimen}?nombre=<archivo.json>`: JSON crudo, subsidiado o contributivo;
-  máximo 25 MB, validación existente, duplicado vigente por usuario → 409.
-  TTL de 30 minutos por régimen; reimportar reemplaza solo ese régimen.
-- `GET /datos`: `transaccion`, `usuarios`, `consultas`, `procedimientos`,
-  cada tabla con `columns: [{id, label, type}]` y `rows`. Filas subsidiadas primero
-  y contributivas después; columnas unión en primera aparición. Incluye `totales`
-  por tabla, `regimenes: {subsidiado: n, contributivo: m}` (suma real de filas de las
-  cuatro tablas de cada régimen; 0 si está ausente) y `archivos` con estado
-  (nombre, tamaño, expiración) por régimen, null
-  cuando ausente. Sin importaciones vigentes → 404.
-- `GET /export?tabla=transaccion|usuarios|consultas|procedimientos&formato=csv|xlsx`:
-  exportación consolidada con escritores compartidos. `columnas=id:text` obligatorio,
-  repetible; rechaza desconocidas, duplicadas y otros tipos.
-- `DELETE ""`: limpia ambos regímenes del usuario autenticado, devuelve 204.
+- `POST /procesar?regimen=subsidiado|contributivo&nombre=<archivo.json>`: JSON crudo,
+  máximo 25 MB (413). Valida (JSON estricto UTF-8/BOM, `numDocumentoIdObligado`,
+  `numFactura`, `usuarios` no vacío, tipos de servicios, claves reservadas → 422 sin resultado
+  parcial) y devuelve `{regimen, nombre, tamano, num_factura, num_documento_id_obligado,
+  total_usuarios, tablas}`, con `tablas` = `transaccion`, `usuarios`, `consultas`,
+  `procedimientos`, cada una `{columns: [{id, label, type}], rows}`.
+- `POST /exportar`: cuerpo JSON `{tabla, formato: csv|xlsx, columnas: [{id, type: "text"}],
+  filas: [...]}`. Las filas vienen del cliente; el servidor solo las escribe con los escritores
+  compartidos. Rechaza columnas desconocidas, duplicadas, tipos distintos de `text` y más de
+  200 000 filas (422). Valores originales sin alteración (texto, números y nulos).
 
-Datos privados por usuario; `Cache-Control: no-store`. No hay columna de archivo de origen:
-se conserva el nombre del archivo únicamente en el estado de importación.
 Las columnas originales del JSON aparecen primero, en orden de origen. En Consultas y
 Procedimientos siguen las asociaciones `numFactura`, `usuario_consecutivo` y
-`usuario_tipoDocumentoIdentificacion`, luego los derivados en este orden exacto:
+`usuario_tipoDocumentoIdentificacion`, y luego los derivados en este orden exacto:
 `numDocumentoUsuario`, `numDocumentoIdObligado`, `diaAtencion`, `mesAtencion`,
 `tipoRegimen`, `CUPS_ID_DIA_MES`. Transacción y Usuarios solo añaden `tipoRegimen`
-(Subsidiado/Contributivo), al final. La unión consolidada conserva la primera aparición
-entre regímenes, subsidiado primero; la exportación conserva el orden solicitado de columnas.
-Los contadores de régimen se recalculan desde las filas vigentes tras reemplazo,
-limpieza o expiración. Solo Consultas y Procedimientos
-añaden `numDocumentoUsuario` del padre (nunca del servicio), `numDocumentoIdObligado` raíz,
-`diaAtencion` de dos dígitos y `mesAtencion` en mayúsculas usando Facturación.
-`CUPS_ID_DIA_MES` concatena sin separador código de consulta/procedimiento, documento
-del padre, día y mes. Conserva `usuario_consecutivo` y
-`usuario_tipoDocumentoIdentificacion`; reemplaza `usuario_numDocumentoIdentificacion`.
-Fecha inválida/ausente deja día y mes vacíos; componentes ausentes concatenan vacío.
+(Subsidiado/Contributivo), al final. No existe columna de archivo de origen.
 
-Valores originales sin normalizar; anidados como texto JSON. Las claves reservadas,
-incluido el antiguo nombre de columna de archivo, siguen rechazándose con 422 atómico,
-salvo `numDocumentoIdObligado` raíz, obligatorio y fuente del derivado.
-Servicios opcionales ausentes/null son vacíos; tipos incorrectos → 422 sin reemplazar
-el archivo anterior. Procesamiento fuera del event loop; almacenamiento efímero en memoria,
-no compartido entre procesos con `API_WORKERS > 1`.
-Pestañas únicas, contadores y confirmación de «Limpiar todo» se integran en T2; la API
-soporta paginación local, scroll horizontal, columnas visibles y exportación.
+Solo Consultas y Procedimientos añaden `numDocumentoUsuario` del padre (nunca del servicio),
+`numDocumentoIdObligado` raíz, `diaAtencion` de dos dígitos y `mesAtencion` en mayúsculas
+(Facturación). `CUPS_ID_DIA_MES` concatena sin separador código, documento del padre, día y mes.
+Fecha inválida o ausente deja día y mes vacíos.
+
+Valores originales sin normalizar; anidados como texto JSON. Servicios opcionales
+ausentes o null son vacíos. Procesamiento fuera del event loop. Cache-Control: no-store.
+
+La persistencia en navegador y la consolidación de ambos regímenes, los contadores, la
+deduplicación por contenido (SHA-256) y el borrado al salir o recargar son responsabilidad de la
+página, no del servidor.
 
 ### Notificación SIVIGILA
 

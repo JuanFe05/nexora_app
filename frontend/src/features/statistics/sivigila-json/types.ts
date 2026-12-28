@@ -1,17 +1,19 @@
 export type Regime = "subsidiado" | "contributivo";
 
-export type ImportedFile = {
-  nombre: string;
-  tamano: number;
-  num_documento_id_obligado: string;
-  num_factura: string;
-  total_usuarios: number;
-  importado_en: string;
-  expira_en: string;
+export type TableId = "transaccion" | "usuarios" | "consultas" | "procedimientos";
+
+export type ProcessedTable = {
+  columns: { id: string; label: string; type: "text" }[];
+  rows: Record<string, unknown>[];
 };
 
-export type ImportStatus = Record<Regime, ImportedFile | null>;
-
-export type TableId = "transaccion" | "usuarios" | "consultas" | "procedimientos";
-export type ProcessedTable = { columns: { id: string; label: string; type: "text" }[]; rows: Record<string, unknown>[] };
-export type ProcessedData = Record<TableId, ProcessedTable> & { totales: Record<TableId, number>; archivos: ImportStatus; regimenes: Record<Regime, number> };
+/** Result of processing one JSON file. Lives only in the page's memory; the server keeps nothing. */
+export type ProcessedFile = {
+  regimen: Regime;
+  nombre: string;
+  tamano: number;
+  num_factura: string;
+  num_documento_id_obligado: string;
+  total_usuarios: number;
+  tablas: Record<TableId, ProcessedTable>;
+};

@@ -1,12 +1,18 @@
 import { env } from "@/config/env";
 import { createHttpClient, httpClient } from "@/lib/http/http-client";
-import type { ExportColumn, ExportFormat } from "@/lib/table-export";
-import type { ImportedFile, ImportStatus, Regime, ProcessedData, TableId } from "../types";
+import type { ProcessedFile, Regime, TableId } from "../types";
 
 const PATH = "/statistics/administrative/sivigila-json";
 
-/** Raw JSON body (no multipart), keeping the shared client's auth, refresh and error handling. */
-async function upload(regime: Regime, file: File, signal?: AbortSignal) {
+export type ExportBody = {
+  tabla: TableId;
+  formato: "csv" | "xlsx";
+  columnas: { id: string; type: "text" }[];
+  filas: Record<string, string | number | boolean | null>[];
+};
+
+/** Raw JSON body (no multipart). The server processes it and keeps nothing. */
+async function procesar(regime: Regime, file: File, signal?: AbortSignal) {
   const [{ authSession }, { tokenStore }] = await Promise.all([
     import("@/features/auth/session/session"),
     import("@/features/auth/session/token-store"),
@@ -24,17 +30,12 @@ async function upload(regime: Regime, file: File, signal?: AbortSignal) {
       return globalThis.fetch(url, { ...init, headers, body: file });
     },
   });
-  return client.post<ImportedFile>(`${PATH}/${regime}?${new URLSearchParams({ nombre: file.name })}`, { signal });
+  const query = new URLSearchParams({ regimen: regime, nombre: file.name });
+  return client.post<ProcessedFile>(`${PATH}/procesar?${query}`, { signal });
 }
 
 export const sivigilaJsonApi = {
-  fetchStatus: (signal?: AbortSignal) => httpClient.get<ImportStatus>(PATH, { signal }),
-  fetchData: (signal?: AbortSignal) => httpClient.get<ProcessedData>(`${PATH}/datos`, { signal }),
-  clear: (signal?: AbortSignal) => httpClient.delete<void>(PATH, { signal }),
-  download: (table: TableId, columns: readonly ExportColumn[], format: ExportFormat, signal: AbortSignal) => {
-    const params = new URLSearchParams({ tabla: table, formato: format });
-    for (const column of columns) params.append("columnas", `${column.id}:${column.type}`);
-    return httpClient.get<Blob>(`${PATH}/export?${params}`, { signal, responseType: "blob" });
-  },
-  upload,
+  procesar,
+  exportar: (body: ExportBody, signal: AbortSignal) =>
+    httpClient.post<Blob>(`${PATH}/exportar`, { body, responseType: "blob", signal }),
 };

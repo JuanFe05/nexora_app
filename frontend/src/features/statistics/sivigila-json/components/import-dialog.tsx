@@ -5,7 +5,8 @@ import { DocumentTextIcon } from "@/icons";
 import { ApiError } from "@/lib/http/api-error";
 import { sivigilaJsonApi } from "../api/sivigila-json-api";
 import { REGIMES } from "../regimes";
-import type { ImportedFile, Regime } from "../types";
+import type { ProcessedFile, Regime } from "../types";
+import { sha256Hex } from "../sha256";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const slots: FileImportSlot[] = REGIMES.map(({ id, title }) => ({
@@ -35,9 +36,11 @@ async function validateContent(file: File): Promise<string | null> {
 }
 
 /** Each file owns its outcome; imported files are never sent again. */
-export function ImportDialog({ controller, onClose, onImported, onFailed }: {
+export function ImportDialog({ controller, onClose, onImported, duplicateOf }: {
   controller: AbortController; onClose: () => void;
-  onImported: (regime: Regime, file: ImportedFile) => void; onFailed: () => void;
+  onImported: (regime: Regime, file: ProcessedFile, digest: string) => void;
+  /** Title of the other regime already holding this content, or null. */
+  duplicateOf: (regime: Regime, digest: string) => string | null;
 }) {
   const files = useFileImport({ slots, validateContent, showValidating: true });
   const notifyError = useNotifyError();
@@ -47,9 +50,15 @@ export function ImportDialog({ controller, onClose, onImported, onFailed }: {
     const { signal } = controller;
     const regime = item.slotId as Regime;
     try {
-      const result = await sivigilaJsonApi.upload(regime, item.file, signal);
+      const digest = await sha256Hex(item.file);
+      const other = duplicateOf(regime, digest);
+      if (other) {
+        files.patch(item.id, { status: "failed", message: `Este archivo ya fue importado en ${other}.` });
+        return false;
+      }
+      const result = await sivigilaJsonApi.procesar(regime, item.file, signal);
       if (!signal.aborted) {
-        onImported(regime, result);
+        onImported(regime, result, digest);
         files.patch(item.id, { status: "success", message: `Factura ${result.num_factura}: ${result.total_usuarios} usuarios.` });
       }
       return true;
@@ -70,11 +79,7 @@ export function ImportDialog({ controller, onClose, onImported, onFailed }: {
     const results = await Promise.all(targets.map(process));
     if (controller.signal.aborted) return;
     setPending(false);
-    if (!results.every(Boolean)) {
-      // The server may hold something this view doesn't (for example a lost response).
-      onFailed();
-      return;
-    }
+    if (!results.every(Boolean)) return;
     // A file left in error in the other card keeps the modal open.
     if (files.items.every((item) => item.status !== "failed" || targets.some((target) => target.id === item.id))) onClose();
   }
