@@ -17,9 +17,9 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
-    # ANNAR, Ser Laboral y SIVIGILA JSON usan cuerpos crudos de hasta 25 MiB, igual que FastAPI.
+    # ANNAR, Ser Laboral y SIVIGILA JSON (procesar/exportar) usan cuerpos de hasta 25 MiB, igual que FastAPI.
     # La excepción y el 413 JSON quedan limitados a estos endpoints.
-    location ~ ^/api(/v[0-9]+)?/statistics/administrative/(lab-consumption/(ser-laboral|annar-lab)|sivigila-json/(subsidiado|contributivo))/?$ {
+    location ~ ^/api(/v[0-9]+)?/statistics/administrative/(lab-consumption/(ser-laboral|annar-lab)|sivigila-json/(procesar|exportar))/?$ {
         client_max_body_size 25m;
         error_page 413 = @lab_consumption_upload_too_large;
         proxy_pass ${API_UPSTREAM};
