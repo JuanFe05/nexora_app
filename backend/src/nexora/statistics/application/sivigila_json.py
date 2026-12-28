@@ -48,12 +48,51 @@ def inspect_document(content: bytes) -> dict[str, Any]:
     }
 
 
+def flatten_document(data: dict[str, Any], regime: str) -> dict[str, Any]:
+    """Aplana sin normalizar valores ni calcular campos derivados."""
+    def row(values: dict[str, Any]) -> dict[str, Any]:
+        return {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list))
+                else value for key, value in values.items()}
+
+    rows: dict[str, list[dict[str, Any]]] = {
+        "transaccion": [row({"regimen": regime, **{k: v for k, v in data.items()
+                                                 if k != "usuarios"}})],
+        "usuarios": [], "consultas": [], "procedimientos": [],
+    }
+    for user in data["usuarios"]:
+        rows["usuarios"].append(row({"regimen": regime, **{k: v for k, v in user.items()
+                                                          if k != "servicios"}}))
+        services = user.get("servicios")
+        if services is None:
+            continue
+        if not isinstance(services, dict):
+            raise InvalidReportFilter("El campo «servicios» debe ser un objeto.")
+        for table in ("consultas", "procedimientos"):
+            items = services.get(table)
+            if items is None:
+                continue
+            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+                raise InvalidReportFilter(f"El campo «{table}» debe ser una lista de objetos.")
+            for item in items:
+                rows[table].append(row({
+                    "regimen": regime, "numFactura": data["numFactura"],
+                    "usuario_consecutivo": user.get("consecutivo"),
+                    "usuario_tipoDocumentoIdentificacion": user.get("tipoDocumentoIdentificacion"),
+                    "usuario_numDocumentoIdentificacion": user.get("numDocumentoIdentificacion"),
+                    **item,
+                }))
+    return {table: {"columns": [{"id": key, "label": key, "type": "text"}
+                                for key in dict.fromkeys(k for item in items for k in item)],
+                    "rows": items} for table, items in rows.items()}
+
+
 @dataclass(frozen=True)
 class _Entry:
     content: bytes
     digest: str
     status: dict[str, Any]
     timer: asyncio.TimerHandle
+    tables: dict[str, Any]
 
 
 class SivigilaJsonStore:
@@ -67,9 +106,12 @@ class SivigilaJsonStore:
     async def load(self, user: str, regime: str, name: str, content: bytes) -> dict[str, Any]:
         if not name.lower().endswith(".json"):
             raise InvalidReportFilter("Solo se admiten archivos .json.")
-        summary, digest = await asyncio.to_thread(
-            lambda: (inspect_document(content), hashlib.sha256(content).hexdigest())
-        )
+        def process() -> tuple[dict[str, Any], str, dict[str, Any]]:
+            summary = inspect_document(content)
+            tables = flatten_document(json.loads(content.decode("utf-8-sig")), regime)
+            return summary, hashlib.sha256(content).hexdigest(), tables
+
+        summary, digest, tables = await asyncio.to_thread(process)
         # Sin await desde aquí: la comprobación de duplicado y la publicación son atómicas.
         for (owner, other), entry in self._entries.items():
             if owner == user and entry.digest == digest:
@@ -87,7 +129,7 @@ class SivigilaJsonStore:
         while len(self._entries) >= self._max_entries:
             self._remove(next(iter(self._entries)))
         timer = asyncio.get_running_loop().call_later(self._ttl, self._remove, key)
-        self._entries[key] = _Entry(content, digest, status, timer)
+        self._entries[key] = _Entry(content, digest, status, timer, tables)
         return status
 
     def status(self, user: str) -> dict[str, dict[str, Any] | None]:
@@ -95,6 +137,10 @@ class SivigilaJsonStore:
             regime: entry.status if (entry := self._entries.get((user, regime))) else None
             for regime in REGIMES
         }
+
+    def data(self, user: str, regime: str) -> dict[str, Any] | None:
+        entry = self._entries.get((user, regime))
+        return entry.tables if entry else None
 
     def content(self, user: str, regime: str) -> bytes | None:
         """Archivo conservado para la siguiente fase."""

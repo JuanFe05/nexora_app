@@ -11,3 +11,7 @@ export type ImportedFile = {
 };
 
 export type ImportStatus = Record<Regime, ImportedFile | null>;
+
+export type TableId = "transaccion" | "usuarios" | "consultas" | "procedimientos";
+export type ProcessedTable = { columns: { id: string; label: string; type: "text" }[]; rows: Record<string, unknown>[] };
+export type ProcessedData = Record<TableId, ProcessedTable>;

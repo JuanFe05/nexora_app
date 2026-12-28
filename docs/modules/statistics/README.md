@@ -488,7 +488,7 @@ No se leen libros de usuarios en estas pruebas ni se ha reproducido o demostrado
 raíz del fallo de un archivo real reportado. Pendiente comprobar consultas y rendimiento
 contra SQL Server real y memoria con cargas XLSX de producción.
 
-### Notificación SIVIGILA JSON (importación)
+### Notificación SIVIGILA JSON (procesamiento y tablas)
 
 Página: `/estadistica/administrativa/notificacion-sivigila-json`, en Gestión Administrativa,
 inmediatamente debajo de Notificación SIVIGILA. Permiso independiente:
@@ -505,7 +505,21 @@ inmediatamente debajo de Notificación SIVIGILA. Permiso independiente:
   reiniciar y no se comparte entre procesos con **`API_WORKERS > 1`**.
 - El modal reutilizado de Consumo de Laboratorio permite importar uno o ambos regímenes
   con estados independientes y reintentar el fallido sin reenviar el importado. La página
-  actualiza el estado sin recargar; esta fase no incluye pestañas ni transformaciones.
+  actualiza los datos sin recargar. Selector de régimen siempre disponible, cuatro indicadores
+  y pestañas Transacción, Usuarios, Consultas y Procedimientos; tablas con diez filas iniciales,
+  paginación, scroll horizontal, columnas visibles y exportación de todos los registros.
+- La carga procesa fuera del event loop y conserva cuatro tablas con columnas en orden de
+  primera aparición. No normaliza valores ni calcula derivados. Valores anidados se conservan
+  como texto JSON; identificaciones y códigos conservan ceros iniciales. Los servicios llevan
+  `regimen`, `numFactura` y asociación `usuario_*`, sin reemplazar los campos del servicio.
+- `servicios` ausente/null y consultas/procedimientos ausentes/null son vacíos; tipos erróneos
+  devuelven 422 sin reemplazar el archivo anterior. Otros tipos de servicios se ignoran.
+- `GET /{regimen}/datos` devuelve `{transaccion, usuarios, consultas, procedimientos}`,
+  cada tabla con `columns: [{id, label, type}]` y `rows`. Sin importación vigente: 404.
+- `GET /{regimen}/export?tabla=transaccion|usuarios|consultas|procedimientos&formato=csv|xlsx`
+  usa los escritores compartidos y `columnas=id:text` repetible; rechaza columnas desconocidas,
+  duplicadas y otros tipos. Datos y exportación requieren el mismo permiso, son privados por
+  usuario y llevan `Cache-Control: no-store`. Al expirar o recibir 404 se vuelve al estado vacío.
 
 ### Notificación SIVIGILA
 
