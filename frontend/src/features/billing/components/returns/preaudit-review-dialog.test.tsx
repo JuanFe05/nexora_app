@@ -155,7 +155,7 @@ it("has only the four ordered cards and responsive layout", async () => {
  expect(screen.queryByLabelText("Observaciones de la decisión")).toBeNull();
  expect(screen.getByText("Consulta y gestión de la devolución")).toBeVisible();
  expect(screen.getByText("Información del creador").closest("section")?.parentElement).toHaveClass("grid", "md:grid-cols-2");
- expect(screen.getByText("Información del registro").closest("section")?.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+ expect(screen.getByText("Información del registro").closest("section")?.querySelector("dl")).toHaveClass("xl:grid-cols-4");
  const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
  for (const name of ["Aprobar devolución", "Cancelar devolución"]) {
  const b=within(footer).getByRole("button",{name}); expect(b).toHaveClass("h-(--control-height)"); expect(b.querySelector("svg")).not.toBeNull();

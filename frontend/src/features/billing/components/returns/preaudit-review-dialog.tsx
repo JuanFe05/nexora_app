@@ -17,7 +17,8 @@ import { SourceStatusBadge } from "../../status-badges";
 import { useReturnDetail } from "./use-return-detail";
 import { ReturnReasonsPicker } from "./auxiliar-create-dialog";
 import { ReturnDialogShell } from "./return-dialog-shell";
-import { RecordInfoGrid, ReturnDialogSection as Section } from "./return-dialog-presentation";
+import { RecordCardGrid } from "./record-card-grid";
+import { ReturnDialogSection as Section } from "./return-dialog-presentation";
 
 
 const actions = { edit: "Guardar cambios", approve: "Aprobar devolución", cancel: "Cancelar devolución" };
@@ -81,14 +82,14 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
     {detail && <>
       {detail.es_propia && <InlineAlert variant="info">No puedes gestionar una devolución que creaste</InlineAlert>}
       {detail.bloqueada_para_creador && <InlineAlert variant="info">La devolución quedó bloqueada: la revisión corresponde a otro auxiliar.</InlineAlert>}
-      <Section title="Información del registro"><RecordInfoGrid items={[
+      <RecordCardGrid title="Información del registro" items={[
         ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
         ["Documento de identificación", detail.numero_documento],
         ["Estado de origen", detail.estado_origen ? <SourceStatusBadge value={detail.estado_origen} /> : null],
         ["Número de admisión o transacción", detail.numero], ["Empresa / EPS", detail.empresa],
         ["Fecha del registro", formatDateTime(detail.fecha_creacion)], ["Paciente", detail.paciente],
         ["Número de factura", detail.numero_factura ?? "Sin factura"], ["Asesor asignado", detail.asignado_a],
-      ]} /></Section>
+      ]} />
       <div className={`grid min-w-0 grid-cols-1 gap-4${canSeeCreator ? " md:grid-cols-2" : ""}`}>
         {canSeeCreator && <Section title="Información del creador">
           <div className="flex items-start gap-2"><UserRound aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Usuario que realizó la devolución</p><p className="font-medium">{detail.creada_por || "—"}</p></div></div>

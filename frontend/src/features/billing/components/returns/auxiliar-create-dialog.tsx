@@ -213,11 +213,11 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
             {notFound && <InlineAlert variant="warning">No se encontró el registro indicado.</InlineAlert>}
             {error && <InlineAlert variant="error">{error}</InlineAlert>}
             </div>
-            {record ? <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-800"><h4 className="text-sm font-semibold">Información del registro</h4><RecordInfoGrid items={info} /></div> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
+            {record ? <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-800"><h4 className="text-sm font-semibold">Información del registro</h4><RecordInfoGrid items={info} columns={3} /></div> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
           </section>}
               {editId && <section aria-labelledby="return-step-2" className={GROUP}>
                 <h3 id="return-step-2" className="text-sm font-semibold text-gray-800 dark:text-white/90">Información del registro</h3>
-                {(editId ? detail : record) ? <RecordInfoGrid items={editId ? editInfo : info} /> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
+                {(editId ? detail : record) ? <RecordInfoGrid items={editId ? editInfo : info} columns={3} /> : <p className="text-sm text-gray-500">Primero consulte una admisión o transacción para ver su información.</p>}
                 {editId && detail && (detail.puede_reasignar
                   ? <AdvisorSelect advisors={advisors} value={assignee} disabled={draftDisabled} onChange={setAssignee} />
                   : null)}

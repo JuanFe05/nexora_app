@@ -76,7 +76,7 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   expect(content).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
   expect(content.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
   expect(Array.from(content.querySelectorAll("h3"), node => node.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro", "Trazabilidad del proceso"]);
-  expect(content.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+  expect(content.querySelector("dl")).toHaveClass("xl:grid-cols-4");
   expect(dialog.getByRole("heading", { name: "Información del creador" }).closest("section")?.parentElement).toHaveClass("md:grid-cols-2");
   expect(dialog.getByText("Documento ilegible")).toHaveClass("bg-amber-50", "text-amber-700");
   expect(dialog.getByText("Sin factura")).toBeVisible();
@@ -107,7 +107,7 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   expect(historyDialog.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
   for (const article of history.getAllByRole("article")) {
     expect(Array.from(article.querySelectorAll("section h3"), h=>h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
-    expect(article.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+    expect(article.querySelector("dl")).toHaveClass("xl:grid-cols-4");
     expect(within(article).getByText("Estado final:", {exact:false})).toBeVisible();
     expect(within(article).getByText("Resultado de revisión:", {exact:false})).toBeVisible();
   }
@@ -652,7 +652,7 @@ it("masks creator in detailed list, detail, record information and history while
  expect(history.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
  for (const article of within(history).getAllByRole("article")) {
  expect(within(article).getAllByRole("heading", {level:3}).map(h=>h.textContent)).toEqual([expect.stringMatching(/^Ciclo/), "Información del registro", "Motivos de devolución", "Observaciones del registro"]);
- expect(article.querySelector("dl")).toHaveClass("lg:grid-cols-3");
+ expect(article.querySelector("dl")).toHaveClass("xl:grid-cols-4");
  }
  expect(within(history).queryByText("Usuario que realizó la devolución")).toBeNull();
  const back = within(history.querySelector('[data-slot="dialog-footer"]') as HTMLElement).getByRole("button", {name:"Volver al detalle"});

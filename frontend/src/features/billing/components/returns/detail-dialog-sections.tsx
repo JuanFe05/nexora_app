@@ -5,7 +5,8 @@ import type { ReturnDetail } from "../../return-types";
 import { formatDateTime } from "../../format-datetime";
 import { ReasonBadges } from "./return-detail-body";
 import { ReturnStatusBadge } from "./return-status-badge";
-import { RecordInfoGrid, ReturnDialogSection as Section, type InfoItem } from "./return-dialog-presentation";
+import { RecordCardGrid } from "./record-card-grid";
+import { ReturnDialogSection as Section, type InfoItem } from "./return-dialog-presentation";
 
 /** Shared read-only record, creator, reasons and observation cards for detail and history. */
 export function DetailDialogSections({ detail }: { detail: ReturnDetail }) {
@@ -20,7 +21,7 @@ export function DetailDialogSections({ detail }: { detail: ReturnDetail }) {
     ["Fecha de devolución", date], ["Estado de devolución", <ReturnStatusBadge status={detail.estado} />],
   ];
   return <>
-    <Section title="Información del registro"><RecordInfoGrid items={items.map(([label, value]) => [label, value || "Sin información"])} /></Section>
+    <RecordCardGrid title="Información del registro" items={items.map(([label, value]) => [label, value || "Sin información"])} />
     <div className={`grid min-w-0 grid-cols-1 gap-4${canSeeCreator ? " md:grid-cols-2" : ""}`}>
       {canSeeCreator && <Section title="Información del creador">
         <div className="flex items-start gap-2"><UserRound aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Usuario que realizó la devolución</p><p className="font-medium">{detail.creada_por || "Sin información"}</p></div></div>
