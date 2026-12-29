@@ -11,7 +11,7 @@ from nexora.statistics.domain.general_billing import month_name, normalize_text,
 
 PROVIDERS = {
     "FLORIDA-CRA 19 # 10-32": "762750239501",
-    "SEDE 3 CRA 19 # 10-52": "762750239501",
+    "SEDE 3 CRA 19 # 10-52": "762750239506",
     "MIRANDA-CL 10 # 7-31": "194550801701",
     "CORINTO-CL 7 # 7 -79": "192120801702",
 }

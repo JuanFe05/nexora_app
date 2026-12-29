@@ -44,7 +44,7 @@ def test_all_four_parts_required(changes: dict[str, Any]) -> None:
     ([SITE, " florida-cra  19 # 10-32 "], "actualizado", "762750239501"),
     ([SITE, "MIRANDA-CL 10 # 7-31"], "ambiguo", None),
     (["UNMAPPED"], "sede_no_configurada", None),
-    (["SEDE 3 CRA 19 # 10-52"], "actualizado", "762750239501"),
+    (["SEDE 3 CRA 19 # 10-52"], "actualizado", "762750239506"),
     (["MIRANDA-CL 10 # 7-31"], "actualizado", "194550801701"),
     (["CORINTO-CL 7 # 7 -79"], "actualizado", "192120801702"),
 ])
