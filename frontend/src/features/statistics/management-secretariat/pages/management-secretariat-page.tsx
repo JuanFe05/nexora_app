@@ -225,7 +225,7 @@ export default function ManagementSecretariatPage() {
         }
       />
       {(facturasAvailable || serReady) && (
-        <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
+        <Card size="sm" role="region" aria-label="Exportación de datos unidos" className="flex-row flex-wrap items-center justify-end gap-3">
           <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Ser Laboral en un solo archivo.</p>
           <ExportMenu
             key={serLaboral?.ser_laboral_id}
@@ -235,7 +235,7 @@ export default function ManagementSecretariatPage() {
             disabled={!facturasReady || !serReady || uploading || facturasSummary.total + (serLaboral?.total ?? 0) === 0}
             exportFile={exportUnified}
           />
-        </section>
+        </Card>
       )}
       <Card>
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>

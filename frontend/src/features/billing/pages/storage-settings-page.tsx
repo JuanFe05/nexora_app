@@ -45,7 +45,7 @@ const toDraft = (config: StorageConfig): StorageInput => ({
   carpeta_correcciones: config.carpeta_correcciones,
 });
 
-const CARD_CLASS = "flex min-w-0 flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-white/[0.03]";
+const CARD_CLASS = "flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-white/[0.03]";
 const ICON_CLASS = "flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400";
 const PREVIEW_CLASS = "max-h-48 overflow-auto rounded-xl bg-gray-50 p-3 font-mono text-xs text-gray-700 dark:bg-white/3 dark:text-gray-300";
 

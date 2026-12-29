@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/page-header";
-import { Card } from "@/components/ui/card";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { PulseIcon } from "@/icons";
 import { ReportFilters } from "../../shared/report-filters";
@@ -78,10 +78,7 @@ export default function SivigilaPage() {
       <PageHeader icon={<PulseIcon />} title="Notificación SIVIGILA" description="Procesa las atenciones del período y clasifica los eventos IRA, EDA, Dengue, Varicela y Exposición Rábica." />
       <ReportFilters idPrefix="sivigila" api={sivigilaApi} consulting={consulting} hasResults={Boolean(applied)} onConsult={(filters) => setApplied((current) => ({ filters, revision: (current?.revision ?? 0) + 1 }))} onClear={() => setApplied(null)} />
       {applied ? <SivigilaResults key={applied.revision} filters={applied.filters} onLoadingChange={setConsulting} /> : (
-        <Card>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p>
-        </Card>
+        <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />
       )}
     </div>
   );

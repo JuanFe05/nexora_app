@@ -29,13 +29,13 @@ export default function UsersPage() {
   const [access, setAccess] = useState<User | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
   const toast = useToast();
-  return <div className="space-y-6">
+  return <div className="min-w-0 space-y-6">
     <PageHeader icon={<UsersIcon />} title="Administración de usuarios" description="Gestiona las cuentas, los estados y los roles de acceso." />
     <DataTable title="Usuarios" columns={userColumns} rows={query.items} getRowId={user => user.id}
       loading={query.loading} error={query.error ? { message: userError(query.error).message, onRetry: query.reload } : null}
       total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize}
       search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar usuarios"
-      headerAction={permissions.create ? <Button type="button" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
+      headerAction={permissions.create ? <Button type="button" size="lg" onClick={() => { setEditor({ user: null }); }}><PlusIcon aria-hidden="true" />Nuevo usuario</Button> : undefined}
       emptyState={{ title: "No hay usuarios", description: "Crea el primer usuario para comenzar." }}
       rowActions={user => <div className="flex items-center gap-2">
         {canEdit && <ActionIconButton label={`Editar ${user.nombre_usuario}`} tooltip="Editar usuario" onClick={() => setEditor({ user })}><Pencil aria-hidden="true" /></ActionIconButton>}

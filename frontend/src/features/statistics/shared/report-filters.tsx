@@ -12,13 +12,17 @@ export type CatalogApi = Pick<ReturnType<typeof createReportApi>, "fetchSites" |
 /** One short, uniform message for every filter catalog; the retry icon sits beside it. */
 const CATALOG_ERROR = "Error al cargar opciones";
 
-export function ReportFilters({ idPrefix, api, productLineFilter = true, consulting, hasResults, beforeConsult, onConsult, onClear }: {
+export function ReportFilters({ idPrefix, api, productLineFilter = true, consulting, hasResults, beforeConsult, consultDisabled = false, requireDates = false, onConsult, onClear }: {
   idPrefix: string;
   api: CatalogApi;
   productLineFilter?: boolean;
   consulting: boolean;
   hasResults: boolean;
   beforeConsult?: ReactNode;
+  /** Blocks Consultar while the page lacks a precondition (for example, imported files). */
+  consultDisabled?: boolean;
+  /** Disables Consultar until both dates are chosen; the errors still appear when submitting. */
+  requireDates?: boolean;
   onConsult: (filters: Filters) => void;
   onClear: () => void;
 }) {
@@ -44,7 +48,7 @@ export function ReportFilters({ idPrefix, api, productLineFilter = true, consult
       endDate: !endDate ? "La fecha final es obligatoria." : undefined,
     };
     setErrors(nextErrors);
-    if (nextErrors.startDate || nextErrors.endDate || catalogsUnavailable || consulting) return;
+    if (nextErrors.startDate || nextErrors.endDate || catalogsUnavailable || consulting || consultDisabled) return;
     onConsult({ startDate, endDate, sites: restrictedIds(selectedSites, sites.items), companies: restrictedIds(selectedCompanies, companies.items), productLines: productLineFilter ? restrictedIds(selectedProductLines, productLines.items) : [] });
   }
   function clear() {
@@ -70,7 +74,7 @@ export function ReportFilters({ idPrefix, api, productLineFilter = true, consult
         <div className="flex flex-wrap justify-end gap-3">
           <ClearButton onClear={clear} disabled={nothingToClear} />
           {beforeConsult}
-          <ConsultButton className="min-w-36" disabled={catalogsUnavailable} busy={consulting} busyLabel="Consultando…" />
+          <ConsultButton className="min-w-36" disabled={catalogsUnavailable || consultDisabled || (requireDates && (!startDate || !endDate))} busy={consulting} busyLabel="Consultando…" />
         </div>
       </form>
     </Card>

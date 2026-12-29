@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner } from "@/components/ui/spinner";
@@ -98,10 +99,10 @@ export function AnalysisTab({ report, showHeader = true }: { report: SivigilaRep
         <p className="text-sm font-semibold tracking-wider text-brand-600 dark:text-brand-400">{report.subtitulo}</p>
       </Card>
       {report.advertencias.length > 0 && (
-        <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400">
+        <InlineAlert variant="warning" role="status">
           <p className="font-medium">Validaciones del procesamiento</p>
           <ul className="mt-1 list-disc pl-5">{report.advertencias.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-        </div>
+        </InlineAlert>
       )}
       <AnalysisTableView id="sivigila-ira" table={report.ira} />
       <AnalysisTableView id="sivigila-eda" table={report.eda} totalRowIndexes={[report.eda.filas.length - 1]} />

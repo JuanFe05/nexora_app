@@ -32,7 +32,7 @@ export default function PermissionsPage() {
   const toast = useToast();
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader icon={<KeyIcon />} title="Administración de permisos" description="Consulta y mantén el catálogo de permisos del sistema." />
       <DataTable title="Permisos" columns={columns} rows={list.items}
         getRowId={row => row.id} loading={list.loading}
@@ -40,7 +40,7 @@ export default function PermissionsPage() {
         total={list.total} page={list.page} pageSize={list.pageSize}
         onPageChange={list.setPage} onPageSizeChange={list.setPageSize} search={list.search}
         onSearchChange={value => list.setSearch(value.slice(0, 100))} searchPlaceholder="Buscar por código, nombre o módulo"
-        headerAction={canCreate ? <Button onClick={() => { setForm({}); }}><PlusIcon aria-hidden="true" />Nuevo permiso</Button> : undefined}
+        headerAction={canCreate ? <Button size="lg" onClick={() => { setForm({}); }}><PlusIcon aria-hidden="true" />Nuevo permiso</Button> : undefined}
         rowActions={canUpdate || canDelete ? row => <>
           {canUpdate && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar permiso ${row.nombre}`} onClick={() => { setForm({ permission: row }); }} />}
           {canDelete && <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar permiso ${row.nombre}`} onClick={() => { setDeleting(row); }} />}

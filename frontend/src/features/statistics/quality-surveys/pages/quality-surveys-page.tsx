@@ -3,7 +3,7 @@ import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { DEFAULT_PAGE_SIZE, ColumnVisibilityMenu, DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown";
 import { Spinner } from "@/components/ui/spinner";
 import { CheckIcon, ChevronDownIcon } from "@/icons";
@@ -121,7 +121,7 @@ export default function QualitySurveysPage() {
     <div className="min-w-0 space-y-6">
       <PageHeader icon={<CheckIcon />} title="Encuestas de Calidad" description="Consulta y exporta los registros de Facturas Detalladas y Admisiones en un mismo período." />
       <ReportFilters idPrefix="quality-surveys" api={qualitySurveysApi} productLineFilter={false} consulting={consulting} hasResults={Boolean(applied)} onConsult={consult} onClear={() => { setApplied(null); setState({ status: "idle" }); }} />
-      {state.status === "idle" && <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2><p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p></Card>}
+      {state.status === "idle" && <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />}
       {applied && <SurveyResults
         key={applied.revision}
         report={state.status === "ready" ? state.report : emptyReport}

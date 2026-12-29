@@ -27,7 +27,7 @@ export function RequiredPasswordChange() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gray-50 px-4 py-10 dark:bg-gray-900">
-      <section aria-labelledby="required-password-title" className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm sm:p-8 dark:border-gray-800 dark:bg-[#1E2635]">
+      <section aria-labelledby="required-password-title" className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm sm:p-8 dark:border-gray-800 dark:bg-surface-dark">
         <header className="flex flex-col items-center gap-4 text-center">
           <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400"><ShieldCheck className="size-7" /></span>
           <div className="space-y-2">

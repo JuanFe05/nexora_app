@@ -54,7 +54,7 @@ export function DataTable<TRow>({ columns, rows, loading, error, total, page, on
   // Los errores de consulta se comunican con una alerta; la tabla solo ofrece reintentar.
   useErrorToast(error?.message);
   return (
-    <section className={cn("overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex max-h-full min-h-0 flex-col")}>
+    <section className={cn("overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3", fillHeight && "flex max-h-full min-h-0 flex-col")}>
       <CardHeader {...header} description={stableQueryLayout && loading ? "Consultando registros…" : header.description} pageSizeOptions={pageSizeOptions} />
       <div className={cn("w-full", fillHeight ? "min-h-0 overflow-auto" : "overflow-x-auto")}>
         <Table aria-label={header.title} aria-busy={loading}>

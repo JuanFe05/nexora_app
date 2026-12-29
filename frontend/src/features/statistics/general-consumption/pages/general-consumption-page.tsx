@@ -3,6 +3,8 @@ import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-err
 import { ExportMenu } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -113,13 +115,13 @@ export default function GeneralConsumptionPage() {
           {uploading ? "Cargando CSV…" : "Cargar CSV Ser Laboral"}
         </Button>
       } onConsult={consult} onClear={() => { discardUpload(); setApplied(null); setState({ status: "idle" }); setTab("analisis"); }} />
-      {ready && <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
+      {ready && <Card size="sm" role="region" aria-label="Exportación de datos unidos" className="flex-row flex-wrap items-center justify-end gap-3">
         <p className="text-sm text-gray-500 dark:text-gray-400">Incluye Facturas Detalladas + Admisiones{serLaboral ? " + Ser Laboral" : ""} en un solo archivo.</p>
         <ExportMenu key={applied?.revision ?? "idle"} label="Exportar datos unidos" columns={generalConsumptionExportColumns} visibleIds={visible} disabled={!ready || uploading} exportFile={exportData} />
-      </section>}
+      </Card>}
       {(hasQueryTables || serLaboral) && <div className="min-w-0 space-y-4">
         <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
-        {report && report.advertencias.length > 0 && <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400"><p className="font-medium">Validaciones del procesamiento</p><ul className="mt-1 list-disc pl-5">{report.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul></div>}
+        {report && report.advertencias.length > 0 && <InlineAlert variant="warning" role="status"><p className="font-medium">Validaciones del procesamiento</p><ul className="mt-1 list-disc pl-5">{report.advertencias.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul></InlineAlert>}
         <Tabs value={currentTab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
           <TabsList aria-label="Pestañas de Consumo General">
             {visibleTabs.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}{value !== "analisis" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{value === "facturas" ? report?.total_facturas ?? 0 : value === "admisiones" ? report?.total_admisiones ?? 0 : serLaboral?.total ?? 0}</span>}</TabsTrigger>)}
@@ -143,7 +145,7 @@ export default function GeneralConsumptionPage() {
           </TabsPanel>
         </Tabs>
       </div>}
-      {state.status === "idle" && !serLaboral && <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2><p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p></Card>}
+      {state.status === "idle" && !serLaboral && <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />}
     </div>
   );
 }

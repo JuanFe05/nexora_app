@@ -130,7 +130,7 @@ function BillingCatalogPage({ catalog }: { catalog: BillingCatalog }) {
   const exportColumns: ExportColumn[] = fields.map((field) => ({ id: field, type: moneyFields.has(field) || field === "id_origen" ? "number" : "text" }));
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageMeta description={description} />
       <PageHeader title={title} description={description} icon={DocumentTextIcon} />
       {ranged && (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ColumnVisibilityMenu, DataTable, ExportMenu, usePagedQuery, type DataTableColumn, type PagedQueryParams } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
-import { Card } from "@/components/ui/card";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { ChartBarIcon } from "@/icons";
 import { downloadBlob, type ExportColumn } from "@/lib/table-export";
 import type { createReportApi } from "./report-api";
@@ -98,10 +98,7 @@ export function ReportPage<TRow>({ report }: { report: ReportDefinition<TRow> })
       <PageHeader icon={report.icon ?? <ChartBarIcon />} title={report.title} description={report.description} />
       <ReportFilters idPrefix={report.idPrefix} api={report.api} productLineFilter={report.productLineFilter} consulting={consulting} hasResults={Boolean(applied)} onConsult={(filters) => setApplied((current) => ({ filters, revision: (current?.revision ?? 0) + 1 }))} onClear={() => setApplied(null)} />
       {applied ? <ReportResults key={applied.revision} report={report} filters={applied.filters} visibleColumns={visibleColumns} onVisibleColumnsChange={setVisibleColumns} onLoadingChange={setConsulting} /> : (
-        <Card>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p>
-        </Card>
+        <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />
       )}
     </div>
   );

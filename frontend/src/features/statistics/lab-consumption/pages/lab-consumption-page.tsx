@@ -3,6 +3,8 @@ import { useErrorToast, useNotifyError } from "@/components/shared/toast/use-err
 import { ExportMenu } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { FlaskIcon } from "@/icons";
@@ -93,13 +95,13 @@ export default function LabConsumptionPage() {
     <PageHeader icon={<FlaskIcon />} title="Consumo de Laboratorio" description="Consulta y analiza el consumo de laboratorio del aplicativo, Ser Laboral y ANNAR LAB." />
     <ConsumptionFilters consulting={consulting} hasResults={Boolean(applied) || hasResults} beforeConsult={<Button type="button" size="lg" className="min-w-36" onClick={() => { if (uploading) return; const controller = new AbortController(); uploadController.current = controller; setImportController(controller); }}>Importar archivos</Button>} onConsult={consult} onClear={() => { discardImports(); setApplied(null); setReport(null); setState({ status: "idle" }); setTab("analisis"); }} />
     {importController && <ImportDialog controller={importController} onClose={closeImport} onPending={setUploading} onSerLaboral={(result) => { setSerLaboral(result); setTab("ser-laboral"); }} onAnnarLab={(result) => { setAnnarLab(result); setTab("annar-lab"); }} onSuccess={(value) => { closeImport(); setTab(value); }} />}
-    {ready && <section aria-label="Exportación de datos unidos" className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/3">
+    {ready && <Card size="sm" role="region" aria-label="Exportación de datos unidos" className="flex-row flex-wrap items-center justify-end gap-3">
       <ExportMenu key={applied?.revision ?? "idle"} label="Exportar datos unidos" columns={labExportColumns} visibleIds={visible} disabled={!ready || uploading} exportFile={exportData} />
-    </section>}
+    </Card>}
     {hasResults && <div className="min-w-0 space-y-4">
       <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
       {queryError && importTabActive && <Button variant="outline" onClick={queryError.onRetry}>Reintentar</Button>}
-      {!queryError && report && report.advertencias.length > 0 && <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-400"><ul className="list-disc pl-5">{report.advertencias.map((warning, i) => <li key={`${i}-${warning}`}>{warning}</li>)}</ul></div>}
+      {!queryError && report && report.advertencias.length > 0 && <InlineAlert variant="warning" role="status"><ul className="list-disc pl-5">{report.advertencias.map((warning, i) => <li key={`${i}-${warning}`}>{warning}</li>)}</ul></InlineAlert>}
       <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
         <TabsList aria-label="Pestañas de Consumo de Laboratorio">{TABS.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}{value !== "analisis" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{value === "facturas" ? (queryError ? 0 : report?.total_facturas ?? 0) : value === "admisiones" ? (queryError ? 0 : report?.total_admisiones ?? 0) : value === "ser-laboral" ? serLaboral?.total ?? 0 : annarLab?.total ?? 0}</span>}</TabsTrigger>)}</TabsList>
         <TabsPanel value="analisis" className="space-y-4">
@@ -116,6 +118,6 @@ export default function LabConsumptionPage() {
         ) : <Card><p className="text-sm text-gray-500 dark:text-gray-400">Importa un archivo ANNAR LAB para ver los registros.</p></Card>}</TabsPanel>
       </Tabs>
     </div>}
-    {state.status === "idle" && !hasResults && <Card><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2><p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p></Card>}
+    {state.status === "idle" && !hasResults && <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />}
   </div>;
 }

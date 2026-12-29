@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ColumnVisibilityMenu, DataTable, ExportMenu, usePagedQuery, type PagedQueryParams } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
-import { Card } from "@/components/ui/card";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { PulseIcon } from "@/icons";
 import { downloadBlob } from "@/lib/table-export";
 import { reportError } from "../../shared/report-utils";
@@ -92,10 +92,7 @@ export default function IncapacitiesPage() {
           onLoadingChange={setConsulting}
         />
       ) : (
-        <Card>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Resultados</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Selecciona un período y presiona Consultar.</p>
-        </Card>
+        <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />
       )}
     </div>
   );

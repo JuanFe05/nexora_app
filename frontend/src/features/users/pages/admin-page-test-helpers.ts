@@ -7,7 +7,7 @@ export function expectAdminPage(title: string, tableTitle: string, description: 
   expect(heading.className).toBe("text-title-lg font-semibold text-gray-800 dark:text-white/90");
   const header = heading.closest("header")!;
   expect(header.className).toBe("flex items-start gap-4");
-  expect(header.parentElement?.className).toBe("space-y-6");
+  expect(header.parentElement?.className).toBe("min-w-0 space-y-6");
   expect(within(header).getByText(description)).toHaveClass("mt-1", "text-sm", "text-gray-500", "dark:text-gray-400");
   const icon = header.querySelector('[aria-hidden="true"]')!;
   expect(icon).toHaveClass("size-12", "shrink-0", "rounded-xl");
@@ -16,7 +16,7 @@ export function expectAdminPage(title: string, tableTitle: string, description: 
   expect(tableHeading.className).toBe("text-lg font-semibold text-gray-800 dark:text-white/90");
   const card = tableHeading.closest("section")!;
   expect(card.parentElement).toBe(header.parentElement);
-  expect(card).toHaveClass("overflow-hidden", "rounded-2xl", "border", "bg-white", "dark:border-gray-800");
+  expect(card).toHaveClass("overflow-hidden", "rounded-xl", "border", "bg-white", "dark:border-gray-800");
   const cardHeader = card.firstElementChild as HTMLElement;
   const titleGroup = tableHeading.parentElement!.parentElement!;
   expect(titleGroup.textContent).toBe(tableTitle);

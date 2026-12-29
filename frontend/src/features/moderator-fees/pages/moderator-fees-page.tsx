@@ -37,13 +37,13 @@ export default function ModeratorFeesPage() {
   const [form, setForm] = useState<{ fee?: ModeratorFees } | null>(null);
   const [deleting, setDeleting] = useState<ModeratorFees | null>(null);
   const toast = useToast();
-  return <div className="space-y-6">
+  return <div className="min-w-0 space-y-6">
     <PageHeader icon={<DocumentTextIcon />} title="Cuotas Moderadoras" description="Administra las cuotas moderadoras por vigencia y consulta su último cambio." />
     <DataTable title="Cuotas Moderadoras" columns={columns} rows={list.items} getRowId={row => row.vigencia} loading={list.loading}
       error={list.error ? { message: moderatorFeesErrorMessage(list.error), onRetry: list.reload } : null}
       total={list.total} page={list.page} pageSize={list.pageSize} onPageChange={list.setPage} onPageSizeChange={list.setPageSize}
       search={list.search} onSearchChange={list.setSearch} searchPlaceholder="Buscar por vigencia, importe o usuario"
-      headerAction={canManage ? <Button onClick={() => setForm({})}><PlusIcon aria-hidden="true" />Nueva vigencia</Button> : undefined}
+      headerAction={canManage ? <Button size="lg" onClick={() => setForm({})}><PlusIcon aria-hidden="true" />Nueva vigencia</Button> : undefined}
       rowActions={canManage ? row => <>
         <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar vigencia ${row.vigencia}`} onClick={() => setForm({ fee: row })} />
         <ActionIconButton icon={Trash2} tone="danger" tooltip="Eliminar" label={`Eliminar vigencia ${row.vigencia}`} onClick={() => setDeleting(row)} />

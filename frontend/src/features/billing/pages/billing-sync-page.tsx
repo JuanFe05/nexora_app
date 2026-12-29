@@ -47,7 +47,7 @@ export function BillingSyncPage() {
   });
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="min-w-0 space-y-6">
       <PageMeta description={description} />
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-4">
         <PageHeader title={billingSync.title} description={description} icon={RefreshCwIcon} />

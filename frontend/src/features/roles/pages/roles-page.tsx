@@ -53,9 +53,9 @@ export default function RolesPage() {
       query.reload();
     }
   }
-  return <div className="space-y-6">
+  return <div className="min-w-0 space-y-6">
     <PageHeader icon={<LockIcon />} title="Administración de roles" description="Define los roles y los permisos que otorgan." />
-    <DataTable title="Roles" columns={columns} rows={query.items} getRowId={row => row.id} loading={query.loading} error={query.error ? { message: roleErrorMessage(query.error), onRetry: query.reload } : null} total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize} search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar roles" headerAction={canCreate ? <Button onClick={() => openDrawer(null)}><PlusIcon aria-hidden="true" />Nuevo rol</Button> : undefined} emptyState={{ title: "No hay roles", description: "Crea el primer rol para comenzar." }} rowActions={row => {
+    <DataTable title="Roles" columns={columns} rows={query.items} getRowId={row => row.id} loading={query.loading} error={query.error ? { message: roleErrorMessage(query.error), onRetry: query.reload } : null} total={query.total} page={query.page} pageSize={query.pageSize} onPageChange={query.setPage} onPageSizeChange={query.setPageSize} search={query.search} onSearchChange={query.setSearch} searchPlaceholder="Buscar roles" headerAction={canCreate ? <Button size="lg" onClick={() => openDrawer(null)}><PlusIcon aria-hidden="true" />Nuevo rol</Button> : undefined} emptyState={{ title: "No hay roles", description: "Crea el primer rol para comenzar." }} rowActions={row => {
       return <>
         {canEdit && <ActionIconButton icon={Pencil} tooltip="Editar" label={`Editar ${row.nombre}`} onClick={() => openDrawer(row)} />}
         {canDelete && <ActionIconButton

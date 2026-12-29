@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { InlineAlert } from "@/components/shared/inline-alert";
+import { PageHeader } from "@/components/shared/page-header";
 import { useErrorToast } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -52,10 +53,10 @@ function ProfileContent({ profile, update }: { profile: Profile; update: (profil
 export default function ProfilePage() {
   const { profile, loading, error, retry, update } = useProfile();
   useErrorToast(error);
-  return <>
-    <h1 className="mb-6 text-title-lg font-semibold text-gray-800 dark:text-white/90">Perfil de usuario</h1>
+  return <div className="min-w-0 space-y-6">
+    <PageHeader icon={<UserCircleIcon />} title="Perfil de usuario" description="Consulta y actualiza tu información personal, tu seguridad y tus sesiones." />
     {loading && <InlineAlert>Cargando perfil…</InlineAlert>}
     {error && <Card><Button onClick={retry} className="self-start">Reintentar</Button></Card>}
     {profile && <ProfileContent key={profile.id} profile={profile} update={update} />}
-  </>;
+  </div>;
 }

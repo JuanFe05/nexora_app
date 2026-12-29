@@ -117,6 +117,14 @@ Verificación: `npx vitest run src/features/users src/routes src/components/ui`,
 - Terciario: `ghost`: acciones discretas; `link` para enlaces.
 - Destructivo: `destructive`: Eliminar en confirmaciones; el icono de fila usa `ActionIconButton tone="danger"` y solo abre el diálogo.
 - Usar tamaños de ui/button sin redefinir altura, tipografía o radio. El tamaño normal es h-10; sm/xs y lg son variantes para controles compactos y formularios amplios. Mantener parejas del footer del mismo tamaño.
+- Acción principal de la cabecera de una tabla (Nuevo usuario/permiso/rol/vigencia): `size="lg"`, igual que el botón de acción de Validación JSON.
 - `ActionIconButton` centraliza size-9, iconos size-5, foco y animación, sin fondo/borde permanente; default/security, danger y success solo cambian colores. Tooltip integrado; nombres accesibles conservados.
 
 Auditoría: altas, formularios y confirmaciones IAM reutilizan las variantes correctas. Cuotas moderadoras usa lg tanto para Guardar como Cancelar (formulario amplio), pero Cancelar sobrescribía el color del foco de outline; se elimina esa sobrescritura. Las acciones de exportación/búsqueda de estadísticas son controles generales, no acciones por registro. No se encontraron otros iconos de acción por registro fuera de las cuatro tablas migradas.
+
+## Estándar de página (referencia: Validación JSON)
+
+- Raíz de cada página: `min-w-0 space-y-6`, encabezado con `PageHeader` (icono, título y descripción) y contenido en `Card` (`rounded-xl`).
+- Estado vacío independiente: `EmptyCard` (`components/shared/empty-card.tsx`); en tablas, el `EmptyState` de `DataTable`.
+- Avisos: `InlineAlert`; para una advertencia que no debe interrumpir al lector de pantalla, `variant="warning" role="status"`.
+- Fondo oscuro de superficies flotantes: token `surface-dark` (`dark:bg-surface-dark`), sin colores hexadecimales en los componentes.

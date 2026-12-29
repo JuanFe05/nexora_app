@@ -50,7 +50,7 @@ vi.mock(
 vi.mock("@/features/statistics/vital-signs/pages/vital-signs-page", () => ({ default: () => <h1>Signos Vitales</h1> }));
 vi.mock("@/features/statistics/admissions/pages/admissions-page", () => ({ default: () => <h1>Admisiones</h1> }));
 vi.mock("@/features/statistics/triage/pages/triage-page", () => ({ default: () => <h1>Triaje</h1> }));
-vi.mock("@/features/statistics/sivigila-json/pages/sivigila-json-page", () => ({ default: () => <h1>Notificación SIVIGILA JSON</h1> }));
+vi.mock("@/features/statistics/sivigila-json/pages/sivigila-json-page", () => ({ default: () => <h1>Validación JSON</h1> }));
 vi.mock("@/features/statistics/lab-consumption/pages/lab-consumption-page", () => ({ default: () => <h1>Consumo de Laboratorio</h1> }));
 afterEach(cleanup);
 beforeEach(() => {
@@ -394,10 +394,10 @@ describe("páginas protegidas", () => {
     expect(await screen.findByRole("button", { name: "Iniciar sesión" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/signin");
   });
-  it("permite Notificación SIVIGILA JSON solo con su permiso propio", async () => {
+  it("permite Validación JSON solo con su permiso propio", async () => {
     auth.permissions = ["statistics.administrative.sivigila_json.view"];
     mount("/estadistica/administrativa/notificacion-sivigila-json");
-    expect(await screen.findByRole("heading", { name: "Notificación SIVIGILA JSON" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Validación JSON" })).toBeVisible();
     cleanup();
     auth.permissions = ["statistics.administrative.sivigila.view"];
     const router = mount("/estadistica/administrativa/notificacion-sivigila-json");
