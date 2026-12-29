@@ -1,34 +1,60 @@
+import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { CalendarIcon, CheckIcon } from "@/icons";
 import { formatScheduledTime, formatTimestamp } from "../sync-format";
 import type { SyncSchedule } from "../sync-types";
 
 const modeLabels = { INICIAL: "Inicial", INCREMENTAL: "Incremental", RECONCILIACION: "Reconciliación" };
 const strategyLabels = { RECONCILIACION_HASH: "Reconciliación por hash", CHANGE_TRACKING: "Change Tracking" };
 
+function InfoCard({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/2">
+      <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</p>
+        <div className="mt-1 truncate text-sm font-semibold text-gray-800 dark:text-white/90">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function SyncScheduleCard({ schedule, loading, error }: { schedule?: SyncSchedule; loading: boolean; error?: string }) {
   const active = schedule?.estado === "ACTIVA";
   return (
-    <div className="flex shrink-0 flex-col gap-4">
-    <Card role="region" aria-labelledby="billing-sync-schedule" size="sm" className="gap-3 text-sm text-gray-700 dark:text-gray-300">
-      <h2 id="billing-sync-schedule" className="text-lg font-semibold text-gray-800 dark:text-white/90">Programación automática</h2>
-      {loading && <p role="status">Cargando la programación…</p>}
-      {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
+    <Card role="region" aria-labelledby="billing-sync-schedule" size="sm" className="gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="billing-sync-schedule" className="text-lg font-semibold text-gray-800 dark:text-white/90">Programación automática</h2>
+        {schedule && <Badge variant={active ? "success" : "neutral"}>{active ? "Activa" : "Inactiva"}</Badge>}
+      </div>
+      {loading && <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Cargando la programación…</p>}
+      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
       {schedule && (
-        <>
-          <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-            <div><dt className="font-medium">Estado</dt><dd className="mt-1"><Badge variant={active ? "success" : "neutral"}>{active ? "Activa" : "Inactiva"}</Badge></dd></div>
-            <div><dt className="font-medium">Frecuencia</dt><dd>{schedule.frecuencia === "DIARIA" ? "Diaria" : schedule.frecuencia}</dd></div>
-            <div><dt className="font-medium">Próxima ejecución</dt><dd>{schedule.proxima_ejecucion ? formatTimestamp(schedule.proxima_ejecucion) : "No programada"}</dd></div>
-            <div><dt className="font-medium">Hora programada</dt><dd>{formatScheduledTime(schedule.hora_programada)}</dd></div>
-            <div><dt className="font-medium">Zona horaria</dt><dd>{schedule.zona_horaria}</dd></div>
-            <div><dt className="font-medium">Tipo de sincronización</dt><dd>{modeLabels[schedule.tipo_sincronizacion]}</dd></div>
-            <div><dt className="font-medium">Estrategia de detección</dt><dd>{strategyLabels[schedule.estrategia_deteccion]}</dd></div>
-            <div><dt className="font-medium">Última ejecución exitosa</dt><dd>{schedule.ultima_ejecucion_exitosa ? formatTimestamp(schedule.ultima_ejecucion_exitosa) : "Sin ejecuciones exitosas"}</dd></div>
-          </dl>
-        </>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <InfoCard icon={<CalendarIcon className="size-5" />} label="Frecuencia">
+            {schedule.frecuencia === "DIARIA" ? "Diaria" : schedule.frecuencia}
+          </InfoCard>
+          <InfoCard icon={<CalendarIcon className="size-5" />} label="Próxima ejecución">
+            {schedule.proxima_ejecucion ? formatTimestamp(schedule.proxima_ejecucion) : "No programada"}
+          </InfoCard>
+          <InfoCard icon={<CalendarIcon className="size-5" />} label="Hora programada">
+            {formatScheduledTime(schedule.hora_programada)}
+          </InfoCard>
+          <InfoCard icon={<CalendarIcon className="size-5" />} label="Zona horaria">{schedule.zona_horaria}</InfoCard>
+          <InfoCard icon={<CheckIcon className="size-5" />} label="Tipo de sincronización">
+            {modeLabels[schedule.tipo_sincronizacion]}
+          </InfoCard>
+          <InfoCard icon={<CheckIcon className="size-5" />} label="Estrategia de detección">
+            {strategyLabels[schedule.estrategia_deteccion]}
+          </InfoCard>
+          <InfoCard icon={<CheckIcon className="size-5" />} label="Última ejecución exitosa">
+            {schedule.ultima_ejecucion_exitosa ? formatTimestamp(schedule.ultima_ejecucion_exitosa) : "Sin ejecuciones exitosas"}
+          </InfoCard>
+        </div>
       )}
     </Card>
-    </div>
   );
 }

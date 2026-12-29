@@ -51,7 +51,7 @@ export function BillingSyncPage() {
       <PageMeta description={description} />
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-4">
         <PageHeader title={billingSync.title} description={description} icon={RefreshCwIcon} />
-        {canExecute && <Button type="button" onClick={event => {
+        {canExecute && <Button type="button" size="lg" onClick={event => {
           event.currentTarget.focus();
           setManual(current => ({ open: true, session: current.session + 1 }));
         }}>Sincronización manual</Button>}
@@ -80,7 +80,7 @@ export function BillingSyncPage() {
         showSearch={false}
         search=""
         onSearchChange={ignoreSearch}
-        headerAction={<Button ref={refreshButton} type="button" variant="outline" onClick={refresh}>Actualizar</Button>}
+        headerAction={<Button ref={refreshButton} type="button" variant="outline" size="lg" onClick={refresh}>Actualizar</Button>}
         rowActions={row => <Button type="button" variant="outline" size="sm" aria-label={`Ver detalle de la ejecución ${row.id}`}
           onClick={event => { detailTrigger.current = event.currentTarget; setSelected(row.id); }}>Ver detalle</Button>}
       />
