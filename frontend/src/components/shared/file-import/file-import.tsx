@@ -101,8 +101,8 @@ export function FileImport({
           {invalid > 0 ? "Corrija o quite los archivos con error para poder importar." : missing.length > 0 && !hideMissingHint ? `Falta adjuntar los documentos obligatorios: ${missing.map((slot) => slot.title).join(", ")}.` : summary || "Aún no hay archivos válidos para importar."}
         </p>
         <div className="flex flex-col-reverse gap-3 sm:flex-row">
-          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}
-          <Button type="submit" disabled={!canSubmit}>{pending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{pending ? pendingLabel : submitLabel}</Button>
+          {onCancel && <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}
+          <Button type="submit" size="lg" disabled={!canSubmit}>{pending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{pending ? pendingLabel : submitLabel}</Button>
         </div>
       </footer>
     </form>
