@@ -248,7 +248,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
                   {Object.keys(changes).length === 0 && <p className="text-gray-500 dark:text-gray-400">Aún no hay cambios por guardar.</p>}
                 </div>}
                 {!editId && expanded && <div id="return-confirmation" className="space-y-3">
-                <RecordInfoGrid items={[
+                <RecordInfoGrid columns={3} items={[
                   ["Tipo de registro", record ? kindLabel : "—"], ["Número de admisión o transacción", record?.numero ?? "—"],
                   ["Paciente", record?.paciente ?? "—"], ["Empresa / EPS", record?.empresa ?? "—"],
                   ["Número de factura", record?.numero_factura || "Sin factura"], ["Asesor responsable", record?.usuario_envia ?? "—"],
