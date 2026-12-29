@@ -48,4 +48,6 @@ export const sivigilaJsonApi = {
   },
   exportar: (body: ExportBody, signal: AbortSignal) =>
     httpClient.post<Blob>(`${PATH}/exportar`, { body, responseType: "blob", signal }),
+  exportarUnido: (secciones: ExportBody[], signal: AbortSignal) =>
+    httpClient.post<Blob>(`${PATH}/exportar-unido`, { body: { secciones }, responseType: "blob", signal }),
 };

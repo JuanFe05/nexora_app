@@ -36,7 +36,7 @@ export function patchTables(files: Partial<Record<Regime, ProcessedFile>>, detai
 const IGNORED_SERVICE_KEYS = ["numFactura", "usuario_consecutivo", "usuario_tipoDocumentoIdentificacion",
   "numDocumentoUsuario", "numDocumentoIdObligado", "diaAtencion", "mesAtencion", "tipoRegimen", "CUPS_ID_DIA_MES"] as const;
 /** Short site names used in download file names, keyed by codPrestador. */
-const SITE_NAMES: Record<string, string> = { "762750239501": "FLORIDA", "194550801701": "MIRANDA", "192120801702": "CORINTO" };
+const SITE_NAMES: Record<string, string> = { "762750239501": "FLORIDA", "762750239506": "SEDE 3", "194550801701": "MIRANDA", "192120801702": "CORINTO" };
 const SERVICE_TABLES = ["consultas", "procedimientos"] as const;
 
 export type ProviderDownload = { label: string; document: OriginalDocument };
@@ -48,22 +48,26 @@ export function splitDocumentByProvider(original: OriginalDocument, regime: Regi
   const codes = [...new Set(users.flatMap(user => SERVICE_TABLES.flatMap(table => (user.servicios?.[table] ?? []).map(item => String(item.codPrestador ?? "")))))];
   return codes.map(code => {
     const document = structuredClone(patched);
-    const kept = (document.usuarios as { servicios?: Record<string, Record<string, unknown>[]> }[]).flatMap(user => {
+    const kept = (document.usuarios as { consecutivo?: number; servicios?: Record<string, Record<string, unknown>[]> }[]).flatMap(user => {
       let found = false;
       for (const table of SERVICE_TABLES) {
         const items = user.servicios?.[table];
         if (!items) continue;
         const matching = items.filter(item => String(item.codPrestador ?? "") === code);
-        if (matching.length === 0) { user.servicios![table] = []; continue; }
+        if (matching.length === 0) { delete user.servicios![table]; continue; }
         found = true;
-        user.servicios![table] = matching.map(item => {
+        user.servicios![table] = matching.map((item, position) => {
           const copy = { ...item };
           for (const field of IGNORED_SERVICE_KEYS) delete copy[field];
+          // consecutivo of each service restarts at 1 per user and type, with no gaps after filtering.
+          if ("consecutivo" in copy) copy.consecutivo = position + 1;
           return copy;
         });
       }
       return found ? [user] : [];
     });
+    // consecutivo restarts at 1 in every file and follows the final order of usuarios.
+    kept.forEach((user, index) => { user.consecutivo = index + 1; });
     document.usuarios = kept;
     return { label: code ? SITE_NAMES[code] ?? code : "SIN COINCIDENCIA", document };
   });
