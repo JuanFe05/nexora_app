@@ -94,7 +94,7 @@ export const navigation: NavigationSection[] = [
           { label: "Encuestas de Calidad", path: "/estadistica/administrativa/encuestas-de-calidad", requiredPermission: PERMISSIONS.qualitySurveysView },
           { label: "Secretaría Gerencia", path: "/estadistica/administrativa/secretaria-gerencia", requiredPermission: PERMISSIONS.managementSecretariatView },
           { label: "Notificación SIVIGILA", path: "/estadistica/administrativa/notificacion-sivigila", requiredPermission: PERMISSIONS.sivigilaView },
-          { label: "Notificación SIVIGILA JSON", path: "/estadistica/administrativa/notificacion-sivigila-json", requiredPermission: PERMISSIONS.sivigilaJsonView },
+          { label: "Validación JSON", path: "/estadistica/administrativa/notificacion-sivigila-json", requiredPermission: PERMISSIONS.sivigilaJsonView },
         ],
       },
       {
