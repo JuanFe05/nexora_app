@@ -44,8 +44,9 @@ it("hashes file content with SHA-256 in the browser", async () => {
 
 it("starts empty, without indicators and with Limpiar disabled", () => {
   render(<SivigilaJsonPage />, { wrapper: ToastProvider });
-  expect(screen.getByRole("heading", { name: "Notificación SIVIGILA JSON" })).toBeVisible();
-  expect(screen.getByText("No se ha importado ningún archivo.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Validación JSON" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Resultados" })).toBeVisible();
+  expect(screen.getByText("Selecciona un período y presiona Consultar.")).toBeVisible();
   expect(screen.queryByLabelText("Indicadores")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
+  for (const button of screen.getAllByRole("button", { name: "Limpiar" })) expect(button).toBeDisabled();
 });

@@ -1,23 +1,45 @@
-"""API sin estado de Notificación SIVIGILA JSON: procesa y exporta sin conservar nada."""
+"""API sin estado de Validación JSON: procesa, concilia y exporta sin conservar nada."""
 
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
 from nexora.shared_kernel.export import ExportColumn
 from nexora.shared_kernel.export_writers import WRITERS
 from nexora.statistics.application import sivigila_json
-from nexora.statistics.domain.filters import InvalidReportFilter
+from nexora.statistics.application.ports import CatalogOption
+from nexora.statistics.application.report import Report
+from nexora.statistics.application.sivigila_json_reconciliation import Reconciliation
+from nexora.statistics.domain.filters import InvalidReportFilter, ReportFilter
+
+
+def get_reconciliation_report(request: Request) -> Report:
+    return request.app.state.sivigila_json_report  # type: ignore[no-any-return]
 
 PERMISSION = "statistics.administrative.sivigila_json.view"
 TABLES = ("transaccion", "usuarios", "consultas", "procedimientos")
 MAX_EXPORT_ROWS = 200_000
+MAX_RECONCILIATION_BYTES = 60 * 1024 * 1024
+
+
+class ReconciliationFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    regimen: Literal["subsidiado", "contributivo"]
+    nombre: str = Field(min_length=1, max_length=255)
+    documento: dict[str, Any]
+
+
+class ReconciliationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archivos: list[ReconciliationFile] = Field(min_length=1, max_length=2)
 
 
 class ExportColumnIn(BaseModel):
@@ -36,6 +58,60 @@ class ExportBody(BaseModel):
 
 router = APIRouter(prefix="/statistics/administrative/sivigila-json", tags=["estadistica"])
 Principal = Depends(require_permission(PERMISSION))
+ReportDep = Annotated[Report, Depends(get_reconciliation_report)]
+
+
+@router.get("/filters/sites", summary="Sedes disponibles")
+async def sites(principal: Annotated[Any, Principal], report: ReportDep) -> list[CatalogOption]:
+    return await report.sites()
+
+
+@router.get("/filters/companies", summary="Empresas disponibles")
+async def companies(principal: Annotated[Any, Principal], report: ReportDep) -> list[CatalogOption]:
+    return await report.companies()
+
+
+@router.get("/filters/product-lines", summary="Líneas de producto disponibles")
+async def product_lines(
+    principal: Annotated[Any, Principal], report: ReportDep,
+) -> list[CatalogOption]:
+    return await report.product_lines()
+
+
+@router.post("/conciliar", summary="Conciliar los servicios JSON con Facturas Detalladas",
+             description="Recibe archivos (regimen, nombre, documento), uno por régimen, "
+                         "máximo dos y 60 MB. Fechas obligatorias inclusivas; filtros repetibles. "
+                         "Devuelve resumen y detalle de parches; "
+                         "no modifica ni conserva originales."
+             )
+async def conciliar(
+    request: Request,
+    principal: Annotated[Any, Principal],
+    report: ReportDep,
+    fecha_inicial: Annotated[date, Query()],
+    fecha_final: Annotated[date, Query()],
+    sedes: Annotated[list[int] | None, Query()] = None,
+    empresas: Annotated[list[int] | None, Query()] = None,
+    lineas: Annotated[list[int] | None, Query()] = None,
+) -> Response:
+    filters = ReportFilter(fecha_inicial, fecha_final, tuple(sedes or ()),
+                           tuple(empresas or ()), tuple(lineas or ()))
+    content = bytearray()
+    async for block in request.stream():
+        if len(content) + len(block) > MAX_RECONCILIATION_BYTES:
+            raise HTTPException(413, "El cuerpo excede el límite de 60 MB.")
+        content.extend(block)
+    try:
+        body = ReconciliationBody.model_validate_json(content)
+    except ValidationError as exc:
+        raise RequestValidationError([
+            error | {"loc": ("body", *error["loc"])} for error in exc.errors()
+        ]) from exc
+    result = await Reconciliation(report).build(
+        [file.model_dump() for file in body.archivos], filters,
+    )
+    return Response(content=_json(result), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
 
 
 @router.post(

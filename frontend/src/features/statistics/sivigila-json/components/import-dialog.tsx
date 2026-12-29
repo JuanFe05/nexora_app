@@ -5,7 +5,7 @@ import { DocumentTextIcon } from "@/icons";
 import { ApiError } from "@/lib/http/api-error";
 import { sivigilaJsonApi } from "../api/sivigila-json-api";
 import { REGIMES } from "../regimes";
-import type { ProcessedFile, Regime } from "../types";
+import type { OriginalDocument, ProcessedFile, Regime } from "../types";
 import { sha256Hex } from "../sha256";
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -38,7 +38,7 @@ async function validateContent(file: File): Promise<string | null> {
 /** Each file owns its outcome; imported files are never sent again. */
 export function ImportDialog({ controller, onClose, onImported, duplicateOf }: {
   controller: AbortController; onClose: () => void;
-  onImported: (regime: Regime, file: ProcessedFile, digest: string) => void;
+  onImported: (regime: Regime, file: ProcessedFile, digest: string, original: OriginalDocument) => void;
   /** Title of the other regime already holding this content, or null. */
   duplicateOf: (regime: Regime, digest: string) => string | null;
 }) {
@@ -56,20 +56,21 @@ export function ImportDialog({ controller, onClose, onImported, duplicateOf }: {
         files.patch(item.id, { status: "failed", message: `Este archivo ya fue importado en ${other}.` });
         return false;
       }
+      const original = JSON.parse(await item.file.text()) as OriginalDocument;
       const result = await sivigilaJsonApi.procesar(regime, item.file, signal);
       if (!signal.aborted) {
-        onImported(regime, result, digest);
+        onImported(regime, result, digest, original);
         files.patch(item.id, { status: "success", message: `Factura ${result.num_factura}: ${result.total_usuarios} usuarios.` });
       }
       return true;
-    } catch (error) {
-      if (!signal.aborted) {
-        const message = error instanceof ApiError ? error.message : "No se pudo importar el archivo. Intenta de nuevo.";
-        files.patch(item.id, { status: "failed", message });
-        notifyError(message);
+      } catch (error) {
+        if (!signal.aborted) {
+          const message = error instanceof ApiError ? error.message : `No se pudo importar el archivo: ${error instanceof Error ? error.message : String(error)}`;
+          files.patch(item.id, { status: "failed", message });
+          notifyError(message);
+        }
+        return false;
       }
-      return false;
-    }
   }
 
   async function run(targets: FileImportItem[]) {

@@ -1,27 +1,35 @@
-# Notificación SIVIGILA JSON
+# Validación JSON
 
-La página muestra una sola vista consolidada con las pestañas Transacción, Usuarios,
-Consultas y Procedimientos. Los indicadores usan `totales` de `GET /datos`; las
-filas y columnas de cada tabla proceden de esa misma respuesta. `archivos` conserva
-la disponibilidad de cada régimen para programar la próxima consulta al expirar.
+Módulo sin estado en el servidor. «Importar archivos» conserva la validación,
+SHA-256, detección de duplicados entre regímenes y diálogo independiente por archivo.
+POST /statistics/administrative/sivigila-json/procesar produce las tablas; el navegador
+guarda junto a ellas el documento JSON original, sin modificarlo.
 
-«Importar archivos» conserva el diálogo de selección y validación independiente
-por régimen. Cada importación y cada fallo que pueda haber dejado datos en el
-servidor vuelve a consultar el estado y la vista consolidada.
+Debajo del encabezado se reutiliza ReportFilters de Notificación
+SIVIGILA: Fecha inicial, Fecha final, Sede, Empresa y Línea de Producto, con las
+mismas validaciones. Los catálogos usan /sivigila-json/filters/sites,
+companies y product-lines. Consultar está deshabilitado hasta importar archivos y elegir ambas fechas.
 
-«Limpiar todo», junto a «Importar archivos», requiere confirmar que se eliminarán
-los archivos importados y todos los resultados procesados de ambos regímenes.
-«Cancelar» no borra nada. La confirmación envía `DELETE` a la ruta raíz, reinicia
-los datos locales y consulta de nuevo sin recargar la página. Durante la limpieza
-se bloquean ambas acciones y el cierre de la confirmación; durante el diálogo de
-importación no se puede iniciar una limpieza. Los errores de limpieza se muestran
-en la confirmación y permiten reintentar.
+Consultar envía POST /sivigila-json/conciliar con fechas e ids de filtros en la URL
+y {archivos: [{regimen, nombre, documento}]} en el cuerpo. Cada solicitud parte
+de los originales. Hay estado de carga, cancelación y error con Reintentar.
+Un único «Limpiar», junto a «Importar archivos» y «Consultar», borra archivos,
+hashes, originales, filtros, conciliación y resultados, sin confirmación.
+Una nueva importación invalida la conciliación anterior.
 
-Las tablas reutilizan `ConsumptionTable`: diez filas iniciales, paginación,
-scroll horizontal, conteo real de filas y selección de columnas visibles.
-`ExportMenu` exporta la tabla consolidada mediante `GET /export`, con `tabla`,
-`formato=csv|xlsx` y parámetros `columnas=id:text` repetidos.
+Se mantienen los indicadores y las pestañas Transacción, Usuarios, Consultas y
+Procedimientos. La conciliación agrega seis indicadores y un detalle con estado
+(StatusBadge), identificación y códigos anterior/nuevo. ConsumptionTable conserva
+paginación, selección de columnas y scroll. Solo estado actualizado cambia
+codPrestador en Consultas/Procedimientos, usando regimen, tipo y fila del contrato.
+La exportación CSV/XLSX de tablas sigue usando POST /sivigila-json/exportar.
 
-Cada actualización invalida y aborta la consulta anterior. Iniciar una limpieza
-invalida las respuestas pendientes antes de enviar el borrado, para impedir que
-una respuesta antigua restaure datos eliminados.
+Cada régimen importado puede descargar su JSON conciliado mediante downloadBlob.
+Se clona el original y solo se aplica codPrestador en
+usuarios[usuario_indice].servicios[tipo][servicio_indice] para estado actualizado.
+Los ambiguos, sin coincidencia y sede no configurada permanecen intactos; no se
+modifican identificadores ni otros apartados. Nombre: original-conciliado.json.
+Se conserva el orden de propiedades del documento parseado, no el espaciado textual.
+
+Pruebas con API simulada: filtros y validaciones, cuerpo/parámetros, resultados,
+tabs, descarga, integridad del original, idempotencia, errores y ausencia de archivos.

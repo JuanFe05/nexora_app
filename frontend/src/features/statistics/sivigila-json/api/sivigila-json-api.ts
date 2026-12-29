@@ -1,6 +1,8 @@
 import { env } from "@/config/env";
 import { createHttpClient, httpClient } from "@/lib/http/http-client";
-import type { ProcessedFile, Regime, TableId } from "../types";
+import { createReportApi } from "../../shared/report-api";
+import type { ReportFilters } from "../../shared/types";
+import type { OriginalDocument, Reconciliation, ProcessedFile, Regime, TableId } from "../types";
 
 const PATH = "/statistics/administrative/sivigila-json";
 
@@ -35,7 +37,15 @@ async function procesar(regime: Regime, file: File, signal?: AbortSignal) {
 }
 
 export const sivigilaJsonApi = {
+  ...createReportApi(PATH),
   procesar,
+  conciliar: (archivos: { regimen: Regime; nombre: string; documento: OriginalDocument }[], filters: ReportFilters, signal: AbortSignal) => {
+    const params = new URLSearchParams({ fecha_inicial: filters.startDate, fecha_final: filters.endDate });
+    for (const [key, ids] of [["sedes", filters.sites], ["empresas", filters.companies], ["lineas", filters.productLines]] as const) {
+      for (const id of new Set(ids)) params.append(key, String(id));
+    }
+    return httpClient.post<Reconciliation>(`${PATH}/conciliar?${params}`, { body: { archivos }, signal });
+  },
   exportar: (body: ExportBody, signal: AbortSignal) =>
     httpClient.post<Blob>(`${PATH}/exportar`, { body, responseType: "blob", signal }),
 };

@@ -1,7 +1,4 @@
-"""Importación de Notificación SIVIGILA JSON: validación y almacén efímero por usuario y régimen.
-
-Los archivos se conservan en memoria de la instancia (como Ser Laboral) para la siguiente fase.
-"""
+"""Validación JSON sin estado: valida y aplana sin conservar archivos ni datos de usuarios."""
 
 import json
 from typing import Any

@@ -46,11 +46,13 @@ from nexora.pym_services.presentation.http.v1.router import (
 from nexora.statistics.application.general_consumption import GeneralConsumptionReport
 from nexora.statistics.application.lab_consumption import LabConsumptionReport
 from nexora.statistics.application.moderator_fees import FeeYearNotFound
+from nexora.statistics.application.report import Report
 from nexora.statistics.domain.filters import InvalidReportFilter
 from nexora.statistics.domain.general_consumption import UnconfiguredFeeYear
 from nexora.statistics.infrastructure.admissions_source import SqlServerAdmissionsSource
 from nexora.statistics.infrastructure.detailed_invoices_source import (
     SqlServerConsumptionInvoicesSource,
+    SqlServerDetailedInvoicesSource,
 )
 from nexora.statistics.infrastructure.general_billing_source import GeneralBillingSource
 from nexora.statistics.infrastructure.lab_consumption_source import (
@@ -208,6 +210,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.container = build_container(settings)
     app.state.realtime_broker = Broker(app.state.container.database)
     app.state.general_billing_source = GeneralBillingSource(app.state.container.sqlserver)
+    app.state.sivigila_json_report = Report(
+        SqlServerDetailedInvoicesSource(app.state.container.sqlserver),
+    )
     app.state.general_consumption_report = GeneralConsumptionReport(
         SqlServerConsumptionInvoicesSource(app.state.container.sqlserver),
         SqlServerAdmissionsSource(app.state.container.sqlserver),

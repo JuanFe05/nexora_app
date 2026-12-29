@@ -1,12 +1,10 @@
-import { useMemo, useState } from "react";
-import { ClearButton } from "@/components/shared/query-actions";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/shared/page-header";
 import { ExportMenu } from "@/components/shared/data-table";
 import { Button } from "@/components/ui/button";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
-import { BoxIcon } from "@/icons/box";
 import { PulseIcon } from "@/icons";
 import { downloadBlob } from "@/lib/table-export";
 import { ConsumptionTable } from "../../lab-consumption/components/consumption-table";
@@ -15,13 +13,18 @@ import { ImportDialog } from "../components/import-dialog";
 import { REGIMES, TITLE } from "../regimes";
 import { consolidate, ORDER, TABLES } from "../consolidate";
 import { columnWidthClass } from "../column-width";
-import type { ProcessedFile, ProcessedTable, Regime, TableId } from "../types";
+import { InlineAlert } from "@/components/shared/inline-alert";
+import { ReportFilters } from "../../shared/report-filters";
+import { reportError } from "../../shared/report-utils";
+import type { ReportFilters as Filters } from "../../shared/types";
+import { patchTables, readableJson, splitDocumentByProvider } from "../reconciliation";
+import type { OriginalDocument, Reconciliation, ProcessedFile, ProcessedTable, Regime, TableId } from "../types";
 
 /** Rows are consolidated subsidiado first, then contributivo, so the order is stable. */
 const number = new Intl.NumberFormat("es-CO");
 
-type Store = { files: Partial<Record<Regime, ProcessedFile>>; digests: Partial<Record<Regime, string>> };
-const EMPTY: Store = { files: {}, digests: {} };
+type Store = { files: Partial<Record<Regime, ProcessedFile>>; digests: Partial<Record<Regime, string>>; originals: Partial<Record<Regime, OriginalDocument>> };
+const EMPTY: Store = { files: {}, digests: {}, originals: {} };
 
 function ResultsTable({ id, title, table, revision }: { id: TableId; title: string; table: ProcessedTable; revision: number }) {
   const [visible, setVisible] = useState(table.columns.map((column) => column.id));
@@ -50,17 +53,56 @@ function ResultsTable({ id, title, table, revision }: { id: TableId; title: stri
 export default function SivigilaJsonPage() {
   const [store, setStore] = useState<Store>(EMPTY);
   const [controller, setController] = useState<AbortController | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
 
+  const query = useRef<AbortController | null>(null);
+  const [report, setReport] = useState<Reconciliation | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [consulting, setConsulting] = useState(false);
+  const [applied, setApplied] = useState<Filters | null>(null);
+  const [filterRevision, setFilterRevision] = useState(0);
+  useEffect(() => () => { query.current?.abort(); }, []);
+
+  function clearResults() {
+    query.current?.abort();
+    setConsulting(false);
+    setReport(null);
+    setMessage(null);
+    setApplied(null);
+    setRevision(value => value + 1);
+  }
+
+  async function consult(filters: Filters) {
+    clearResults();
+    if (!loaded) { setMessage("Importa archivos JSON antes de consultar."); return; }
+    const request = new AbortController();
+    query.current = request;
+    setApplied(filters);
+    setConsulting(true);
+    try {
+      const archivos = ORDER.flatMap(regimen => {
+        const file = store.files[regimen];
+        const documento = store.originals[regimen];
+        return file && documento ? [{ regimen, nombre: file.nombre, documento }] : [];
+      });
+      const result = await sivigilaJsonApi.conciliar(archivos, filters, request.signal);
+      if (!request.signal.aborted) { setReport(result); setRevision(value => value + 1); }
+    } catch (error) {
+      if (!request.signal.aborted) setMessage(reportError(error as Error));
+    } finally {
+      if (!request.signal.aborted) setConsulting(false);
+    }
+  }
+
   const loaded = ORDER.some((regime) => store.files[regime]);
-  const consolidated = useMemo(() => consolidate(store.files), [store.files]);
+  const consolidated = useMemo(() => consolidate(report ? patchTables(store.files, report.detalle) : store.files), [store.files, report]);
   const visibleTabs = TABLES.filter(({ id }) => consolidated.tables[id].rows.length > 0);
   const activeTab = visibleTabs.some(({ id }) => id === tab) ? tab : visibleTabs[0]?.id;
 
-  function onImported(regime: Regime, file: ProcessedFile, digest: string) {
-    setStore((current) => ({ files: { ...current.files, [regime]: file }, digests: { ...current.digests, [regime]: digest } }));
+  function onImported(regime: Regime, file: ProcessedFile, digest: string, original: OriginalDocument) {
+    clearResults();
+    setStore((current) => ({ files: { ...current.files, [regime]: file }, digests: { ...current.digests, [regime]: digest }, originals: { ...current.originals, [regime]: original } }));
     setRevision((value) => value + 1);
   }
 
@@ -70,44 +112,39 @@ export default function SivigilaJsonPage() {
   }
 
   function clear() {
+    clearResults();
+    setFilterRevision(value => value + 1);
     setStore(EMPTY);
-    setConfirmClear(false);
     setTab(null);
     setRevision((value) => value + 1);
   }
 
   return <div className="min-w-0 space-y-6">
-    <PageHeader icon={<PulseIcon />} title="Notificación SIVIGILA JSON" description="Importa los archivos JSON de los regímenes Contributivo y Subsidiado para la notificación SIVIGILA." />
-    <Card>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Archivos de importación</h2>
-        <div className="flex flex-wrap justify-end gap-3">
-          <ClearButton disabled={!loaded || !!controller} onClear={() => setConfirmClear(true)} />
-          <Button type="button" size="lg" className="min-w-36" disabled={!!controller} onClick={() => setController(new AbortController())}>Importar archivos</Button>
-        </div>
-      </div>
-    </Card>
+    <PageHeader icon={<PulseIcon />} title="Validación JSON" description="Importa los archivos JSON de los regímenes Contributivo y Subsidiado para la notificación SIVIGILA." />
+    <ReportFilters key={filterRevision} idPrefix="sivigila-json" api={sivigilaJsonApi} consulting={consulting} hasResults={Boolean(loaded || report || message)} consultDisabled={!loaded} requireDates onConsult={filters => void consult(filters)} onClear={clear}
+      beforeConsult={<Button type="button" size="lg" className="min-w-36" disabled={!!controller} onClick={() => setController(new AbortController())}>Importar archivos</Button>} />
+    {consulting && <InlineAlert>Conciliando archivos…</InlineAlert>}
+    {message && <InlineAlert variant="error">{message}{applied && <Button type="button" onClick={() => void consult(applied)}>Reintentar</Button>}</InlineAlert>}
+    {report && <><div className="flex flex-wrap gap-3">
+      {REGIMES.filter(({ id }) => store.files[id]).map(({ id, title }) => <Button key={id} type="button" size="lg" onClick={() => {
+        const file = store.files[id]!;
+        const base = file.nombre.replace(/\.json$/i, "");
+        for (const { label, document } of splitDocumentByProvider(store.originals[id]!, id, report.detalle)) {
+          downloadBlob(new Blob([readableJson(document)], { type: "application/json" }), `${base} - ${label}.json`);
+        }
+      }}>Descargar JSON {title}</Button>)}
+    </div></>}
     {loaded && <div className="grid grid-cols-2 gap-4 lg:grid-cols-6" aria-label="Indicadores">
       {[...TABLES.map(({ id, indicator }) => ({ label: indicator, count: consolidated.totales[id] })), ...REGIMES.map(({ id, title }) => ({ label: title, count: consolidated.regimenes[id] }))].map(({ label, count }) => (
         <Card key={label} className="min-w-0"><p className="truncate text-sm text-gray-500 dark:text-gray-400">{label}</p><p className="text-2xl font-semibold text-gray-800 dark:text-white/90">{number.format(count)}</p></Card>
       ))}
     </div>}
-    {!loaded && <Card><div className="flex flex-col items-center justify-center py-12 text-center text-gray-500 dark:text-gray-400"><div className="mb-3 flex size-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800"><BoxIcon aria-hidden="true" className="size-6 text-gray-800 dark:text-white/90" /></div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">No se ha importado ningún archivo.</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Importa archivos JSON para ver los resultados.</p></div></Card>}
+    {!loaded && <EmptyCard title="Resultados" description="Selecciona un período y presiona Consultar." />}
     {loaded && visibleTabs.length === 0 && <Card><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">No hay registros procesados.</h3></Card>}
     {visibleTabs.length > 0 && <Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className="min-w-0">
       <TabsList aria-label="Tablas SIVIGILA">{visibleTabs.map(({ id, title }) => <TabsTrigger key={id} value={id}>{title}</TabsTrigger>)}</TabsList>
-      {visibleTabs.map(({ id, title }) => <TabsPanel key={id} value={id} className="space-y-4"><ResultsTable id={id} title={title} table={consolidated.tables[id]} revision={revision} /></TabsPanel>)}
+      {visibleTabs.map(({ id, title }) => <TabsPanel key={id} value={id} className="space-y-4"><ResultsTable key={revision} id={id} title={title} table={consolidated.tables[id]} revision={revision} /></TabsPanel>)}
     </Tabs>}
     {controller && <ImportDialog controller={controller} onClose={() => { controller.abort(); setController(null); }} onImported={onImported} duplicateOf={duplicateOf} />}
-    <Dialog open={confirmClear} onOpenChange={(open) => setConfirmClear(open)}>
-      <DialogContent showCloseButton={false}>
-        <DialogTitle>Limpiar</DialogTitle>
-        <DialogDescription>Se eliminarán los archivos y todos los resultados procesados de ambos regímenes de esta pantalla. Esta acción no se puede deshacer.</DialogDescription>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setConfirmClear(false)}>Cancelar</Button>
-          <Button variant="destructive" onClick={clear}>Limpiar</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </div>;
 }

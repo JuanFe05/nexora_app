@@ -1,3 +1,15 @@
+export type OriginalDocument = Record<string, unknown>;
+export type ReconciliationDetail = {
+  regimen: Regime; archivo: string; usuario_indice: number; tipo: "consultas" | "procedimientos"; servicio_indice: number; fila: number;
+  cups_id_dia_mes: string; cups: string; documento: string; dia: string; mes: string;
+  estado: "actualizado" | "sin_coincidencia" | "ambiguo" | "sede_no_configurada"; sede: string | null;
+  cod_prestador_anterior: string | null; cod_prestador_nuevo: string | null;
+};
+export type Reconciliation = {
+  resumen: { total_importados: number; encontrados: number; actualizados: number; sin_coincidencia: number; ambiguos: number; sedes_no_configuradas: number };
+  detalle: ReconciliationDetail[];
+};
+
 export type Regime = "subsidiado" | "contributivo";
 
 export type TableId = "transaccion" | "usuarios" | "consultas" | "procedimientos";
