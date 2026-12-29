@@ -141,10 +141,12 @@ class XlsxWriter:
         self._columns = list(columns)
         self._sheet: IO[bytes] | None = None
         self._sheets = 0
+        self._names: list[str] = []
         self._rows = 0
 
-    def _open_sheet(self) -> None:
+    def _open_sheet(self, name: str | None = None) -> None:
         self._sheets += 1
+        self._names.append(name or f"Hoja{self._sheets}")
         sheet = self._zip.open(f"xl/worksheets/sheet{self._sheets}.xml", "w", force_zip64=True)
         widths = "".join(
             f'<col min="{i}" max="{i}" width="{min(40, max(12, len(c.id) + 2))}" customWidth="1"/>'
@@ -177,6 +179,12 @@ class XlsxWriter:
             self._sheet.close()
             self._sheet = None
 
+    def start_section(self, name: str, columns: Sequence[ExportColumn]) -> None:
+        """Closes the current sheet and opens a new named sheet with its own columns."""
+        self._close_sheet()
+        self._columns = list(columns)
+        self._open_sheet(name)
+
     def _cell(self, index: int, column: ExportColumn, value: Any) -> str:
         if _is_empty(value):
             return ""
@@ -205,7 +213,9 @@ class XlsxWriter:
         self._close_sheet()
         count = range(1, self._sheets + 1)
         head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        sheets = "".join(f'<sheet name="Hoja{n}" sheetId="{n}" r:id="rId{n}"/>' for n in count)
+        sheets = "".join(
+            f'<sheet name="{_xml_text(self._names[n - 1])}" sheetId="{n}" r:id="rId{n}"/>' for n in count
+        )
         rels = "".join(
             f'<Relationship Id="rId{n}" Type="{_REL_NS}/worksheet" '
             f'Target="worksheets/sheet{n}.xml"/>'
@@ -251,6 +261,22 @@ async def xlsx_stream(columns: Sequence[ExportColumn], chunks: Chunks) -> AsyncI
         writer = XlsxWriter(target, columns)
         async for chunk in chunks:
             await asyncio.to_thread(writer.write_rows, chunk)
+        await asyncio.to_thread(writer.close)
+        target.seek(0)
+        while block := await asyncio.to_thread(target.read, _READ_BLOCK):
+            yield block
+
+
+async def xlsx_book_stream(
+    sections: Sequence[tuple[str, Sequence[ExportColumn], Chunks]],
+) -> AsyncIterator[bytes]:
+    """One workbook with one named sheet per section; each sheet keeps its own headers and rows."""
+    with tempfile.TemporaryFile() as target:
+        writer = XlsxWriter(target, [])
+        for name, columns, chunks in sections:
+            await asyncio.to_thread(writer.start_section, name, columns)
+            async for chunk in chunks:
+                await asyncio.to_thread(writer.write_rows, chunk)
         await asyncio.to_thread(writer.close)
         target.seek(0)
         while block := await asyncio.to_thread(target.read, _READ_BLOCK):

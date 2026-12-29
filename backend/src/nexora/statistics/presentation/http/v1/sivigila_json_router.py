@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexora.identity_access.presentation.http.v1.dependencies.auth import require_permission
 from nexora.shared_kernel.export import ExportColumn
-from nexora.shared_kernel.export_writers import WRITERS
+from nexora.shared_kernel.export_writers import WRITERS, xlsx_book_stream
 from nexora.statistics.application import sivigila_json
 from nexora.statistics.application.ports import CatalogOption
 from nexora.statistics.application.report import Report
@@ -165,6 +165,45 @@ async def exportar(body: ExportBody, principal: Annotated[Any, Principal]) -> St
         writer(columns, chunks()), media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="sivigila-{body.tabla}.{extension}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+class UnifiedExportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    secciones: list[ExportBody] = Field(min_length=1, max_length=4)
+
+
+SHEET_NAMES = {"transaccion": "Transacción", "usuarios": "Usuarios", "consultas": "Consultas", "procedimientos": "Procedimientos"}
+
+
+async def _one_chunk(rows: list[dict[str, Any]]) -> AsyncIterator[list[dict[str, Any]]]:
+    yield rows
+
+
+@router.post("/exportar-unido", summary="Exportar pestañas unidas en un libro Excel",
+             description="Un libro .xlsx con una hoja por tabla (Transacción, Usuarios, Consultas, Procedimientos).")
+async def exportar_unido(body: UnifiedExportBody, principal: Annotated[Any, Principal]) -> StreamingResponse:
+    if any(section.formato != "xlsx" for section in body.secciones):
+        raise InvalidReportFilter("Las exportaciones unidas solo están disponibles en Excel.")
+    if len({section.tabla for section in body.secciones}) != len(body.secciones):
+        raise InvalidReportFilter("Cada tabla puede aparecer una sola vez.")
+    sections = []
+    for section in body.secciones:
+        ids = [column.id for column in section.columnas]
+        if len(set(ids)) != len(ids):
+            raise InvalidReportFilter("No se permiten columnas duplicadas.")
+        for row in section.filas:
+            if any(key not in ids for key in row):
+                raise InvalidReportFilter("Las filas contienen columnas no declaradas.")
+        columns = [ExportColumn(column.id, column.type) for column in section.columnas]
+        sections.append((SHEET_NAMES[section.tabla], columns, _one_chunk(section.filas)))
+    return StreamingResponse(
+        xlsx_book_stream(sections),
+        media_type=WRITERS["xlsx"][1],
+        headers={
+            "Content-Disposition": 'attachment; filename="sivigila-json-unido.xlsx"',
             "Cache-Control": "no-store",
         },
     )

@@ -19,7 +19,7 @@ server {
 
     # ANNAR, Ser Laboral y SIVIGILA JSON (procesar/exportar) usan cuerpos de hasta 25 MiB, igual que FastAPI.
     # La excepción y el 413 JSON quedan limitados a estos endpoints.
-    location ~ ^/api(/v[0-9]+)?/statistics/administrative/(lab-consumption/(ser-laboral|annar-lab)|sivigila-json/(procesar|exportar))/?$ {
+    location ~ ^/api(/v[0-9]+)?/statistics/administrative/(lab-consumption/(ser-laboral|annar-lab)|sivigila-json/(procesar|exportar(-unido)?))/?$ {
         client_max_body_size 25m;
         error_page 413 = @lab_consumption_upload_too_large;
         proxy_pass ${API_UPSTREAM};
