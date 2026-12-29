@@ -144,7 +144,7 @@ it("shows the record and the ten admission support cards in order", async () => 
   const user = userEvent.setup();
   mount();
   await search(user);
-  expect(await screen.findByRole("heading", { name: "Admisión 79307" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Información de la admisión" })).toBeVisible();
   expect(api.searchSupportRecord).toHaveBeenCalledWith("admision", "79307");
   for (const code of ["LDP", "CRC", "OPF", "HEV", "HUA", "HAM", "PDX", "TAP", "FAT", "OTROS"]) {
     expect(screen.getByRole("region", { name: new RegExp(`^${code} –`) })).toBeVisible();
@@ -158,7 +158,7 @@ it("reports a missing record and backend errors", async () => {
   mount();
   await search(user);
   expect(await screen.findByText("No existe un registro que coincida con los datos ingresados.")).toBeVisible();
-  expect(screen.queryByRole("heading", { name: /Admisión 79307/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: /Información de la admisión/ })).not.toBeInTheDocument();
 });
 
 it("disables upload and explains why when the record is not eligible", async () => {
@@ -175,7 +175,7 @@ it("rejects a fake PDF per file and blocks sending", async () => {
   const user = userEvent.setup({ applyAccept: false });
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), new File(["PK zip"], "fake.pdf", { type: "application/pdf" }));
   expect(await screen.findByText("Solo se permiten archivos PDF.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
@@ -190,7 +190,7 @@ it("confirms, sends once, refreshes the record and reports success", async () =>
     soportes: [{ id: "s-HEV", tipo_soporte: "HEV", consecutivo: 1, nombre_archivo: "HEV_79307.pdf", tamano_bytes: 30, fecha_envio: "2026-12-02T10:00:00Z", usuario_envia: "Ana Perez" }] } as SupportRecord;
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   vi.mocked(api.getSupportRecord).mockResolvedValueOnce(record).mockResolvedValue({ ...sent, soportes: ["HEV", "LDP", "CRC"].map(tipo_soporte => ({ ...sent.soportes[0], id: `s-${tipo_soporte}`, tipo_soporte })) } as SupportRecord);
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
@@ -211,7 +211,7 @@ it("never reports success when the backend rejects the upload", async () => {
   vi.mocked(api.uploadSupport).mockRejectedValue(new ApiError(503, "El almacenamiento de soportes no está disponible.", null));
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
@@ -264,9 +264,9 @@ it("clears type, number, validation and results", async () => {
   const user = userEvent.setup();
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await user.click(screen.getByRole("button", { name: "Limpiar" }));
-  expect(screen.queryByRole("heading", { name: "Admisión 79307" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Información de la admisión" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Número de admisión o transacción")).toHaveValue("");
 });
 
@@ -279,7 +279,7 @@ it("keeps sending after a failure, never delivers a partial batch and retries on
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para CRC"), pdf("c", "crc.pdf"));
   await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
   await user.upload(screen.getByLabelText("Seleccionar PDF para HAM"), pdf("h", "ham.pdf"));
@@ -303,7 +303,7 @@ it("binds files to the selected record without repeating admission and patient i
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   expect(screen.queryByLabelText("Contexto de la carga")).not.toBeInTheDocument();
   await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
   await attachMandatory(user);
@@ -325,7 +325,7 @@ it("retries one failed file from its card without resending stored files, delive
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   for (const [type, name] of [["CRC", "crc.pdf"], ["TAP", "tap.pdf"], ["LDP", "ldp.pdf"]]) await user.upload(screen.getByLabelText(`Seleccionar PDF para ${type}`), pdf(type, name));
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enviar soportes" }));
@@ -354,7 +354,7 @@ it("shows the initial empty state until a record is found, then hides it", async
   expect(screen.getByText("Busque un registro para cargar soportes")).toBeVisible();
   expect(screen.getByText(/Seleccione el tipo de registro e ingrese el número de admisión o transacción para consultar la información y cargar los soportes/)).toBeVisible();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   expect(screen.queryByText("Busque un registro para cargar soportes")).not.toBeInTheDocument();
 });
 
@@ -385,7 +385,7 @@ it("reports a query error and allows consulting again", async () => {
   await search(user);
   expect(await screen.findByText(/Ocurrió un problema al consultar el registro/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Volver a consultar" }));
-  expect(await screen.findByRole("heading", { name: "Admisión 79307" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Información de la admisión" })).toBeVisible();
   expect(api.searchSupportRecord).toHaveBeenCalledTimes(2);
 });
 
@@ -397,7 +397,7 @@ it("shows only LDP, OPF, HEV and PDX for a transaction", async () => {
   await user.click(await screen.findByRole("option", { name: "Transacción" }));
   await user.type(screen.getByLabelText("Número de admisión o transacción"), "277923");
   await user.click(screen.getByRole("button", { name: "Consultar" }));
-  await screen.findByRole("heading", { name: "Transacción 277923" });
+  await screen.findByRole("heading", { name: "Información de la transacción" });
   const titles = screen.getAllByRole("region", { name: / – / }).map((node) => node.getAttribute("aria-label")?.split(" – ")[0]);
   expect(titles).toEqual(["LDP", "OPF", "HEV", "PDX"]);
   expect(within(screen.getByRole("region", { name: /^HEV –/ })).getByText("(Opcional)")).toBeVisible();
@@ -416,7 +416,7 @@ it.each([true, false])("sends a transaction with HEV attached=%s, keeping HEV op
   await user.click(await screen.findByRole("option", { name: "Transacción" }));
   await user.type(screen.getByLabelText("Número de admisión o transacción"), "79307");
   await user.click(screen.getByRole("button", { name: "Consultar" }));
-  await screen.findByRole("heading", { name: "Transacción 79307" });
+  await screen.findByRole("heading", { name: "Información de la transacción" });
   for (const code of ["CRC", "HUA", "HAM", "TAP", "FAT", "OTROS"]) expect(screen.queryByLabelText(`Seleccionar PDF para ${code}`)).toBeNull();
   await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
   if (withHev) await user.upload(screen.getByLabelText("Seleccionar PDF para HEV"), pdf());
@@ -435,7 +435,7 @@ it("does not allow sending until every mandatory support is attached", async () 
   const user = userEvent.setup();
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await user.upload(screen.getByLabelText("Seleccionar PDF para LDP"), pdf("l", "ldp.pdf"));
   expect(screen.getByRole("button", { name: "Enviar soportes" })).toBeDisabled();
   expect(screen.queryByText(/Falta adjuntar/)).not.toBeInTheDocument();
@@ -449,7 +449,7 @@ it("adds up to two independent OTROS cards, all titled OTROS, and sends each fil
   vi.mocked(api.deliverSupports).mockResolvedValue(undefined as never);
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   expect(screen.getAllByRole("region", { name: /^OTROS –/ })).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
   await user.click(screen.getByRole("button", { name: "Agregar otro documento" }));
@@ -470,7 +470,7 @@ it("states format and size once and cancels extra OTROS cards (empty at once, wi
   const user = userEvent.setup();
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   expect(screen.getByText(/^Formato aceptado: PDF, máximo .* por archivo\.$/)).toBeVisible();
   expect(screen.queryByText(/·\s*Máximo/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Eliminar categoría/ })).not.toBeInTheDocument();
@@ -608,7 +608,7 @@ it.each(["REENVIADA", "ACEPTADA", "REEMPLAZADA", "CANCELADA"] as const)("shows r
   const user = userEvent.setup();
   mount();
   await search(user);
-  await screen.findByRole("heading", { name: "Admisión 79307" });
+  await screen.findByRole("heading", { name: "Información de la admisión" });
   await attachMandatory(user);
   await user.click(screen.getByRole("button", { name: "Enviar soportes" }));
   const dialog = await screen.findByRole("dialog");
