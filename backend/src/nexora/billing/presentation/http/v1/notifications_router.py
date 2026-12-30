@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 
 from nexora.billing.infrastructure.persistence.models import NotificationModel
 from nexora.billing.infrastructure.realtime.outbox import append, payload
+from nexora.billing.presentation.http.v1.returns_router import _hides_creator
 from nexora.identity_access.presentation.http.v1.dependencies.auth import (
     PrincipalDep,
     SessionDep,
@@ -50,7 +51,7 @@ async def list_notifications(
                 "ruta": n.route,
                 # Filter a copy at read time, including previously stored notices.
                 "datos": ({k: v for k, v in n.data.items() if k != "creada_por"}
-                          if "AUX_ASESORES" in principal.roles and n.data is not None
+                          if _hides_creator(principal) and n.data is not None
                           else n.data),
                 "leida": n.read,
                 "fecha": n.at.isoformat(),

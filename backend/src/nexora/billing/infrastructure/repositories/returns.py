@@ -45,7 +45,7 @@ class ReturnFilters:
     number: str | None = None
     status: str | None = None
     assigned_to: UUID | None = None
-    only_assigned_to: UUID | None = None
+    only_assigned_to: UUID | frozenset[UUID] | None = None
     company: str | None = None
     date_from: date | None = None
     date_to: date | None = None
@@ -56,7 +56,9 @@ class ReturnRepository:
         self._session = session
 
     # ------------------------------------------------------------------ reads
-    async def assignable_advisors(self, user_id: UUID | None = None) -> list[dict[str, Any]]:
+    async def assignable_advisors(
+        self, user_id: UUID | None = None, *, advisor_roles: bool = False
+    ) -> list[dict[str, Any]]:
         """Use IAM's effective-access resolver, including direct grants and revocations."""
         from nexora.identity_access.infrastructure.persistence.models import UserModel
         from nexora.identity_access.infrastructure.persistence.repositories import (
@@ -68,6 +70,17 @@ class ReturnRepository:
         query = select(user.id, name.label("nombre")).where(user.status == "activo")
         if user_id is not None:
             query = query.where(user.id == user_id)
+        if advisor_roles:  # reassignment targets; the approval of the sender does not filter
+            from nexora.identity_access.infrastructure.persistence.models import (
+                RoleAssignmentModel,
+                RoleModel,
+            )
+
+            query = query.where(user.id.in_(
+                select(RoleAssignmentModel.user_id)
+                .join(RoleModel, RoleModel.id == RoleAssignmentModel.role_id)
+                .where(RoleModel.code.in_(("AUX_ASESORES", "COOR_ASESORES")))
+            ))
         rows = (await self._session.execute(query.order_by(name, user.id))).all()
         access = SqlAlchemyAccessRepository(self._session)
         result = []
@@ -78,6 +91,24 @@ class ReturnRepository:
                 if len(result) == 200:
                     break
         return result
+
+    async def advisor_team(self, coordinator_id: UUID) -> frozenset[UUID]:
+        """The coordinator plus every user holding the AUX_ASESORES role."""
+        from nexora.identity_access.infrastructure.persistence.models import (
+            RoleAssignmentModel,
+            RoleModel,
+        )
+
+        members = await self._session.execute(
+            select(RoleAssignmentModel.user_id)
+            .join(RoleModel, RoleModel.id == RoleAssignmentModel.role_id)
+            .where(RoleModel.code == "AUX_ASESORES")
+        )
+        return frozenset({coordinator_id, *members.scalars()})
+
+    @staticmethod
+    def _assigned_within(scope: UUID | frozenset[UUID]):
+        return ReturnModel.assigned_to.in_(scope if isinstance(scope, frozenset) else [scope])
 
     async def preauditors(self) -> list[UUID]:
         from nexora.identity_access.infrastructure.persistence.models import UserModel
@@ -119,7 +150,7 @@ class ReturnRepository:
         if filters.view == "gestionadas" and filters.only_assigned_to is None:
             predicate = or_(predicate, ReturnModel.review_status == "CANCELADA")
         if filters.only_assigned_to is not None:
-            predicate = and_(predicate, ReturnModel.assigned_to == filters.only_assigned_to)
+            predicate = and_(predicate, cls._assigned_within(filters.only_assigned_to))
         return predicate
 
     async def user_name(self, user_id: UUID) -> str:
@@ -347,7 +378,7 @@ class ReturnRepository:
         if filters.assigned_to:
             query = query.where(ReturnModel.assigned_to == filters.assigned_to)
         if filters.only_assigned_to:
-            query = query.where(ReturnModel.assigned_to == filters.only_assigned_to)
+            query = query.where(self._assigned_within(filters.only_assigned_to))
         if filters.company:
             query = query.where(CompanyModel.name.ilike(f"%{filters.company}%"))
         if filters.date_from:
@@ -382,7 +413,7 @@ class ReturnRepository:
             result[scope.view] = (await self._session.execute(query)).scalar_one()
         return result
 
-    async def advisors(self) -> list[dict[str, Any]]:
+    async def advisors(self, scope: frozenset[UUID] | None = None) -> list[dict[str, Any]]:
         """Distinct responsible users of existing returns, for the supervisor filter."""
         name = user_display_name(ReturnModel.assigned_to)
         query = (
@@ -391,6 +422,8 @@ class ReturnRepository:
             .distinct()
             .order_by(name)
         )
+        if scope is not None:
+            query = query.where(self._assigned_within(scope))
         return [dict(r) for r in (await self._session.execute(query)).mappings()]
 
     async def detail(self, return_id: UUID) -> dict[str, Any] | None:

@@ -131,13 +131,31 @@ def _has_auxiliar_views(principal: AuthenticatedPrincipal) -> bool:
             or principal.has_permission(PREAUDIT))
 
 
+def _is_advisor_coordinator(principal: AuthenticatedPrincipal) -> bool:
+    """An advisor who also reads the returns assigned to the AUX_ASESORES users."""
+    return (_is_advisor(principal) and principal.has_permission(CORRECT)
+            and "COOR_ASESORES" in principal.roles)
+
+
+async def _advisor_scope(
+    repository: ReturnRepository, principal: AuthenticatedPrincipal
+) -> UUID | frozenset[UUID]:
+    if _is_advisor_coordinator(principal):
+        return await repository.advisor_team(principal.user.id)
+    return principal.user.id
+
+
 def _allowed_views(principal: AuthenticatedPrincipal) -> set[str]:
-    if _has_auxiliar_views(principal):
+    if _has_auxiliar_views(principal) or _is_advisor_coordinator(principal):
         return _AUXILIAR_VIEWS | _ADVISOR_VIEWS
     return set(_ADVISOR_VIEWS) if principal.has_permission(CORRECT) else set()
 
 
-async def get_read_service(service: ServiceDep, principal: Anyone) -> ReturnService:
+async def get_read_service(
+    service: ServiceDep, session: SessionDep, principal: Anyone
+) -> ReturnService:
+    if _is_advisor_coordinator(principal):
+        service.read_team = await ReturnRepository(session).advisor_team(principal.user.id)
     return service
 
 
@@ -156,16 +174,27 @@ def _plain(data: Any) -> Any:
     return _iso(data)
 
 
+def _hides_creator(principal: AuthenticatedPrincipal) -> bool:
+    """Neither AUX_ASESORES nor the advisor coordinator learns who created a return."""
+    return "AUX_ASESORES" in principal.roles or (
+        "COOR_ASESORES" in principal.roles and _is_advisor_coordinator(principal))
+
+
+def _can_trace(principal: AuthenticatedPrincipal) -> bool:
+    """The coordinator role never sees the traceability, whatever permission it carries."""
+    return principal.has_permission(TRACE) and not _is_advisor_coordinator(principal)
+
+
 def _mask_creator(payload: dict[str, Any], principal: AuthenticatedPrincipal) -> dict[str, Any]:
     """Hide only creator identity, after ownership and action flags are computed."""
-    if "AUX_ASESORES" in principal.roles:
+    if _hides_creator(principal):
         return {**payload, "creada_por": None, "creada_por_id": None, "id_creador": None}
     return payload
 
 
 def _hide_trace(payload: dict[str, Any], principal: AuthenticatedPrincipal) -> dict[str, Any]:
     """Drop the process events unless the caller holds the traceability permission."""
-    if principal.has_permission(TRACE):
+    if _can_trace(principal):
         return payload
     return {**payload, "eventos": []}
 
@@ -260,20 +289,27 @@ async def list_returns(
     record_type = None
     if tipo:
         record_type = _kind(tipo).record_type
-    items, total = await ReturnRepository(session).list(
+    repository = ReturnRepository(session)
+    coordinator = _is_advisor_coordinator(principal)
+    scope = None
+    if _is_advisor(principal) and (coordinator or vista in _ADVISOR_VIEWS):
+        # «Mis devoluciones» is personal, also for a coordinator.
+        scope = (principal.user.id if vista == "mias"
+                 else await _advisor_scope(repository, principal))
+    items, total = await repository.list(
         ReturnFilters(
             view=vista,
             # A masked user must not be able to probe creators by filtering on their ids.
             created_by=(principal.user.id if vista == "mias" and _has_auxiliar_views(principal)
-                        else None if "AUX_ASESORES" in principal.roles
+                        else None if _hides_creator(principal)
                         else creada_por or created_by),
             record_type=record_type,
             number=numero.strip() if numero else None,
             status=estado,
-            assigned_to=asesor if (vista in _AUXILIAR_VIEWS or supervisor) else None,
-            only_assigned_to=(
-                principal.user.id if vista in _ADVISOR_VIEWS and _is_advisor(principal) else None
+            assigned_to=(
+                asesor if (vista in _AUXILIAR_VIEWS or supervisor or coordinator) else None
             ),
+            only_assigned_to=scope,
             company=empresa,
             date_from=desde,
             date_to=hasta,
@@ -289,23 +325,30 @@ async def list_returns(
 
 @returns_router.get("/counts", summary="Contadores de cada vista visible para el usuario")
 async def counts(principal: Anyone, session: SessionDep) -> dict[str, int]:
+    repository = ReturnRepository(session)
+    scope = await _advisor_scope(repository, principal) if _is_advisor(principal) else None
+    coordinator = _is_advisor_coordinator(principal)
     scopes = []
     for view in _allowed_views(principal):
         scopes.append(ReturnFilters(
             view=view,
             created_by=(principal.user.id if view == "mias"
                         and _has_auxiliar_views(principal) else None),
-            only_assigned_to=(principal.user.id if view in _ADVISOR_VIEWS
-                              and _is_advisor(principal) else None),
+            only_assigned_to=(principal.user.id if view == "mias" and coordinator
+                              else scope if coordinator or view in _ADVISOR_VIEWS else None),
         ))
-    return await ReturnRepository(session).counts(scopes)
+    return await repository.counts(scopes)
 
 
 @returns_router.get("/advisors", summary="Asesores responsables para filtrar")
 async def advisors(principal: Anyone, session: SessionDep) -> list[dict[str, Any]]:
+    repository = ReturnRepository(session)
+    if _is_advisor_coordinator(principal):
+        team = await repository.advisor_team(principal.user.id)
+        return _plain(await repository.advisors(team))
     if not _has_auxiliar_views(principal):
         raise HTTPException(403, "No tiene permiso para esta consulta.")
-    return _plain(await ReturnRepository(session).advisors())
+    return _plain(await repository.advisors())
 
 
 @returns_router.get("/assignable-advisors", summary="Asesores disponibles para reasignar")
@@ -313,7 +356,32 @@ async def assignable_advisors(
     session: SessionDep,
     _: Annotated[AuthenticatedPrincipal, Depends(require_permission(REASSIGN))],
 ) -> list[dict[str, Any]]:
-    return _plain(await ReturnRepository(session).assignable_advisors())
+    return _plain(await ReturnRepository(session).assignable_advisors(advisor_roles=True))
+
+
+class AssigneeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_asesor: UUID
+
+
+@returns_router.put("/{return_id}/assignee", summary="Reasignar el asesor (coordinador)")
+async def reassign(
+    return_id: UUID,
+    body: AssigneeIn,
+    service: ReadServiceDep,
+    session: SessionDep,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permission(REASSIGN))],
+) -> dict[str, bool]:
+    if not _is_advisor_coordinator(principal):
+        raise HTTPException(403, "No tiene permiso para reasignar devoluciones.")
+    try:
+        visible = await service.reassign(return_id, principal.user.id, body.id_asesor)
+        await session.commit()
+    except ReturnError as error:
+        await session.rollback()
+        raise _fail(error) from None
+    # False once it leaves the coordinator's scope, so the client closes the detail.
+    return {"visible": visible}
 
 
 @returns_router.patch("/{return_id}", summary="Editar una devolución")
@@ -351,7 +419,12 @@ async def detail(return_id: UUID, service: ReadServiceDep, principal: Anyone) ->
             result["estado"] in ("PENDIENTE", "EN_GESTION") and principal.has_permission(CREATE)
             and result["estado_revision"] == "APROBADA" and not result["bloqueada_para_creador"]
         )
-        result["puede_reasignar"] = result["puede_editar"] and principal.has_permission(REASSIGN)
+        result["puede_reasignar"] = principal.has_permission(REASSIGN) and (
+            result["puede_editar"]
+            or (_is_advisor_coordinator(principal)
+                and result["estado"] in ("PENDIENTE", "EN_GESTION")
+                and result["estado_revision"] == "APROBADA")
+        )
         return _plain(_hide_trace(_mask_creator(result, principal), principal))
     except ReturnError as error:
         raise _fail(error) from None
@@ -393,6 +466,8 @@ async def folder_file(
 
 @returns_router.get("/{return_id}/history", summary="Todos los ciclos del registro")
 async def history(return_id: UUID, service: ReadServiceDep, principal: Tracer) -> list[Any]:
+    if not _can_trace(principal):
+        raise HTTPException(403, "No tiene permiso para consultar la trazabilidad.")
     try:
         cycles = await service.history(
             return_id, principal.user.id, advisor=_is_advisor(principal)

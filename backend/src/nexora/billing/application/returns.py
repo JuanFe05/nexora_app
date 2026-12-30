@@ -95,6 +95,8 @@ class ReturnService:
         self.read_user: UUID | None = None
         self.read_pending = False
         self.read_assigned = False
+        #: Assignees whose returns an advisor coordinator may read (never manage).
+        self.read_team: frozenset[UUID] = frozenset()
 
     # ---------------------------------------------------------------- helpers
     def _location(self) -> StorageLocation:
@@ -115,11 +117,17 @@ class ReturnService:
                 and row.review_status == "APROBADA")
         )
 
+    def _advisor_may_access(self, row, user_id: UUID, *, lock: bool = False) -> bool:
+        if row.assigned_to == user_id and row.review_status == "APROBADA":
+            return True
+        # Team scope is read-only: a locked (write) load always requires the own assignment.
+        return (not lock and row.assigned_to in self.read_team
+                and row.review_status in ("PENDIENTE_REVISION", "APROBADA"))
+
     async def _load(self, return_id: UUID, user_id: UUID, *, advisor: bool, lock: bool = False):
         row = await self._repo.get(return_id, lock=lock)
         if (row is None or (not lock and not self._visible(row))
-            or (advisor and (row.assigned_to != user_id
-            or row.review_status != "APROBADA"))):
+            or (advisor and not self._advisor_may_access(row, user_id, lock=lock))):
             raise ReturnError(404, "Devolución no encontrada.")
         return row
 
@@ -279,6 +287,14 @@ class ReturnService:
     async def edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any]):
         return await self._edit(return_id, user_id, changes)
 
+    async def reassign(self, return_id: UUID, user_id: UUID, assignee: UUID) -> bool:
+        """Change only the assignee of a return inside the coordinator's scope."""
+        row = await self._repo.get(return_id, lock=True)
+        if row is None or not self._advisor_may_access(row, user_id):
+            raise ReturnError(404, "Devolución no encontrada.")
+        row = await self._edit(return_id, user_id, {"id_asesor": assignee})
+        return self._advisor_may_access(row, user_id)
+
     async def _edit(self, return_id: UUID, user_id: UUID, changes: dict[str, Any], *, preaudit=False
         ):
         row = await self._load(return_id, user_id, advisor=False, lock=True)
@@ -315,7 +331,9 @@ class ReturnService:
             raise ReturnError(422, "No se puede reasignar durante la preauditoría.")
         previous = row.assigned_to
         assignee = changes.get("id_asesor", previous)
-        if "id_asesor" in changes and not await self._repo.assignable_advisors(assignee):
+        if "id_asesor" in changes and not await self._repo.assignable_advisors(
+            assignee, advisor_roles=True
+        ):
             raise ReturnError(422, "El asesor seleccionado no es válido.")
         reassigned = assignee != previous
         if reassigned:
@@ -626,7 +644,7 @@ class ReturnService:
             # walk continues through them so the approved ones before them stay reachable.
             if not self._visible(current):
                 continue
-            if advisor and (current.review_status != "APROBADA" or current.assigned_to != user_id):
+            if advisor and not self._advisor_may_access(current, user_id):
                 continue
             chain.append(await self.detail(current.id, user_id, advisor=advisor))
         return list(reversed(chain))

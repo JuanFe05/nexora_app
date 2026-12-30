@@ -1,7 +1,7 @@
 """Documentary returns: create, assign, correct only returned supports, resend, review, trace."""
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
 
 from tests.integration.test_billing_api import (
     _operational_rows,
@@ -44,6 +44,22 @@ async def people(client, seeder, db_session, admin):
     permission = await repository.get_permission_by_code("facturacion.devoluciones.gestionar")
     await repository.set_user_permission(manager_id, permission.id, "otorgado", aux_id)
     return aux_id, aux, adv_id, adv, other, reviewer, third, manager
+
+
+@pytest.fixture
+async def coordinators(client, seeder, db_session, admin):
+    """Created before `world`, which shares its transaction with the HTTP requests."""
+    from nexora.identity_access.infrastructure.persistence.administration_repository import (
+        SqlAlchemyAdministrationRepository,
+    )
+
+    users = [await make_user(seeder, db_session, client, name, "COOR_ASESORES")
+             for name in ("coord1", "coord2")]
+    repository = SqlAlchemyAdministrationRepository(db_session)
+    permission = await repository.get_permission_by_code("facturacion.devoluciones.reasignar")
+    await repository.set_user_permission(users[0][0], permission.id, "otorgado", users[0][0])
+    await db_session.commit()
+    return users
 
 
 @pytest.fixture
@@ -192,7 +208,7 @@ async def test_creator_mask_assigned_advisor(client, world, surface):
 
 
 async def test_creator_mask_mixed_role_preserves_payloads(client, world, billing_db):
-    from uuid import UUID
+    from uuid import UUID, UUID
 
     return_id = await _flow_to_resent(client, world)
     second = await client.post(f"{RETURNS}/{return_id}/new-return", headers=world["aux"],
@@ -1226,3 +1242,118 @@ async def test_removed_historial_view(client, world):
         response = await client.get(RETURNS, headers=actor, params={"vista": "historial"})
         assert response.status_code == 422
         assert response.json() == {"detail": "Vista no válida."}
+
+
+async def test_advisor_coordinator_sees_own_and_auxiliary_advisor_returns(
+    client, coordinators, world, db_session
+):
+    (coord_id, coord), (outsider_id, _) = coordinators
+    return_id = await create(client, world)  # assigned to an AUX_ASESORES
+    url = f"{RETURNS}/{return_id}"
+
+    async def totals():
+        result = {}
+        for view in ("creadas", "mias", "gestionadas"):
+            listed = await client.get(RETURNS, headers=coord, params={"vista": view})
+            assert listed.status_code == 200, listed.text
+            result[view] = listed.json()["total"]
+        assert (await client.get(f"{RETURNS}/counts", headers=coord)).json() == result
+        return result
+
+    async def assign(user_id):
+        from uuid import UUID
+
+        from nexora.billing.infrastructure.persistence.models import ReturnModel
+
+        await db_session.execute(
+            update(ReturnModel).where(ReturnModel.id == UUID(return_id)).values(assigned_to=user_id)
+        )
+
+    team = {"creadas": 1, "mias": 0, "gestionadas": 0}
+    assert await totals() == team
+    assert (await client.get(url, headers=coord)).status_code == 200
+    assert (await client.get(url + "/history", headers=coord)).status_code == 403
+    # Read access only: another advisor's return cannot be managed.
+    denied = await client.post(
+        url + "/files", headers={**coord, "Content-Type": "application/pdf"},
+        params={"soporte": "HEV"}, content=pdf("x"),
+    )
+    assert denied.status_code == 404
+
+    await assign(coord_id)
+    assert await totals() == {"creadas": 1, "mias": 1, "gestionadas": 0}
+    assert (await client.get(url, headers=coord)).status_code == 200
+
+    await assign(outsider_id)
+    assert await totals() == {"creadas": 0, "mias": 0, "gestionadas": 0}
+    assert (await client.get(url, headers=coord)).status_code == 404
+    # An AUX_ASESORES keeps seeing only their own returns, and no "creadas" view.
+    assert (await client.get(RETURNS, headers=world["other"])).status_code == 403
+
+
+async def test_advisor_coordinator_reassigns_with_the_permission(
+    client, coordinators, world, admin
+):
+    (coord_id, coord), (outsider_id, outsider) = coordinators
+    return_id = await create(client, world)
+    url = f"{RETURNS}/{return_id}"
+    body = {"id_asesor": str(coord_id)}
+
+    for actor in (outsider, world["adv"], world["aux"]):
+        denied = await client.put(url + "/assignee", headers=actor, json=body)
+        assert denied.status_code == 403
+    assert (await client.get(url, headers=coord)).json()["puede_reasignar"] is True
+
+    done = await client.put(url + "/assignee", headers=coord, json=body)
+    assert done.status_code == 200, done.text
+    assert done.json() == {"visible": True}
+    detail = (await client.get(url, headers=coord)).json()
+    assert detail["id_asignado"] == str(coord_id)
+    assert detail["creada_por"] is None and detail["eventos"] == []
+    detail = (await client.get(url, headers=admin)).json()
+    edited = [event for event in detail["eventos"] if event["accion"] == "EDITADA"]
+    assert len(edited) == 1 and edited[0]["detalle"].startswith("Asesor: ")
+    assert edited[0]["usuario"] and edited[0]["fecha"]
+
+    moved = await client.put(
+        url + "/assignee", headers=coord, json={"id_asesor": str(outsider_id)}
+    )
+    assert moved.json() == {"visible": False}
+    assert (await client.get(url, headers=coord)).status_code == 404
+    gone = await client.put(url + "/assignee", headers=coord, json=body)
+    assert gone.status_code == 404
+
+
+
+async def test_advisor_coordinator_never_sees_the_creator_or_the_traceability(
+    client, coordinators, world, admin
+):
+    (_, coord), _ = coordinators
+    url = f"{RETURNS}/{await create(client, world)}"
+    for payload in (
+        (await client.get(url, headers=coord)).json(),
+        (await client.get(RETURNS, headers=coord)).json()["items"][0],
+    ):
+        assert payload["creada_por"] is None
+        assert payload["creada_por_id"] is None and payload["id_creador"] is None
+    assert (await client.get(url, headers=coord)).json()["eventos"] == []
+    assert (await client.get(url + "/history", headers=coord)).status_code == 403
+    # Other roles keep both.
+    full = (await client.get(url, headers=admin)).json()
+    assert full["creada_por"] and full["eventos"]
+    assert (await client.get(url + "/history", headers=admin)).status_code == 200
+
+
+async def test_only_advisor_roles_can_be_assigned(client, coordinators, world, admin):
+    (coord_id, coord), _ = coordinators
+    url = f"{RETURNS}/{await create(client, world)}"
+    admin_id = (await client.get("/api/v1/auth/me", headers=admin)).json()["usuario"]["id"]
+    offered = await client.get(f"{RETURNS}/assignable-advisors", headers=coord)
+    assert offered.status_code == 200, offered.text
+    ids = {advisor["id"] for advisor in offered.json()}
+    assert str(coord_id) in ids and admin_id not in ids
+    # The administrator can correct returns, but holds neither advisor role.
+    rejected = await client.put(url + "/assignee", headers=coord, json={"id_asesor": admin_id})
+    assert rejected.status_code == 422, rejected.text
+    rejected = await client.patch(url, headers=admin, json={"id_asesor": admin_id})
+    assert rejected.status_code == 422, rejected.text

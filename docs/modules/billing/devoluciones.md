@@ -17,6 +17,25 @@ usuario; el backend repite todas las validaciones.
 Los usuarios sin el rol por defecto reciben el permiso como excepción individual (`permiso_usuario`).
 El asesor nunca crea devoluciones, acepta correcciones ni modifica las observaciones originales.
 
+### Alcance del coordinador de asesores (`COOR_ASESORES`)
+
+Además de sus propias devoluciones (como responsable de los soportes enviados), consulta las
+asignadas a usuarios con rol `AUX_ASESORES`:
+
+- Ve **Devoluciones creadas** (pendientes de revisión y aprobadas abiertas) y **Resueltas** (aprobadas
+  finalizadas) con contadores, detalle, historial, documentos y filtro por asesor limitados a ese alcance.
+  **Mis devoluciones** muestra solo las asignadas a él.
+- Con `facturacion.devoluciones.reasignar` puede cambiar el asesor de una devolución aprobada y abierta de
+  su alcance (`PUT /billing/returns/{id}/assignee`).
+- El nuevo asesor, en cualquier reasignación, debe poder corregir y tener rol `AUX_ASESORES` o
+  `COOR_ASESORES`. El cambio
+  queda en la trazabilidad; si sale de su alcance, deja de verla.
+- Es solo lectura sobre las devoluciones ajenas: corregir y reenviar sigue reservado al asignado.
+- **No ve** quién registró la devolución (detalle, tabla ni notificaciones) ni la trazabilidad o el
+  historial, aunque su rol tenga `facturacion.devoluciones.trazabilidad`. Quien además tenga permisos de
+  facturación (crear, preauditar o gestionar) conserva esa información.
+- El alcance depende del rol, no de un permiso nuevo; los demás roles no cambian.
+
 ## Pestañas y consultas
 
 Las vistas **Devoluciones creadas** e **Resueltas** requieren crear, preauditar o gestionar.
