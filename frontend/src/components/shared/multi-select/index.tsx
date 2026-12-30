@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { FittedChips } from "./fitted-chips";
 import { useErrorToast } from "../toast/use-error-toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,14 +30,16 @@ export type MultiSelectOption = { value: MultiSelectValue; label: string };
 export type MultiSelectProps = {
   id: string;
   label: string;
+  /** Marks the label with a visual asterisk; validation stays with the caller. */
+  required?: boolean;
   options: readonly MultiSelectOption[];
   value: MultiSelectValue[];
   onChange: (value: MultiSelectValue[]) => void;
   placeholder?: string;
   /** Adds a text search inside the popup (TailAdmin combobox) for long catalogs. */
   searchable?: boolean;
-  /** Shows every selected option as a removable chip (the trigger grows in height) instead of the first chip plus «+N». */
-  showAllChips?: boolean;
+  /** Shows as many removable chips as fit in one row plus «+N», instead of only the first one. The height never changes. */
+  fitChips?: boolean;
   disabled?: boolean;
   loading?: boolean;
   error?: string;
@@ -44,7 +47,6 @@ export type MultiSelectProps = {
 };
 
 const triggerClassName = "cursor-pointer py-1 ps-3 pe-3.5";
-const growingTriggerClassName = "data-[size=default]:h-auto data-[size=default]:min-h-11";
 const itemClassName =
   "gap-3 pe-3 [&_[data-slot=select-item-indicator]]:hidden [&_[data-slot=combobox-item-indicator]]:hidden";
 const popupClassName = "min-w-56";
@@ -60,12 +62,13 @@ const searchListClassName = "max-h-none min-h-0 flex-1";
 export function MultiSelect({
   id,
   label,
+  required = false,
   options,
   value,
   onChange,
   placeholder = "Seleccionar opciones",
   searchable = false,
-  showAllChips = false,
+  fitChips = false,
   disabled = false,
   loading = false,
   error,
@@ -97,7 +100,7 @@ export function MultiSelect({
 
   function chip(item: MultiSelectValue): ReactNode {
     return (
-      <span key={String(item)} className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 py-1 ps-2.5 pe-1.5 text-sm font-normal text-gray-800 dark:border-gray-800 dark:bg-white/5 dark:text-white/90">
+      <span key={String(item)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 py-1 ps-2.5 pe-1.5 text-sm font-normal text-gray-800 dark:border-gray-800 dark:bg-white/5 dark:text-white/90">
         <span className="truncate" title={nameOf(item)}>
           {nameOf(item)}
         </span>
@@ -131,7 +134,7 @@ export function MultiSelect({
           {loading ? "Cargando opciones…" : placeholder}
         </span>
       );
-    if (showAllChips) return <div className="flex min-w-0 flex-wrap items-center gap-2 py-0.5">{values.map(chip)}</div>;
+    if (fitChips) return <FittedChips values={values} nameOf={nameOf} chip={chip} />;
     const [first, ...rest] = values;
     return (
       <div className="flex min-w-0 flex-nowrap items-center gap-2">
@@ -165,7 +168,7 @@ export function MultiSelect({
 
   return (
     <Field controlId={id} className="min-w-0">
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel>{required ? <span>{label}<span aria-hidden="true" data-required className="ms-0.5 text-red-500">*</span></span> : label}</FieldLabel>
       {searchable ? (
         <Combobox
           multiple
@@ -191,9 +194,9 @@ export function MultiSelect({
             data-slot="select-trigger"
             data-size="default"
             aria-label={ariaLabel}
-            className={cn(selectTriggerClassName, triggerClassName, showAllChips && growingTriggerClassName)}
+            className={cn(selectTriggerClassName, triggerClassName)}
           >
-            <span className={cn("flex min-w-0 flex-1 items-center text-start", !showAllChips && "truncate")}>
+            <span className="flex min-w-0 flex-1 items-center overflow-hidden text-start">
               {summary(value)}
             </span>
             <ChevronDownIcon className={selectTriggerChevronClassName} />
@@ -231,7 +234,7 @@ export function MultiSelect({
             render={<div />}
             nativeButton={false}
             aria-label={ariaLabel}
-            className={cn(triggerClassName, showAllChips && growingTriggerClassName)}
+            className={triggerClassName}
           >
             <SelectValue>{(values: MultiSelectValue[]) => summary(values ?? [])}</SelectValue>
           </SelectTrigger>

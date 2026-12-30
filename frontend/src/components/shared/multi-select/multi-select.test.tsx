@@ -142,3 +142,38 @@ it("exposes disabled, loading, error and retry states", () => {
   rerender(<MultiSelect {...props} />);
   expect(trigger()).not.toHaveAttribute("aria-disabled", "true");
 });
+
+/** jsdom has no layout: every chip measures 100px inside a 300px field. */
+function stubWidths() {
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 100 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 300 });
+  return () => { Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth"); Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); };
+}
+
+it("fitChips shows the chips that fit in one row and groups the rest in +N with a tooltip", async () => {
+  const restore = stubWidths();
+  try {
+    const user = userEvent.setup();
+    const many = ["Uno", "Dos", "Tres", "Cuatro", "Cinco"].map(label => ({ value: label, label }));
+    render(<MultiSelect id="m" label="Motivo" fitChips options={many} value={many.map(item => item.value)} onChange={() => {}} />);
+    const field = screen.getByRole("combobox", { name: /Motivo/ });
+    expect(within(field).getAllByRole("button", { name: /^Quitar/ }).map(node => node.getAttribute("aria-label"))).toEqual(["Quitar Uno", "Quitar Dos"]);
+    const more = within(field).getByLabelText("3 más: Tres, Cuatro, Cinco");
+    expect(more).toHaveTextContent("+3");
+    await user.hover(more);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("TresCuatroCinco");
+    expect(field).not.toHaveClass("data-[size=default]:h-auto");
+    const row = within(field).getByRole("button", { name: "Quitar Uno" }).parentElement!.parentElement!;
+    expect(row).toHaveClass("flex-nowrap", "overflow-hidden");
+    expect(row).not.toHaveClass("flex-wrap", "overflow-y-auto");
+  } finally { restore(); }
+});
+
+it("fitChips shows every chip and no counter when they all fit", () => {
+  const restore = stubWidths();
+  try {
+    render(<MultiSelect id="m" label="Sede" fitChips options={options} value={[1, 2]} onChange={() => {}} />);
+    expect(screen.getAllByRole("button", { name: /^Quitar/ })).toHaveLength(2);
+    expect(trigger()).not.toHaveTextContent("+");
+  } finally { restore(); }
+});
