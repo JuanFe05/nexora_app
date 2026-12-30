@@ -33,7 +33,7 @@ it("renders compact sections and the shared fixed shell", async () => {
   mount();
   expect(await screen.findByText("Información del registro")).toBeVisible();
   expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
-  expect(screen.getByRole("dialog")).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  expect(screen.getByRole("dialog")).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "h-auto", "max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
   expect(screen.getByRole("region", { name: "Información del creador" }).querySelectorAll("dt")).toHaveLength(2);
   const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
   expect(within(footer).queryByRole("button", { name: "Cerrar" })).toBeNull();
@@ -45,7 +45,7 @@ it("uses the same shell for create, with fixed header and footer", async () => {
   vi.mocked(api.listReturnReasons).mockResolvedValue([]);
   render(<ToastProvider><AuxiliarCreateDialog open onOpenChange={() => {}} onCreated={() => {}} /></ToastProvider>);
   const dialog = screen.getByRole("dialog");
-  expect(dialog).toHaveClass("sm:max-w-[min(95vw,1440px)]", "overflow-hidden", "max-h-[92dvh]");
+  expect(dialog).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "h-auto", "max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
   expect(dialog.querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
   expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass("shrink-0");
   expect(await screen.findByRole("button", { name: "Crear devolución" })).toBeDisabled();

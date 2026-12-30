@@ -11,12 +11,13 @@ import ReturnsPage from "../../pages/returns-page";
 import * as api from "../../api/returns-api";
 
 let permissions: string[] = [];
-vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ hasPermission: (p: string) => permissions.includes(p) }) }));
-vi.mock("../../api/returns-api", async (importOriginal) => ({ ...await importOriginal<typeof api>(), listReturns: vi.fn(), getReturnCounts: vi.fn(), listReturnAdvisors: vi.fn(), getReturn: vi.fn(), acceptReturn: vi.fn(), closeReturn: vi.fn() }));
+let roles: string[] = [];
+vi.mock("@/features/auth/use-auth", () => ({ useAuth: () => ({ roles, user: { id: "coord" }, hasPermission: (p: string) => permissions.includes(p) }) }));
+vi.mock("../../api/returns-api", async (importOriginal) => ({ ...await importOriginal<typeof api>(), listReturns: vi.fn(), getReturnCounts: vi.fn(), listReturnAdvisors: vi.fn(), getReturn: vi.fn(), listAssignableAdvisors: vi.fn(), reassignReturn: vi.fn(), acceptReturn: vi.fn(), closeReturn: vi.fn() }));
 vi.mock("../returns/auxiliar-create-dialog", () => ({ AuxiliarCreateDialog: ({ open, onCreated }: { open: boolean; onCreated: () => void }) => open ? <button onClick={onCreated}>Confirmar creación simulada</button> : null }));
 const create = "facturacion.devoluciones.crear", correct = "facturacion.devoluciones.corregir";
 beforeEach(() => {
-  sessionStorage.clear();
+  sessionStorage.clear(); roles = [];
   vi.mocked(api.listReturns).mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
   vi.mocked(api.getReturnCounts).mockResolvedValue({ creadas: 12, mias: 7, gestionadas: 4 });
   vi.mocked(api.listReturnAdvisors).mockResolvedValue([{ id: "a1", nombre: "Advisor One" }]);
@@ -228,4 +229,48 @@ it("shows cancelled returns and advisor filtering in Resueltas for auxiliar-only
  await user.click(await screen.findByRole("option",{name:"Advisor One"}));
  await user.click(panel.getByRole("button",{name:/^Consultar$/}));
  await waitFor(() => expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({vista:"gestionadas",asesor:"a1"}),expect.any(AbortSignal)));
+});
+
+it("gives the advisor coordinator the team views, and manages only their own returns", async () => {
+  permissions = [correct]; roles = ["COOR_ASESORES"]; const user = userEvent.setup();
+  const other = { id: "d1", estado: "PENDIENTE", ciclo: 1, numero: "123", id_asignado: "aux", motivos: [], documentos: [], eventos: [] } as never;
+  vi.mocked(api.getReturn).mockResolvedValue(other);
+  render(<MemoryRouter initialEntries={["/?detalle=d1"]}><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>);
+  expect(await screen.findByText("Información del registro")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Gestionar en Envío de Soportes" })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Devoluciones creadas 12", "Mis devoluciones 7", "Resueltas 4"]);
+  expect(screen.getByRole("tab", { name: /Mis devoluciones/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("button", { name: "Crear devolución" })).toBeNull();
+  expect(api.listReturnAdvisors).toHaveBeenCalled();
+});
+
+it("turns «Asesor asignado» into a selector that persists the reassignment only when allowed", async () => {
+  permissions = [correct, "facturacion.devoluciones.reasignar"]; roles = ["COOR_ASESORES"]; const user = userEvent.setup();
+  vi.mocked(api.getReturn).mockResolvedValue({ id: "d1", estado: "PENDIENTE", ciclo: 1, numero: "123", id_asignado: "aux", asignado_a: "Aux Uno", creada_por: "Facturador Uno", puede_reasignar: true, motivos: [], documentos: [], eventos: [] } as never);
+  vi.mocked(api.listAssignableAdvisors).mockResolvedValue([{ id: "aux", nombre: "Aux Uno" }, { id: "aux2", nombre: "Aux Dos" }]);
+  vi.mocked(api.reassignReturn).mockResolvedValue({ visible: true });
+  render(<MemoryRouter initialEntries={["/?detalle=d1"]}><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>);
+  const save = await screen.findByRole("button", { name: "Reasignar asesor" });
+  expect(save).toBeDisabled();
+  expect(screen.queryByText("Facturador Uno")).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "Asesor asignado" }));
+  await user.clear(screen.getByRole("combobox", { name: "Asesor asignado" }));
+  await user.click(await screen.findByRole("option", { name: "Aux Dos" }));
+  await user.click(save);
+  await waitFor(() => expect(api.reassignReturn).toHaveBeenCalledWith("d1", "aux2"));
+});
+
+it("hides the creator and the traceability from the advisor coordinator", async () => {
+  permissions = [correct, "facturacion.devoluciones.trazabilidad"]; roles = ["COOR_ASESORES"];
+  const row = { id: "d1", estado: "ACEPTADA", ciclo: 1, numero: "123", tipo_registro: "ADMISION", id_asignado: "aux", creada_por: "Facturador Uno", fecha_creacion: "2026-12-01T10:00:00Z", fecha_reenvio: null, motivos: [], documentos: [], es_propia: false,
+    eventos: [{ id: "e1", accion: "APROBADA", usuario: "Coordinadora Dos", fecha: "2026-12-02T10:00:00Z", detalle: null }] };
+  vi.mocked(api.getReturn).mockResolvedValue(row as never);
+  vi.mocked(api.listReturns).mockResolvedValue({ items: [row] as never, total: 1, limit: 10, offset: 0 });
+  render(<MemoryRouter initialEntries={["/?detalle=d1"]}><ToastProvider><ReturnsPage /></ToastProvider></MemoryRouter>);
+  expect(await screen.findByRole("region", { name: "Información del registro" })).not.toHaveTextContent("Usuario que realizó la devolución");
+  expect(screen.queryByRole("region", { name: "Información del creador" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Trazabilidad del proceso" })).toBeNull();
+  expect(screen.queryByText("Auxiliar que registró")).toBeNull();
+  expect(screen.queryByText("Facturador Uno")).toBeNull();
 });

@@ -73,7 +73,7 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByRole("heading", { name: "Detalle de la devolución" })).toBeVisible();
   const content = screen.getByRole("dialog");
-  expect(content).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  expect(content).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "h-auto", "max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
   // Same section pattern as «Historial completo»: a panel with its own header for every block.
   for (const name of ["Información del creador", "Motivos de devolución", "Observaciones del registro", "Trazabilidad del proceso"]) {
     expect(dialog.getByRole("region", { name }).querySelector("h3")!.parentElement!.previousElementSibling!.querySelector("svg")).not.toBeNull();
@@ -111,7 +111,7 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   expect(tabs.map(tab => tab.textContent)).toEqual(["Ciclo 1", "Ciclo 2"]);
   expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   const historyDialog = screen.getByRole("dialog");
-  expect(historyDialog).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  expect(historyDialog).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "h-auto", "max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
   expect(historyDialog.querySelector('[data-slot="dialog-header"] svg.lucide-history')).not.toBeNull();
   for (const tab of tabs) {
     await user.click(tab);
@@ -353,11 +353,11 @@ it("keeps the reason field as a single fixed-height row with every reason select
 it("uses wide dialogs for creation and confirmation", async () => {
   const user = userEvent.setup();
   await openCreate(user);
-  expect(screen.getByRole("dialog")).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "max-h-[92dvh]");
+  expect(screen.getByRole("dialog")).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "max-h-[calc(100dvh-2rem)]");
   await fillDraft(user);
   await user.click(screen.getByRole("button", { name: "Crear devolución" }));
   const confirmation = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
-  expect(confirmation).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "max-h-[88dvh]");
+  expect(confirmation).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "max-h-[calc(100dvh-2rem)]");
   for (const name of ["Información del registro", "Motivos de devolución seleccionados", "Observación registrada"]) expect(within(confirmation).getByRole("region", { name })).toBeVisible();
 });
 

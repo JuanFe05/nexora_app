@@ -26,13 +26,15 @@ const views: { view: ReturnView; title: string; detailed: boolean; statuses: Ret
 ];
 
 export default function ReturnsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, roles } = useAuth();
   const [params] = useSearchParams();
   const auxiliar = hasPermission(PERMISSIONS.facturacionDevolucionesCrear);
   const advisor = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
   const preauditor = hasPermission(PERMISSIONS.facturacionDevolucionesPreauditar);
   const facturador = auxiliar || preauditor || hasPermission(PERMISSIONS.facturacionDevolucionesGestionar);
-  const visible = views.filter(v => facturador || (advisor && !v.detailed));
+  // Reads the returns of the AUX_ASESORES team besides their own; the backend enforces that scope.
+  const coordinator = advisor && !facturador && Boolean(roles?.includes("COOR_ASESORES"));
+  const visible = views.filter(v => facturador || coordinator || (advisor && !v.detailed));
   const [auxReadOnly, setAuxReadOnly] = useState(false);
   const [selectedReview, setSelectedReview] = useState<string | null>(null);
   const [counts, setCounts] = useState<ReturnCounts>({});
@@ -44,7 +46,7 @@ export default function ReturnsPage() {
   const [selectedAux, setSelectedAux] = useState<string | null>(facturador ? params.get("detalle") : null);
   const [selectedAdvisor, setSelectedAdvisor] = useState<string | null>(!facturador && advisor ? params.get("detalle") : null);
   const [createdRevision, setCreatedRevision] = useState(0);
-  const [tab, setTab] = useState<string>(visible[0]?.view ?? "creadas");
+  const [tab, setTab] = useState<string>(coordinator ? "mias" : visible[0]?.view ?? "creadas");
   const detail = params.get("detalle");
   useResourceSync(["devoluciones"], () => setRevision(r => r + 1));
   useEffect(() => {
@@ -60,12 +62,12 @@ export default function ReturnsPage() {
     return () => controller.abort();
   }, [revision, auxiliar, advisor]);
   useEffect(() => {
-    if (!auxiliar) return;
+    if (!auxiliar && !coordinator) return;
     const controller = new AbortController();
     listReturnAdvisors(controller.signal).then(data => { if (!controller.signal.aborted) setAdvisors(data); })
       .catch(() => { if (!controller.signal.aborted) setError("No se pudieron cargar los asesores."); });
     return () => controller.abort();
-  }, [auxiliar, revision]);
+  }, [auxiliar, coordinator, revision]);
   return <div className="min-w-0 space-y-6">
     <PageMeta description={description} />
     <PageHeader icon={DocumentTextIcon} title="Devoluciones" description={description} />
@@ -73,10 +75,10 @@ export default function ReturnsPage() {
     {visible.length > 0 && <Tabs value={tab} onValueChange={value => { if (typeof value === "string") setTab(value); }}>
       <TabsList aria-label="Secciones de devoluciones">{visible.map(v => <TabsTrigger key={v.view} value={v.view}>{v.title} <Badge>{counts[v.view] ?? "—"}</Badge></TabsTrigger>)}</TabsList>
       {visible.map(v => <TabsPanel key={v.view} value={v.view} keepMounted className="space-y-6">
-        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} detailed={v.detailed || (v.view === "gestionadas" && facturador)} actionLabel={v.view === "mias" && !facturador ? "Gestionar" : "Consultar"}
+        <ReturnsList key={v.view === "creadas" ? createdRevision : v.view} {...v} detailed={v.detailed || coordinator || (v.view === "gestionadas" && facturador)} actionLabel={v.view === "mias" && !facturador && !coordinator ? "Gestionar" : "Consultar"}
           readOnly={facturador && v.view === "mias"} onReview={v.view === "creadas" && preauditor ? setSelectedReview : undefined}
           onOpen={facturador ? id => { setAuxReadOnly(v.view === "mias"); setSelectedAux(id); } : setSelectedAdvisor} onEdit={v.view === "creadas" && auxiliar ? setEditing : undefined} refreshKey={revision}
-          advisors={auxiliar && (v.view === "creadas" || v.view === "gestionadas" || (!v.detailed && advisor)) ? advisors : undefined}
+          advisors={(coordinator && v.view !== "mias") || (auxiliar && (v.view === "creadas" || v.view === "gestionadas" || (!v.detailed && advisor))) ? advisors : undefined}
           actions={v.view === "creadas" && auxiliar ? <Button type="button" size="lg" onClick={() => setCreating(true)}>Crear devolución</Button> : undefined} />
       </TabsPanel>)}
     </Tabs>}

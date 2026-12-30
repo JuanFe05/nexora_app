@@ -12,7 +12,7 @@ import { useAuth } from "@/features/auth/use-auth";
 import { PERMISSIONS } from "@/features/auth/permissions";
 
 export function useSupportReturn(id: string) {
-  const { user, hasPermission } = useAuth();
+  const { user, roles, hasPermission } = useAuth();
   const userId = user?.id;
   const canCorrect = hasPermission(PERMISSIONS.facturacionDevolucionesCorregir);
   const managementStarted = useRef<string | null>(null);
@@ -43,7 +43,8 @@ export function useSupportReturn(id: string) {
     managementStarted.current = key;
     void startReturnManagement(id).catch(() => { /* Opening management must never be blocked. */ });
   }, [detail, id, userId, canCorrect]);
-  const editable = !submitted && (detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION");
+  const teamReturn = Boolean(roles?.includes("COOR_ASESORES")) && detail?.id_asignado !== userId;
+  const editable = !submitted && !teamReturn && (detail?.estado === "PENDIENTE" || detail?.estado === "EN_GESTION");
   const [extraOthers, setExtraOthers] = useState<number[]>([]);
   const limit = detail?.limite_bytes ?? SUPPORT_MAX_BYTES;
   // Only files uploaded in THIS cycle count as received; the previous cycle's files live in the history.

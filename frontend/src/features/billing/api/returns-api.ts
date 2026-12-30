@@ -49,6 +49,11 @@ export function listAssignableAdvisors(signal?: AbortSignal) {
   return httpClient.get<import("../return-types").ReturnAdvisor[]>(`${base}/assignable-advisors`, { signal });
 }
 
+/** Coordinator reassignment; `visible` is false once the return leaves their scope. */
+export function reassignReturn(id: string, id_asesor: string) {
+  return httpClient.put<{ visible: boolean }>(`${base}/${id}/assignee`, { body: { id_asesor } });
+}
+
 export function updateReturn(id: string, body: import("../return-types").UpdateReturnInput) {
   return httpClient.patch<{id: string; estado: import("../return-types").ReturnStatus; ciclo: number}>(`${base}/${id}`, { body });
 }

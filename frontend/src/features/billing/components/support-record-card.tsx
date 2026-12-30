@@ -48,7 +48,8 @@ export function SupportRecordCard({ record, returnContext }: { record?: SupportR
       ["Número de factura", detail.numero_factura],
       ["Estado de origen", detail.estado_origen ? <SourceStatusBadge value={detail.estado_origen} /> : "—"],
       ["Estado de devolución", <ReturnStatusBadge key="status" status={detail.estado} />],
-      ["Número de ciclo", detail.ciclo], ["Usuario que realizó la devolución", detail.creada_por],
+      ["Número de ciclo", detail.ciclo],
+      ...(detail.creada_por ? [["Usuario que realizó la devolución", detail.creada_por] as [string, ReactNode]] : []),
       ["Asesor asignado", detail.asignado_a], ["Fecha de devolución", formatDateTime(detail.fecha_creacion)],
     ];
     return <Card aria-label="Información del registro">
