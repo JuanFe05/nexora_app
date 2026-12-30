@@ -1,10 +1,9 @@
-import { useCanSeeCreator } from "../../use-can-see-creator";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { ReturnActionConfirmDialog } from "./return-action-confirm-dialog";
-import { FileText, Pencil, Check, Ban, UserRound, CalendarDays } from "lucide-react";
+import { FileText, Pencil, Check, Ban } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { useAuth } from "@/features/auth/use-auth";
@@ -17,8 +16,8 @@ import { SourceStatusBadge } from "../../status-badges";
 import { useReturnDetail } from "./use-return-detail";
 import { ReturnReasonsPicker } from "./auxiliar-create-dialog";
 import { ReturnDialogShell } from "./return-dialog-shell";
-import { RecordCardGrid } from "./record-card-grid";
-import { ReturnDialogSection as Section } from "./return-dialog-presentation";
+import { RecordInformationCard } from "../record-information";
+import { CreatorAndReasons, ObservationPanel, ReadingText } from "./detail-dialog-sections";
 
 
 const actions = { edit: "Guardar cambios", approve: "Aprobar devolución", cancel: "Cancelar devolución" };
@@ -26,7 +25,6 @@ type Action = keyof typeof actions;
 
 export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false }: { readOnly?: boolean; id: string | null; onClose: () => void; onChanged: () => void }) {
   const { detail, error, loading, reload } = useReturnDetail(id);
-  const canSeeCreator = useCanSeeCreator();
   const { hasPermission } = useAuth();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -70,7 +68,7 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
     finally { lock.current = false; setBusy(false); }
   }
   return <><ReturnDialogShell open={Boolean(id) && reviewVisible} onOpenChange={open => { if (!open) onClose(); }} closeDisabled={busy}
-    title="Revisar devolución" description="Consulta y gestión de la devolución" headerIcon={<FileText aria-hidden="true" />}
+    title="Revisar devolución" description="Consulta y gestión de la devolución" wide headerIcon={<FileText aria-hidden="true" className="size-5" />}
     footer={editing ? <div className="flex min-w-0 flex-wrap justify-end gap-3">
       <Button size="lg" variant="outline" disabled={busy} onClick={discard}>Cancelar edición</Button>
       <Button size="lg" disabled={busy || !dirty || !picked.length || !observation.trim() || observation.length > 2000} onClick={() => request("edit")}>Guardar cambios</Button>
@@ -82,22 +80,16 @@ export function PreauditReviewDialog({ id, onClose, onChanged, readOnly = false 
     {detail && <>
       {detail.es_propia && <InlineAlert variant="info">No puedes gestionar una devolución que creaste</InlineAlert>}
       {detail.bloqueada_para_creador && <InlineAlert variant="info">La devolución quedó bloqueada: la revisión corresponde a otro auxiliar.</InlineAlert>}
-      <RecordCardGrid title="Información del registro" items={[
+      <RecordInformationCard id="return-review-record" items={[
         ["Tipo de registro", detail.tipo_registro === "ADMISION" ? "Admisión" : "Transacción"],
-        ["Documento de identificación", detail.numero_documento],
+        ["Número de admisión o transacción", detail.numero], ["Paciente", detail.paciente],
+        ["Documento de identificación", detail.numero_documento], ["Empresa / EPS", detail.empresa],
+        ["Número de factura", detail.numero_factura ?? "Sin factura"], ["Fecha del registro", formatDateTime(detail.fecha_creacion)],
+        ["Asesor asignado", detail.asignado_a],
         ["Estado de origen", detail.estado_origen ? <SourceStatusBadge value={detail.estado_origen} /> : null],
-        ["Número de admisión o transacción", detail.numero], ["Empresa / EPS", detail.empresa],
-        ["Fecha del registro", formatDateTime(detail.fecha_creacion)], ["Paciente", detail.paciente],
-        ["Número de factura", detail.numero_factura ?? "Sin factura"], ["Asesor asignado", detail.asignado_a],
       ]} />
-      <div className={`grid min-w-0 grid-cols-1 gap-4${canSeeCreator ? " md:grid-cols-2" : ""}`}>
-        {canSeeCreator && <Section title="Información del creador">
-          <div className="flex items-start gap-2"><UserRound aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Usuario que realizó la devolución</p><p className="font-medium">{detail.creada_por || "—"}</p></div></div>
-          <div className="flex items-start gap-2"><CalendarDays aria-hidden="true" className="size-4 text-gray-400" /><div><p className="text-xs text-gray-500">Fecha de creación</p><p className="font-medium">{formatDateTime(detail.fecha_creacion)}</p></div></div>
-        </Section>}
-        <Section title="Motivos de devolución">{editing ? <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} disabled={busy} /> : <div className="flex flex-wrap gap-2">{(detail.motivos ?? []).map(reason => <Badge key={reason.id} variant="warning" className="max-w-full whitespace-normal break-words">{reason.nombre}</Badge>)}</div>}</Section>
-      </div>
-      <Section title="Observaciones del registro">{editing ? <Textarea rows={4} className="min-h-28 max-h-80 resize-y" aria-label="Observación de la devolución" maxLength={2000} value={observation} disabled={busy} onChange={e => setObservation(e.target.value)} /> : <p className="rounded-lg bg-gray-50 p-4 text-sm leading-relaxed whitespace-pre-wrap break-words dark:bg-white/5">{detail.observacion || "Sin observaciones"}</p>}</Section>
+      <CreatorAndReasons detail={detail}>{editing ? <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} disabled={busy} /> : <div className="flex flex-wrap gap-2">{(detail.motivos ?? []).map(reason => <Badge key={reason.id} variant="warning" className="max-w-full whitespace-normal break-words">{reason.nombre}</Badge>)}</div>}</CreatorAndReasons>
+      <ObservationPanel>{editing ? <Textarea rows={4} className="min-h-28 max-h-80 resize-y" aria-label="Observación de la devolución" maxLength={2000} value={observation} disabled={busy} onChange={e => setObservation(e.target.value)} /> : <ReadingText text={detail.observacion || "Sin observaciones"} />}</ObservationPanel>
     </>}{actionError && <div className="min-w-0 break-words"><InlineAlert variant="error">{actionError}</InlineAlert></div>}
   </ReturnDialogShell><ReturnActionConfirmDialog open={confirmation !== null} onOpenChange={open => { if (!open && !busy) { setConfirmation(null); setReviewVisible(true); } }} title={confirmation ? actions[confirmation] : "Confirmar"} description="Confirme la operación. Los cambios quedarán registrados en la auditoría." variant={confirmation === "cancel" ? "danger" : "default"} requireNote={confirmation === "cancel"} note={note} onNoteChange={setNote} onConfirm={() => void confirm()} pending={busy} pendingLabel="Guardando…" /></>;
 }

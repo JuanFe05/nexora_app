@@ -33,17 +33,19 @@ it("renders compact sections and the shared fixed shell", async () => {
   mount();
   expect(await screen.findByText("Información del registro")).toBeVisible();
   expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
-  expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+  expect(screen.getByRole("dialog")).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  expect(screen.getByRole("region", { name: "Información del creador" }).querySelectorAll("dt")).toHaveLength(2);
   const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
   expect(within(footer).queryByRole("button", { name: "Cerrar" })).toBeNull();
   expect(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
-  expect(Array.from(screen.getByRole("dialog").querySelectorAll("dt")).map(el => el.textContent)).toEqual(["Tipo de registro", "Documento de identificación", "Estado de origen", "Número de admisión o transacción", "Empresa / EPS", "Fecha del registro", "Paciente", "Número de factura", "Asesor asignado"]);
+  expect(Array.from(screen.getByRole("region", { name: "Información del registro" }).querySelectorAll("dt")).map(el => el.textContent)).toEqual(["Tipo de registro:", "Número de admisión o transacción:", "Paciente:", "Documento de identificación:", "Empresa / EPS:", "Número de factura:", "Fecha del registro:", "Asesor asignado:", "Estado de origen:"]);
+  expect(screen.getByRole("region", { name: "Información del registro" }).querySelector("dl svg, dl [data-slot='card']")).toBeNull();
 });
 it("uses the same shell for create, with fixed header and footer", async () => {
   vi.mocked(api.listReturnReasons).mockResolvedValue([]);
   render(<ToastProvider><AuxiliarCreateDialog open onOpenChange={() => {}} onCreated={() => {}} /></ToastProvider>);
   const dialog = screen.getByRole("dialog");
-  expect(dialog).toHaveClass("sm:max-w-[1200px]", "overflow-hidden", "max-h-[90dvh]");
+  expect(dialog).toHaveClass("sm:max-w-[min(95vw,1440px)]", "overflow-hidden", "max-h-[92dvh]");
   expect(dialog.querySelector('[data-slot="dialog-header"]')).toHaveClass("shrink-0");
   expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass("shrink-0");
   expect(await screen.findByRole("button", { name: "Crear devolución" })).toBeDisabled();
@@ -155,7 +157,7 @@ it("has only the four ordered cards and responsive layout", async () => {
  expect(screen.queryByLabelText("Observaciones de la decisión")).toBeNull();
  expect(screen.getByText("Consulta y gestión de la devolución")).toBeVisible();
  expect(screen.getByText("Información del creador").closest("section")?.parentElement).toHaveClass("grid", "md:grid-cols-2");
- expect(screen.getByText("Información del registro").closest("section")?.querySelector("dl")).toHaveClass("xl:grid-cols-4");
+ expect(screen.getByText("Información del registro").closest("section")?.querySelector("dl")).toHaveClass("@2xl:grid-cols-2");
  const footer = screen.getByRole("dialog").querySelector('[data-slot="dialog-footer"]') as HTMLElement;
  for (const name of ["Aprobar devolución", "Cancelar devolución"]) {
  const b=within(footer).getByRole("button",{name}); expect(b).toHaveClass("h-(--control-height)"); expect(b.querySelector("svg")).not.toBeNull();
@@ -166,7 +168,7 @@ it.each(["ADMISION", "TRANSACCION"] as const)("shows all reasons and source badg
  vi.mocked(api.getReturn).mockResolvedValue({...detail,tipo_registro,estado_origen:"PENDIENTE",motivos:[{id:"m1",nombre:"Falta soporte"},{id:"m2",nombre:"Datos incorrectos"}]}); mount();
  expect(await screen.findByText(tipo_registro === "ADMISION" ? "Admisión" : "Transacción")).toBeVisible();
  for(const name of ["Falta soporte","Datos incorrectos"]) expect(screen.getByText(name)).toHaveClass("bg-amber-50","text-amber-700");
- expect(screen.getByText("Estado de origen").nextElementSibling?.querySelector('[data-slot="badge"]')).not.toBeNull();
+ expect(screen.getByText("Estado de origen:").nextElementSibling?.querySelector('[data-slot="badge"]')).not.toBeNull();
 });
 it.each(["editar","aprobar","cancelar"])("shows only the permitted %s action in the footer", async permission => {
  permissions=["facturacion.devoluciones."+permission]; mount(); await screen.findByText("Información del registro");

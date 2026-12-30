@@ -73,10 +73,17 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByRole("heading", { name: "Detalle de la devolución" })).toBeVisible();
   const content = screen.getByRole("dialog");
-  expect(content).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
+  expect(content).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  // Same section pattern as «Historial completo»: a panel with its own header for every block.
+  for (const name of ["Información del creador", "Motivos de devolución", "Observaciones del registro", "Trazabilidad del proceso"]) {
+    expect(dialog.getByRole("region", { name }).querySelector("h3")!.parentElement!.previousElementSibling!.querySelector("svg")).not.toBeNull();
+  }
+  expect(Array.from(dialog.getByRole("region", { name: "Información del creador" }).querySelectorAll("dt"), node => node.textContent)).toEqual(["Usuario que realizó la devolución:", "Fecha de creación:"]);
   expect(content.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
   expect(Array.from(content.querySelectorAll("h3"), node => node.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro", "Trazabilidad del proceso"]);
-  expect(content.querySelector("dl")).toHaveClass("xl:grid-cols-4");
+  const record = dialog.getByRole("region", { name: "Información del registro" });
+  expectRecordPattern(record);
+  expect(Array.from(record.querySelectorAll("dt"), node => node.textContent)).toEqual(["Tipo de registro:", "Número de admisión o transacción:", "Ciclo:", "Paciente:", "Documento de identificación:", "Empresa / EPS:", "Número de factura:", "Usuario que realizó la devolución:", "Asesor asignado:", "Fecha de devolución:", "Estado de devolución:"]);
   expect(dialog.getByRole("heading", { name: "Información del creador" }).closest("section")?.parentElement).toHaveClass("md:grid-cols-2");
   expect(dialog.getByText("Documento ilegible")).toHaveClass("bg-amber-50", "text-amber-700");
   expect(dialog.getByText("Sin factura")).toBeVisible();
@@ -100,19 +107,27 @@ it.each(["advisor", "auxiliar"])("renders consultation and cycle history for %s"
   const history = within(await screen.findByRole("dialog", { name: "Historial completo" }));
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.queryByRole("dialog", { name: "Detalle de la devolución" })).toBeNull();
-  expect(history.getAllByRole("article").map(c => c.textContent)).toEqual([expect.stringContaining("Ciclo 1"), expect.stringContaining("Ciclo 2")]);
-  expect(history.getByText("Segunda revisión")).toBeVisible();
+  const tabs = history.getAllByRole("tab");
+  expect(tabs.map(tab => tab.textContent)).toEqual(["Ciclo 1", "Ciclo 2"]);
+  expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   const historyDialog = screen.getByRole("dialog");
-  expect(historyDialog).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
-  expect(historyDialog.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
-  for (const article of history.getAllByRole("article")) {
-    expect(Array.from(article.querySelectorAll("section h3"), h=>h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro"]);
-    expect(article.querySelector("dl")).toHaveClass("xl:grid-cols-4");
-    expect(within(article).getByText("Estado final:", {exact:false})).toBeVisible();
-    expect(within(article).getByText("Resultado de revisión:", {exact:false})).toBeVisible();
+  expect(historyDialog).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "h-[85dvh]", "max-h-[85dvh]", "overflow-hidden");
+  expect(historyDialog.querySelector('[data-slot="dialog-header"] svg.lucide-history')).not.toBeNull();
+  for (const tab of tabs) {
+    await user.click(tab);
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    const panel = within(history.getByRole("tabpanel"));
+    expect(panel.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Información del registro", "Información del creador", "Motivos de devolución", "Observaciones del registro", "Documentos corregidos / enviados en este ciclo", "Resultado del ciclo"]);
+    expectRecordPattern(panel.getByRole("region", { name: "Información del registro" }));
+    expect(panel.getByRole("region", { name: "Información del registro" }).querySelectorAll("dt")).toHaveLength(11);
+    expect(panel.getByText("Estado final:")).toBeVisible();
+    expect(panel.getByText("Resultado de revisión:")).toBeVisible();
+    expect(panel.getByText("Documento ilegible")).toBeVisible();
   }
-  expect(historyDialog.querySelector('[data-slot="dialog-footer"] button')).toHaveClass("h-(--control-height)");
-  expect(history.getAllByText("Documento ilegible")).toHaveLength(2);
+  expect(history.getByText("Segunda revisión")).toBeVisible();
+  const footerButton = historyDialog.querySelector('[data-slot="dialog-footer"] button')!;
+  expect(footerButton).toHaveClass("h-(--control-height)");
+  expect(footerButton.querySelector("svg")).not.toBeNull();
   await user.click(history.getByRole("button", { name: "Volver al detalle" }));
   expect(await screen.findByRole("dialog", { name: "Detalle de la devolución" })).toBeVisible();
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -268,6 +283,18 @@ it("auxiliar sees the created returns table and marks the resent ones pending re
   expect(api.listReturns).toHaveBeenCalledWith(expect.objectContaining({ vista: "gestionadas", limit: 10 }), expect.any(AbortSignal));
 });
 
+async function fillDraft(user: ReturnType<typeof userEvent.setup>, observation = "Revisar") {
+  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
+  await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
+  await user.keyboard("{Escape}");
+  await user.type(screen.getByLabelText("Observación de la devolución"), observation);
+}
+/** Shared record pattern: one list of label/value rows, without per-field cards or icons. */
+function expectRecordPattern(section: HTMLElement) {
+  expect(section.querySelectorAll("dl")).toHaveLength(1);
+  expect(section.querySelector("dl")).toHaveClass("@2xl:grid-cols-2");
+  expect(section.querySelector("dl svg, dl [data-slot='card']")).toBeNull();
+}
 async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   vi.mocked(api.lookupReturnRecord).mockResolvedValue(lookup);
   mountAux();
@@ -276,7 +303,7 @@ async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("option", { name: "Admisión" }));
   await user.type(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción"), "79308");
   await user.click(screen.getByRole("button", { name: "Consultar" }));
-  await screen.findByText("Fecha del último envío exitoso");
+  await screen.findByText("Fecha del último envío exitoso:");
 }
 it("shows progressive search, explanatory states and the exact missing requirements", async () => {
   const user = userEvent.setup();
@@ -284,7 +311,12 @@ it("shows progressive search, explanatory states and the exact missing requireme
   await user.click(await screen.findByRole("button", { name: "Crear devolución" }));
   expect(screen.getByText("Consulte el registro y registre los motivos y la observación de la devolución")).toBeVisible();
   expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
-  expect(screen.getByRole("button", {name: "Confirmación"})).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("list", { name: "Progreso" })).toBeNull();
+  for (const name of ["Consultar registro", "Información del registro", "Motivo de la devolución"]) expect(screen.getByRole("region", { name })).toBeVisible();
+  expect(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"] svg.lucide-undo-2')).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Crear devolución" }).querySelector("svg")).not.toBeNull();
+  expect(screen.getByRole("region", { name: "Motivo de la devolución" }).querySelectorAll("[data-required]")).toHaveLength(2);
+  expect(screen.queryByRole("dialog", { name: "Confirmación de devolución" })).toBeNull();
   expect(screen.getByPlaceholderText("Describa las observaciones y los detalles de la devolución...")).toBeVisible();
   expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
@@ -299,20 +331,45 @@ it("shows progressive search, explanatory states and the exact missing requireme
   expect(screen.getByRole("button", { name: "Consultar" })).toBeEnabled();
 });
 
-it("updates the summary and counter and clears the entire draft", async () => {
+it("shows the consulted record with the same pattern as the return detail", async () => {
   const user = userEvent.setup();
   await openCreate(user);
-  const summary = screen.getByRole("region", { name: "Confirmación" });
-  expect(summary).toHaveTextContent("Juan Perez");
-  expect(summary).toHaveTextContent("EPS Norte");
+  expectRecordPattern(screen.getByRole("region", { name: "Información del registro" }));
+});
+
+it("keeps the reason field as a single fixed-height row with every reason selected", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  const field = screen.getByRole("combobox", { name: /^Motivos de devolución/ });
+  await user.click(field);
+  await user.click(await screen.findByRole("button", { name: "Seleccionar todas" }));
+  expect(field).toHaveAccessibleName("Motivos de devolución: 2 seleccionadas");
+  expect(screen.getByRole("option", { name: "Falta firma" })).toHaveAttribute("aria-selected", "true");
+  expect(field).not.toHaveClass("data-[size=default]:h-auto");
+  const row = screen.getByRole("button", { name: "Quitar Documento ilegible" }).parentElement!.parentElement!;
+  expect(row).toHaveClass("flex-nowrap", "overflow-hidden");
+});
+
+it("uses wide dialogs for creation and confirmation", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  expect(screen.getByRole("dialog")).toHaveClass("w-[95vw]", "sm:max-w-[min(95vw,1440px)]", "max-h-[92dvh]");
+  await fillDraft(user);
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  const confirmation = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  expect(confirmation).toHaveClass("w-[90vw]", "sm:max-w-[min(90vw,1200px)]", "max-h-[88dvh]");
+  for (const name of ["Información del registro", "Motivos de devolución seleccionados", "Observación registrada"]) expect(within(confirmation).getByRole("region", { name })).toBeVisible();
+});
+
+it("updates the counter, enables creation and clears the entire draft", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
   await user.type(screen.getByLabelText("Observación de la devolución"), "   ");
   expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
   expect(screen.getByText("3/2000")).toBeVisible();
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-  expect(summary).toHaveTextContent("Documento ilegible");
-  expect(summary).toHaveTextContent("Revisar");
   expect(screen.getByRole("button", { name: "Crear devolución" })).toBeEnabled();
   expect(screen.getByLabelText("Observación de la devolución")).toHaveAttribute("maxlength", "2000");
   await user.click(screen.getByRole("button", { name: "Limpiar" }));
@@ -355,24 +412,47 @@ it("clears old results during a new query and prevents duplicate queries", async
   expect(screen.getByRole("button", { name: "Consultar" })).toHaveAttribute("aria-busy", "true");
   expect(screen.getByText("Primero consulte una admisión o transacción para ver su información.")).toBeVisible();
   resolve(lookup);
-  await screen.findByText("Fecha del último envío exitoso");
+  await screen.findByText("Fecha del último envío exitoso:");
 });
 
-it("collapses confirmation without losing the live draft", async () => {
+it("swaps to the confirmation modal and Volver reopens the draft as it was", async () => {
   const user = userEvent.setup();
   await openCreate(user);
-  const toggle = screen.getByRole("button", {name:"Confirmación"});
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await user.type(screen.getByLabelText("Observación de la devolución"), "Borrador");
-  const summary = screen.getByRole("region", {name:"Confirmación"});
-  expect(summary).toHaveTextContent("Borrador");
-  expect(summary).toHaveTextContent("EPS Norte");
-  expect(summary).toHaveTextContent("Sin factura");
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(within(summary).queryByText("Borrador")).toBeNull();
-  await user.click(toggle);
-  expect(summary).toHaveTextContent("Borrador");
+  await fillDraft(user, "Borrador");
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  const confirmation = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.queryByRole("dialog", { name: "Crear devolución" })).toBeNull();
+  for (const text of ["Admisión", "79308", "CC 1059984442", "Sari Alegria", "EPS Norte", "Sin factura", "Documento ilegible", "Borrador"]) expect(confirmation).toHaveTextContent(text);
+  await user.click(screen.getByRole("button", { name: "Volver" }));
+  expect(await screen.findByRole("dialog", { name: "Crear devolución" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Confirmación de devolución" })).toBeNull();
+  expect(within(screen.getByRole("dialog")).getByLabelText("Número de admisión o transacción")).toHaveValue("79308");
+  expect(screen.getByRole("combobox", { name: "Tipo de registro" })).toHaveTextContent("Admisión");
+  expect(screen.getByText("Fecha del último envío exitoso:")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Quitar Documento ilegible" })).toBeVisible();
+  expect(screen.getByLabelText("Observación de la devolución")).toHaveValue("Borrador");
+  expect(api.lookupReturnRecord).toHaveBeenCalledTimes(1);
+  expect(api.createReturn).not.toHaveBeenCalled();
+});
+
+it("treats closing the confirmation with Escape as Volver", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  await fillDraft(user, "Borrador");
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await screen.findByRole("dialog", { name: "Confirmación de devolución" });
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("dialog", { name: "Crear devolución" })).toBeVisible();
+  expect(screen.getByLabelText("Observación de la devolución")).toHaveValue("Borrador");
+});
+
+it("ignores the second click of a double click on Crear devolución", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  await fillDraft(user);
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirmar devolución" }), { detail: 2 });
   expect(api.createReturn).not.toHaveBeenCalled();
 });
 
@@ -398,8 +478,9 @@ it("prevents duplicate submissions while creating", async () => {
   await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar");
-  const confirmation = within(screen.getByRole("dialog", { name: "Crear devolución" }));
-  await user.dblClick(confirmation.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  const confirmation = within(screen.getByRole("dialog", { name: "Confirmación de devolución" }));
+  await user.dblClick(confirmation.getByRole("button", { name: "Confirmar devolución" }));
   expect(confirmation.getByRole("button", { name: "Registrando…" })).toBeDisabled();
   expect(api.createReturn).toHaveBeenCalledTimes(1);
   resolve({ id: "d2" });
@@ -430,6 +511,7 @@ it("validates general reasons and observation, then creates exactly one general 
   await user.clear(screen.getByLabelText("Observación de la devolución"));
   await user.type(screen.getByLabelText("Observación de la devolución"), " Revisar soportes ");
   await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar devolución" }));
 
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m1", "m2"], observacion: "Revisar soportes" });
@@ -485,10 +567,14 @@ it("keeps the draft after failure and retries the same general payload", async (
  await user.click(screen.getByRole("combobox", { name: /^Motivos de devolución/ }));
   await user.click(await screen.findByRole("option", { name: "Documento ilegible" }));
  await user.type(screen.getByLabelText("Observación de la devolución"), "Ilegible");
+ await user.click(screen.getByRole("button", {name:"Crear devolución"}));
  for (let attempt = 1; attempt <= 2; attempt++) {
-   await user.click(screen.getByRole("button", {name:"Crear devolución"}));
+   await user.click(screen.getByRole("button", {name:"Confirmar devolución"}));
    await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(attempt));
-   if (attempt === 1) expect(await screen.findByLabelText("Observación de la devolución")).toHaveValue("Ilegible");
+   if (attempt === 1) {
+     expect(await within(screen.getByRole("dialog", { name: "Confirmación de devolución" })).findByRole("alert")).toBeVisible();
+     expect(screen.getByRole("dialog", { name: "Confirmación de devolución" })).toHaveTextContent("Ilegible");
+   }
  }
  expect(vi.mocked(api.createReturn).mock.calls[1][0]).toEqual(vi.mocked(api.createReturn).mock.calls[0][0]);
 });
@@ -534,7 +620,8 @@ it("shows a long observation in the full-width confirmation with expand and coll
   await user.keyboard("{Escape}");
   const long = "Observación extensa ".repeat(30).trim();
   fireEvent.change(screen.getByLabelText("Observación de la devolución"), { target: { value: long } });
-  const summary = screen.getByRole("region", { name: "Confirmación" });
+  await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  const summary = await screen.findByRole("dialog", { name: "Confirmación de devolución" });
   expect(within(summary).getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
   const text = within(summary).getByText(long);
   expect(text).toHaveClass("line-clamp-3");
@@ -575,6 +662,7 @@ it("removes a chosen reason from the options and submits only the remaining reas
   expect(screen.getByRole("button", { name: "Quitar Falta firma" })).toBeVisible();
   await user.type(screen.getByLabelText("Observación de la devolución"), "Revisar firma");
   await user.click(screen.getByRole("button", { name: "Crear devolución" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar devolución" }));
   await waitFor(() => expect(api.createReturn).toHaveBeenCalledTimes(1));
   expect(api.createReturn).toHaveBeenCalledWith({ tipo: "admision", id_registro: "r1", motivos: ["m2"], observacion: "Revisar firma" });
 });
@@ -648,11 +736,11 @@ it("masks creator in detailed list, detail, record information and history while
  expect(screen.getByRole("heading", { name: "Motivos de devolución" }).closest("section")?.parentElement).not.toHaveClass("md:grid-cols-2");
  await user.click(screen.getByRole("button", { name: "Historial completo" }));
  const history = await screen.findByRole("dialog", { name: "Historial completo" });
- expect(history).toHaveClass("sm:max-w-[1200px]", "overflow-hidden");
- expect(history.querySelector('[data-slot="dialog-header"] svg.lucide-file-text')).not.toBeNull();
- for (const article of within(history).getAllByRole("article")) {
- expect(within(article).getAllByRole("heading", {level:3}).map(h=>h.textContent)).toEqual([expect.stringMatching(/^Ciclo/), "Información del registro", "Motivos de devolución", "Observaciones del registro"]);
- expect(article.querySelector("dl")).toHaveClass("xl:grid-cols-4");
+ for (const tab of within(history).getAllByRole("tab")) {
+ await user.click(tab);
+ const panel = within(within(history).getByRole("tabpanel"));
+ expect(panel.getAllByRole("heading", {level:3}).map(h=>h.textContent)).toEqual(["Información del registro", "Motivos de devolución", "Observaciones del registro", "Documentos corregidos / enviados en este ciclo", "Resultado del ciclo"]);
+ expect(panel.queryByText(/Usuario que realizó la devolución/)).toBeNull();
  }
  expect(within(history).queryByText("Usuario que realizó la devolución")).toBeNull();
  const back = within(history.querySelector('[data-slot="dialog-footer"]') as HTMLElement).getByRole("button", {name:"Volver al detalle"});
@@ -680,14 +768,17 @@ it("preserves history messages, document viewing, results, final status and clos
  expect(screen.getByText("No hay ciclos registrados.")).toBeVisible();
  const value = {...detail("ACEPTADA"), creada_por:null, creada_por_id:null, id_creador:null, resultado_revision:"Revisión completa"};
  rerender(<ReturnHistoryDialog {...props} cycles={[{...value,id:"empty",ciclo:2,documentos:[]},value]} />);
- const articles = screen.getAllByRole("article");
- expect(articles.map(a=>within(a).getAllByRole("heading",{level:3})[0].textContent)).toEqual(["Ciclo 1","Ciclo 2"]);
- expect(screen.getByText("No hay documentos registrados en este ciclo.")).toBeVisible();
- expect(within(articles[0]).getByText("Resultado de revisión: Revisión completa")).toBeVisible();
- expect(within(articles[0]).getAllByText("Aceptada").length).toBeGreaterThan(0);
+ expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Ciclo 1","Ciclo 2"]);
+ const panel = () => within(screen.getByRole("tabpanel"));
+ expect(panel().getByText("Revisión completa")).toBeVisible();
+ expect(panel().getAllByText("Aceptada").length).toBeGreaterThan(0);
  expect(screen.queryByText(/null|undefined/)).toBeNull();
- await user.click(screen.getAllByRole("button",{name:"Ver HEV_79308_v1.pdf"})[0]);
+ await user.click(panel().getAllByRole("button",{name:"Ver HEV_79308_v1.pdf"})[0]);
  expect(onView).toHaveBeenCalledWith("v1");
+ await user.click(screen.getByRole("tab", { name: "Ciclo 2" }));
+ expect(panel().getByText("No hay documentos registrados en este ciclo.")).toBeVisible();
+ expect(panel().getByText("Estado final:")).toBeVisible();
+ expect(panel().queryByRole("button",{name:"Ver HEV_79308_v1.pdf"})).toBeNull();
  await user.click(screen.getByRole("button",{name:"Volver al detalle"}));
  expect(onBack).toHaveBeenCalledTimes(1);
  expect(onClose).not.toHaveBeenCalled();

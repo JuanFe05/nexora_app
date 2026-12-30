@@ -1,13 +1,11 @@
-import { FileText, History, ExternalLink } from "lucide-react";
+import { FileText, ExternalLink } from "lucide-react";
 import { ReturnDialogShell } from "./return-dialog-shell";
-import { ReturnDialogSection as Section } from "./return-dialog-presentation";
-import { DetailDialogSections } from "./detail-dialog-sections";
+import { DetailDialogSections, TraceabilityPanel } from "./detail-dialog-sections";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { billingSupports } from "../../resources";
 import { Button } from "@/components/ui/button";
 import { InlineAlert } from "@/components/shared/inline-alert";
-import { EventTimeline } from "./return-detail-body";
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
 import { PERMISSIONS } from "@/features/auth/permissions";
@@ -28,15 +26,13 @@ export function AdvisorDetailDialog({ id, onClose }: Props) {
     <>
     <ReturnDialogShell open={Boolean(id) && !historyOpen} onOpenChange={(open) => { if (!open) closeAll(); }}
       title="Detalle de la devolución" description="Consulta los documentos devueltos, versiones recibidas y trazabilidad del proceso"
-      headerIcon={<FileText aria-hidden="true" />} footer={detail && editable && <div className="flex min-w-0 flex-wrap justify-end gap-3"><Button size="lg" type="button" onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(detail.id)}`)}><ExternalLink aria-hidden="true" />Gestionar en Envío de Soportes</Button></div>}>
+      wide headerIcon={<FileText aria-hidden="true" className="size-5" />} footer={detail && editable && <div className="flex min-w-0 flex-wrap justify-end gap-3"><Button size="lg" type="button" onClick={() => navigate(`${billingSupports.path}?devolucion=${encodeURIComponent(detail.id)}`)}><ExternalLink aria-hidden="true" />Gestionar en Envío de Soportes</Button></div>}>
         {loading && !detail && <p>Cargando…</p>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         {detail && (
           <>
             <DetailDialogSections detail={detail} />
-            {canTrace && <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
-              <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}><History aria-hidden="true" />Historial completo</Button>
-            </Section>}
+            {canTrace && <TraceabilityPanel events={detail.eventos} onHistory={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }} />}
             {!editable && <InlineAlert variant="info">Esta devolución ya no admite cambios.</InlineAlert>}
           </>
         )}

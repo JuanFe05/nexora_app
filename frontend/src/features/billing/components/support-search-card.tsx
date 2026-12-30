@@ -13,6 +13,11 @@ type Props = {
   progressive?: boolean;
   hasResults?: boolean;
   disabled?: boolean;
+  /** Initial field values, to restore a consulted record when the card is mounted again. */
+  defaultKind?: RecordKind;
+  defaultNumber?: string;
+  /** Extra card classes, for callers that already frame the form. */
+  className?: string;
   onSearch: (kind: RecordKind, number: string) => void;
   onClear: () => void;
 };
@@ -51,9 +56,9 @@ function FieldHeader({ htmlFor, label, errorId, message }: { htmlFor: string; la
  * controls and a reserved error slot in each label row (icon + tooltip): validation never moves
  * anything. No icons in the buttons or fields and no absolute positioning.
  */
-export function SupportSearchCard({ searching, onSearch, onClear, progressive = false, hasResults = false, disabled = false }: Props) {
-  const [kind, setKind] = useState<RecordKind | "">("");
-  const [number, setNumber] = useState("");
+export function SupportSearchCard({ searching, onSearch, onClear, progressive = false, hasResults = false, disabled = false, defaultKind, defaultNumber, className }: Props) {
+  const [kind, setKind] = useState<RecordKind | "">(defaultKind ?? "");
+  const [number, setNumber] = useState(defaultNumber ?? "");
   const [errors, setErrors] = useState<{ kind?: string; number?: string }>({});
 
   function submit(event: FormEvent) {
@@ -76,7 +81,7 @@ export function SupportSearchCard({ searching, onSearch, onClear, progressive = 
   }
 
   return (
-    <Card>
+    <Card className={className}>
       <form role="search" aria-label="Consultar registro" onSubmit={submit} noValidate
         className={progressive
           ? "grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto_auto] sm:items-end"

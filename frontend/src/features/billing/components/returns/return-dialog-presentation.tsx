@@ -54,7 +54,3 @@ export function RecordInfoGrid({ items, columns = 4 }: { items: InfoItem[]; colu
 export function SummaryBlock({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0 space-y-1.5 rounded-lg bg-gray-50 p-4 dark:bg-white/5"><div className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</div><div className="min-w-0 text-sm text-gray-800 dark:text-white/90">{children}</div></div>;
 }
-
-export function ReturnDialogSection({ title, children }: { title: string; children: ReactNode }) {
-  return <section className={GROUP}><h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{title}</h3>{children}</section>;
-}

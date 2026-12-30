@@ -70,7 +70,7 @@ export function ReturnReasons({ detail }: { detail: ReturnDetail }) {
 export function VersionLinks({ document, onView }: { document: ReturnDocument; onView: (versionId: string) => void }) {
   return (
     <TableContainer>
-      <Table className="w-full table-fixed" aria-label={`Versiones de ${document.tipo_soporte}`}>
+      <Table className="w-full min-w-[48rem] table-fixed" aria-label={`Versiones de ${document.tipo_soporte}`}>
         <TableHeader><TableRow>
           {["Soporte", "Versión", "Origen", "Archivo", "Tamaño", "Fecha"].map(label => <TableCell isHeader className="whitespace-normal" key={label}>{label}</TableCell>)}
         </TableRow></TableHeader>
@@ -96,11 +96,13 @@ export function DocumentHeading({ document }: { document: ReturnDocument }) {
   const original = document.versiones.find((version) => version.origen === "ORIGINAL");
   return (
     <div>
-      <p className="font-medium text-gray-800 dark:text-white/90">{document.tipo_soporte} · {supportLabel(document.tipo_soporte)}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium text-gray-800 dark:text-white/90">{document.tipo_soporte} · {supportLabel(document.tipo_soporte)}</p>
+        <Badge variant={document.estado === "PENDIENTE" ? "warning" : document.estado === "RECHAZADO" ? "error" : "success"}>{DOCUMENT_STATUS_LABELS[document.estado]}</Badge>
+      </div>
       <p className="text-xs text-gray-500 dark:text-gray-400">Archivo original: {original?.nombre_archivo ?? "No enviado"}</p>
       {document.motivo && <p className="mt-1 text-sm">Motivo: {document.motivo}</p>}
       {document.observacion && <p className="whitespace-pre-wrap break-words text-sm">Observación: {document.observacion}</p>}
-      <p className="text-xs text-gray-500 dark:text-gray-400">Estado de la corrección: {DOCUMENT_STATUS_LABELS[document.estado]}</p>
     </div>
   );
 }

@@ -1,7 +1,7 @@
-import { FileText, History, Check, Plus, X } from "lucide-react";
+import { FileText, Check, Plus, X } from "lucide-react";
 import { ReturnDialogShell } from "./return-dialog-shell";
-import { ReturnDialogSection as Section } from "./return-dialog-presentation";
-import { DetailDialogSections } from "./detail-dialog-sections";
+import { Panel } from "../record-information";
+import { DetailDialogSections, TraceabilityPanel } from "./detail-dialog-sections";
 import { PreauditReviewDialog } from "./preaudit-review-dialog";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,6 @@ import { InlineAlert } from "@/components/shared/inline-alert";
 import { useToast } from "@/components/shared/toast/use-toast";
 import { acceptReturn, listReturnReasons, newReturn } from "../../api/returns-api";
 import { errorMessage } from "../../sync-format";
-import { EventTimeline } from "./return-detail-body";
 import { ReturnHistoryDialog } from "./return-history-dialog";
 import { useReturnDetail } from "./use-return-detail";
 import { PERMISSIONS } from "@/features/auth/permissions";
@@ -61,7 +60,7 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
     <>
     <ReturnDialogShell open={Boolean(id) && !historyOpen} onOpenChange={(open) => { if (!open) closeAll(); }}
       title="Detalle de la devolución" description="Consulta los documentos devueltos, versiones recibidas y trazabilidad del proceso"
-      headerIcon={<FileText aria-hidden="true" />} footer={detail && <div className="flex min-w-0 flex-wrap justify-end gap-3">
+      wide headerIcon={<FileText aria-hidden="true" className="size-5" />} footer={detail && <div className="flex min-w-0 flex-wrap justify-end gap-3">
               {detail.estado === "REENVIADA" && !rejecting && (
                 <>
                   <Button size="lg" type="button" variant="outline" disabled={busy || readOnly} onClick={() => setRejecting(true)}><Plus aria-hidden="true" />Nueva devolución</Button>
@@ -83,14 +82,14 @@ export function AuxiliarDetailDialog({ id, onClose, onChanged, readOnly = false 
         {detail && (
           <>
             <DetailDialogSections detail={detail} />
-            {canTrace && <Section title="Trazabilidad del proceso"><EventTimeline events={detail.eventos} />
-              <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }}><History aria-hidden="true" />Historial completo</Button>
-            </Section>}
+            {canTrace && <TraceabilityPanel events={detail.eventos} onHistory={() => { setHistoryOpen(true); if (!cycles) void loadHistory(); }} />}
             {rejecting && (
-              <Section title="Motivos de devolución">
-                <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} />
-                <label>Observación de la devolución<Textarea required maxLength={2000} aria-label="Observación de la devolución" value={general} onChange={event => setGeneral(event.target.value)} /></label>
-              </Section>
+              <Panel id="return-new-cycle" title="Motivos de devolución" icon={<Plus className="size-4" />}>
+                <div className="space-y-4 p-4">
+                  <ReturnReasonsPicker reasons={reasons} selected={picked} onChange={setPicked} />
+                  <label>Observación de la devolución<Textarea required maxLength={2000} aria-label="Observación de la devolución" value={general} onChange={event => setGeneral(event.target.value)} /></label>
+                </div>
+              </Panel>
             )}
             {actionError && <InlineAlert variant="error">{actionError}</InlineAlert>}
             {readOnly && <InlineAlert variant="info">Mis devoluciones es de solo lectura.</InlineAlert>}
