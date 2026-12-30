@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Hash, Tag, TextAlignStart, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { StatusSelect, statusFromActive } from "@/components/shared/status-select";
@@ -58,7 +58,7 @@ export function OwnCatalogDialog({ slug, noun, record, onClose, onSaved }: {
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-      <DialogContent aria-busy={pending} className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl">
+      <DialogContent aria-busy={pending} className="sm:max-w-xl">
         <DialogHeader>
           <div className="flex items-center gap-3 pe-8">
             <div className="rounded-xl bg-brand-50 p-3 text-brand-500 dark:bg-brand-500/10"><Undo2 aria-hidden="true" className="size-5" /></div>
@@ -68,7 +68,7 @@ export function OwnCatalogDialog({ slug, noun, record, onClose, onSaved }: {
             </div>
           </div>
         </DialogHeader>
-        <div className="-mx-2 overflow-y-auto px-2 py-1">
+        <DialogBody className="-mx-2 px-2 py-1">
           <form id={formId} noValidate onSubmit={submit} className="space-y-5 py-2">
             <div className="grid gap-5 sm:grid-cols-2">
               <Field controlId="own-catalog-code" data-invalid={validate && Boolean(codeError)}>
@@ -102,7 +102,7 @@ export function OwnCatalogDialog({ slug, noun, record, onClose, onSaved }: {
             </Field>
             {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-500/15 dark:text-red-300">{error}</p>}
           </form>
-        </div>
+        </DialogBody>
         <DialogFooter className="border-t border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-900/30">
           <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onClose}>Cancelar</Button>
           <Button type="submit" form={formId} size="lg" disabled={pending}>

@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableContainer, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/http/api-error";
 import { getSyncRun } from "../api/billing-api";
@@ -64,12 +64,12 @@ function RunDetails({ id }: { id: SyncRun["id"] }) {
 export function SyncRunDialog({ id, onClose, trigger }: { id: SyncRun["id"] | null; onClose: () => void; trigger: RefObject<HTMLButtonElement | null> }) {
   return (
     <Dialog open={id !== null} onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent finalFocus={trigger} className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-5xl">
+      <DialogContent finalFocus={trigger} className="sm:max-w-5xl">
         <DialogHeader className="pe-7">
           <DialogTitle>Detalle de ejecución {id}</DialogTitle>
           <DialogDescription>Consulta los resultados y los errores de cada entidad procesada.</DialogDescription>
         </DialogHeader>
-        {id !== null && <RunDetails key={id} id={id} />}
+        <DialogBody>{id !== null && <RunDetails key={id} id={id} />}</DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cerrar detalle</Button>
         </DialogFooter>

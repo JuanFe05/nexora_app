@@ -3,7 +3,7 @@ import type { FileImportItem } from "@/components/shared/file-import";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { formatSize } from "../support-types";
 
@@ -27,7 +27,7 @@ export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sendin
   const loading = uploadState?.uploadingRequired.map(slot => `${slot.title} se está cargando. Espera a que finalice.`).join(" ");
   return (
     <Dialog open={open} onOpenChange={next => { if (!sending) onOpenChange(next); }}>
-      <DialogContent aria-busy={sending} className="flex max-h-[90dvh] min-w-0 flex-col gap-6 overflow-hidden shadow-theme-sm sm:max-w-[900px]">
+      <DialogContent aria-busy={sending} className="min-w-0 gap-6 shadow-theme-sm sm:max-w-[900px]">
         <header className="flex shrink-0 items-center gap-4 pe-8">
           <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400"><Send className="size-6" /></span>
           <div className="min-w-0">
@@ -35,9 +35,9 @@ export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sendin
             <DialogDescription className="mt-1 text-sm">Verifica los documentos que se enviarán al repositorio.</DialogDescription>
           </div>
         </header>
-        <section aria-labelledby="support-send-documents" className="flex min-h-0 min-w-0 flex-col gap-3">
+        <DialogBody><section aria-labelledby="support-send-documents" className="flex min-w-0 flex-col gap-3">
           <h3 id="support-send-documents" className="shrink-0 font-semibold text-gray-800 dark:text-white/90">Documentos a enviar ({items.length})</h3>
-          <ul className="min-h-0 flex flex-col gap-3 overflow-y-auto">
+          <ul className="flex flex-col gap-3">
             {items.map(item => (
               <li key={item.id} className="flex min-w-0 flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center dark:border-gray-800 dark:bg-white/[0.03]">
                 <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-red-500 shadow-theme-xs dark:bg-gray-900 dark:text-red-400"><FileText className="size-5" /></span>
@@ -58,7 +58,7 @@ export function SupportSendConfirmDialog({ open, onOpenChange, onConfirm, sendin
               </li>
             ))}
           </ul>
-        </section>
+        </section></DialogBody>
         {loading && <InlineAlert variant="info">{loading}</InlineAlert>}
         {error && <InlineAlert variant="error">{error}</InlineAlert>}
         <footer className="flex shrink-0 flex-col-reverse gap-3 border-t border-gray-200 pt-5 sm:flex-row sm:justify-end dark:border-gray-800">

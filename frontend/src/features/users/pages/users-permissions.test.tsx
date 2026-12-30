@@ -169,7 +169,7 @@ describe("user FormDialog", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Editar ana" }));
     expect(loadRoleOptions).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveClass("grid-rows-[auto_minmax(0,1fr)_auto]", "max-h-[calc(100dvh-2rem)]");
+    expect(dialog).toHaveClass("flex-col", "max-h-[calc(100dvh-2rem)]");
     expect(dialog.querySelector(".overflow-y-auto")).toContainElement(screen.getByLabelText(/^Nombre de usuario/));
     expect(dialog.querySelector(".overflow-y-auto")).not.toContainElement(screen.getByRole("button", { name: "Guardar" }));
   });
@@ -178,7 +178,7 @@ describe("user FormDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("data-slot", "dialog-content");
-    expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-hidden");
+    expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
     expect(dialog.querySelector(".overflow-y-auto")).toContainElement(screen.getByLabelText(/^Contraseña/));
     if (close === "Escape") await userEvent.keyboard("{Escape}");
     else await userEvent.click(screen.getByRole("button", { name: close }));

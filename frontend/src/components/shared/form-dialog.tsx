@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/utils";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export type FormDialogProps = {
   open: boolean;
@@ -30,12 +30,12 @@ export type FormDialogProps = {
 export function FormDialog({ open, onOpenChange, title, description, formId, submitLabel = "Guardar", pendingLabel = "Guardando…", pending = false, submitDisabled = false, children, className, titleClassName, descriptionClassName }: FormDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
-      <DialogContent className={cn("max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl", className)} aria-busy={pending}>
+      <DialogContent className={cn("sm:max-w-xl", className)} aria-busy={pending}>
         <DialogHeader>
           <DialogTitle className={titleClassName}>{title}</DialogTitle>
           {description ? <DialogDescription className={descriptionClassName}>{description}</DialogDescription> : null}
         </DialogHeader>
-        <div className="-mx-2 overflow-y-auto px-2 py-1">{children}</div>
+        <DialogBody className="-mx-2 px-2 py-1">{children}</DialogBody>
         <DialogFooter className="border-t border-gray-200 pt-4 dark:border-gray-800">
           <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button type="submit" form={formId} disabled={pending || submitDisabled}>{pending ? pendingLabel : submitLabel}</Button>

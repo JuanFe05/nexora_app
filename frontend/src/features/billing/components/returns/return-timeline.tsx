@@ -4,7 +4,8 @@ import type { ReturnDetail, ReturnStatus } from "../../return-types";
 import { ReturnStatusBadge } from "./return-status-badge";
 
 const labels: Record<string, string> = {
-  CREADA: "Devolución creada", EN_GESTION: "Devolución en gestión",
+  CREADA: "Devolución creada", APROBADA: "Devolución aprobada", CANCELADA: "Devolución cancelada",
+  EDITADA: "Devolución editada", REVISION_EDITADA: "Revisión editada", EN_GESTION: "Devolución en gestión",
   CORRECCION_CARGADA: "Corrección cargada", REENVIADA: "Soportes reenviados",
   ACEPTADA: "Corrección aceptada", NUEVA_DEVOLUCION: "Nueva devolución registrada",
   CERRADA: "Devolución cerrada (histórico)"

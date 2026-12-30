@@ -2,6 +2,7 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNotifyError } from "@/components/shared/toast/use-error-toast";
 import { Button } from "@/components/ui/button";
+import { DIALOG_VIEWPORT } from "@/components/ui/dialog";
 import { authSession } from "@/features/auth/session/session";
 
 type WarningSession = Pick<typeof authSession, "subscribe" | "getSnapshot" | "subscribeWarning" | "getWarningSnapshot" | "refresh" | "logout">;
@@ -46,7 +47,7 @@ function WarningDialog({ session, deadlineAt }: { session: WarningSession; deadl
     <AlertDialog.Root open onOpenChange={() => undefined}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-100 bg-black/50 backdrop-blur-xs dark:bg-black/70" />
-        <AlertDialog.Popup initialFocus={continueRef} className="fixed top-1/2 left-1/2 z-101 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-lg outline-none dark:border-gray-800 dark:bg-gray-900" aria-busy={pending}>
+        <AlertDialog.Popup initialFocus={continueRef} className={`${DIALOG_VIEWPORT} fixed top-1/2 left-1/2 z-101 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-lg outline-none dark:border-gray-800 dark:bg-gray-900`} aria-busy={pending}>
           <AlertDialog.Title className="text-lg font-semibold text-gray-800 dark:text-white/90">Tu sesión está por expirar. ¿Deseas continuar trabajando?</AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-sm text-gray-500 dark:text-gray-400">
             Tiempo restante: <span role="timer" aria-live="off" aria-label="Tiempo restante de sesión" className="font-semibold tabular-nums">{countdown}</span>

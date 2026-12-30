@@ -1,6 +1,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { DIALOG_VIEWPORT } from "@/components/ui/dialog";
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -22,7 +23,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, onConfir
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-100 bg-black/50 backdrop-blur-xs dark:bg-black/70" />
-        <AlertDialog.Popup initialFocus={cancelRef} className="fixed top-1/2 left-1/2 z-101 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-lg outline-none dark:border-gray-800 dark:bg-gray-900" aria-busy={pending}>
+        <AlertDialog.Popup initialFocus={cancelRef} className={`${DIALOG_VIEWPORT} fixed top-1/2 left-1/2 z-101 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-lg outline-none dark:border-gray-800 dark:bg-gray-900`} aria-busy={pending}>
           <AlertDialog.Title className="text-lg font-semibold text-gray-800 dark:text-white/90">{title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-sm text-gray-500 dark:text-gray-400">{description}</AlertDialog.Description>
           <div className="mt-6 flex flex-wrap justify-end gap-3">

@@ -146,7 +146,7 @@ describe("granular permissions and FormDialog", () => {
     const dialog = await openEdit();
     expect(dialog).toHaveAttribute("data-slot", "dialog-content");
     expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
-    expect(dialog.className).toContain("grid-rows-[auto_minmax(0,1fr)_auto]");
+    expect(dialog.className).toContain("flex-col");
     expect(dialog.querySelector(".overflow-y-auto")).toContainElement(await screen.findByRole("region", { name: "Permisos del rol" }));
     if (method === "Escape") await userEvent.keyboard("{Escape}");
     else await userEvent.click(screen.getByRole("button", { name: method }));

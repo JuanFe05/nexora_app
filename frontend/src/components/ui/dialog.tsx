@@ -4,6 +4,12 @@ import { cn } from "@/utils";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import * as React from "react";
 
+/**
+ * Single sizing rule of every modal: height follows the content, never exceeds the viewport
+ * (so it holds at any browser zoom) and scrolls when it does not fit. Do not override per dialog.
+ */
+const DIALOG_VIEWPORT = "flex h-auto max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto overscroll-contain";
+
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
 }
@@ -54,7 +60,7 @@ function DialogContent({
         className={cn(
           fullScreen
             ? "fixed inset-0 z-101 flex h-dvh w-screen max-w-none flex-col justify-between overflow-y-auto rounded-none border-none bg-white p-6 text-sm text-gray-700 shadow-none duration-100 outline-none data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 sm:p-10 dark:bg-surface-dark dark:text-gray-300"
-            : "fixed inset-s-1/2 top-1/2 z-101 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-700 shadow-theme-lg duration-100 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 sm:max-w-lg rtl:translate-x-1/2 dark:border-gray-800 dark:bg-surface-dark dark:text-gray-300",
+            : cn(DIALOG_VIEWPORT, "fixed inset-s-1/2 top-1/2 z-101 w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-700 shadow-theme-lg duration-100 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 sm:max-w-lg rtl:translate-x-1/2 dark:border-gray-800 dark:bg-surface-dark dark:text-gray-300"),
           className,
         )}
         {...props}
@@ -89,7 +95,24 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2", className)}
+      className={cn("flex shrink-0 flex-col gap-2", className)}
+      {...props}
+    />
+  );
+}
+
+/**
+ * Scrollable region between header and footer, so both stay visible. On very short viewports
+ * (high zoom) it stops shrinking and the whole dialog scrolls instead.
+ */
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn(
+        "min-h-0 min-w-0 overflow-x-hidden overflow-y-auto [@media(max-height:28rem)]:shrink-0 [@media(max-height:28rem)]:overflow-y-visible",
+        className,
+      )}
       {...props}
     />
   );
@@ -107,7 +130,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-6 -mb-6 flex flex-col-reverse gap-3 rounded-b-2xl p-4 sm:flex-row sm:justify-end",
+        "-mx-6 -mb-6 flex shrink-0 flex-col-reverse gap-3 rounded-b-2xl p-4 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -149,7 +172,9 @@ function DialogDescription({
 }
 
 export {
+  DIALOG_VIEWPORT,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,

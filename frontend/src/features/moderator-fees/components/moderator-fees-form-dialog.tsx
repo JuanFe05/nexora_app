@@ -3,7 +3,7 @@ import { useToast } from "@/components/shared/toast/use-toast";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { LockIcon, PlusIcon, XIcon } from "@/icons";
 import { MinusIcon } from "@/icons/minus";
@@ -70,7 +70,7 @@ export function ModeratorFeesFormDialog({ fee, onClose, onSaved }: Props) {
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting.current) onClose(); }}>
       <DialogContent showCloseButton={false} aria-busy={pending}
-        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl">
+        className="sm:max-w-xl">
         <DialogHeader className="pe-7">
           <DialogTitle>{fee ? "Editar vigencia" : "Nueva vigencia"}</DialogTitle>
           <DialogDescription>Define las cuotas moderadoras de la vigencia. Los importes se guardan en pesos colombianos (COP).</DialogDescription>
@@ -78,7 +78,7 @@ export function ModeratorFeesFormDialog({ fee, onClose, onSaved }: Props) {
         <DialogClose disabled={pending} render={<Button type="button" variant="ghost" size="icon-sm" className="absolute end-3 top-3 rounded-full text-gray-400" />}>
           <XIcon aria-hidden="true" /><span className="sr-only">Cerrar</span>
         </DialogClose>
-        <div className="-mx-2 overflow-y-auto px-2 py-1">
+        <DialogBody className="-mx-2 px-2 py-1">
           <form ref={formRef} id="moderator-fees-form" noValidate onSubmit={submit} className="space-y-6 py-2">
             <Field controlId="moderator-fees-vigencia" data-invalid={Boolean(errors.vigencia)}>
               <FieldLabel>Vigencia</FieldLabel>
@@ -131,7 +131,7 @@ export function ModeratorFeesFormDialog({ fee, onClose, onSaved }: Props) {
               </div>
             </fieldset>
           </form>
-        </div>
+        </DialogBody>
         <DialogFooter className="border-t border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-900/30">
           <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onClose}>Cancelar</Button>
           <Button type="submit" form="moderator-fees-form" size="lg" disabled={pending} aria-label={pending ? "Guardando…" : "Guardar"}>

@@ -202,8 +202,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
       title={editId ? "Editar devolución" : "Crear devolución"}
       description={editId ? "Modifique los motivos, la observación o el asesor asignado de la devolución" : "Consulte el registro y registre los motivos y la observación de la devolución"}
       headerIcon={editId ? undefined : <Undo2 aria-hidden="true" className="size-5" />}
-      contentClassName={editId ? undefined : "w-[95vw] max-w-[95vw] max-h-[92dvh] sm:max-w-[min(95vw,1440px)]"}
-      footerClassName={editId ? undefined : "border-t border-gray-200 px-6 dark:border-gray-800"}
+      wide={!editId}
       footer={<>
         <Button type="button" variant="outline" size="lg" className={editId ? undefined : "min-w-32"} disabled={saving} onClick={() => close(false)}>Cancelar</Button>
         {editId

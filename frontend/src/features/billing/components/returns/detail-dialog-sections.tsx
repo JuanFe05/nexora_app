@@ -11,7 +11,7 @@ import { EventTimeline, ReasonBadges } from "./return-detail-body";
 import { ReturnStatusBadge } from "./return-status-badge";
 
 /** Record data of one return cycle, shared by the detail and history dialogs. */
-export function ReturnRecordInformation({ detail }: { detail: ReturnDetail }) {
+export function ReturnRecordInformation({ detail, advisorField }: { detail: ReturnDetail; advisorField?: ReactNode }) {
   const canSeeCreator = useCanSeeCreator();
   const recordTitle = useId();
   const items: InfoItem[] = [
@@ -19,7 +19,7 @@ export function ReturnRecordInformation({ detail }: { detail: ReturnDetail }) {
     ["Número de admisión o transacción", detail.numero], ["Ciclo", <Badge variant="info">Ciclo {detail.ciclo}</Badge>],
     ["Paciente", detail.paciente], ["Documento de identificación", detail.numero_documento],
     ["Empresa / EPS", detail.empresa], ["Número de factura", detail.numero_factura || "Sin factura"],
-    ...(canSeeCreator ? [["Usuario que realizó la devolución", detail.creada_por] as InfoItem] : []), ["Asesor asignado", detail.asignado_a],
+    ...(canSeeCreator ? [["Usuario que realizó la devolución", detail.creada_por] as InfoItem] : []), ["Asesor asignado", advisorField ?? detail.asignado_a],
     ["Fecha de devolución", detail.fecha_creacion ? formatDateTime(detail.fecha_creacion) : null], ["Estado de devolución", <ReturnStatusBadge status={detail.estado} />],
   ];
   return <RecordInformationCard id={recordTitle} items={items.map(([label, value]) => [label, value || "Sin información"])} />;
@@ -77,9 +77,9 @@ export function TraceabilityPanel({ events, onHistory }: { events: ReturnDetail[
 }
 
 /** Read-only record, creator, reasons and observation of a return cycle. */
-export function DetailDialogSections({ detail }: { detail: ReturnDetail }) {
+export function DetailDialogSections({ detail, advisorField }: { detail: ReturnDetail; advisorField?: ReactNode }) {
   return <>
-    <ReturnRecordInformation detail={detail} />
+    <ReturnRecordInformation detail={detail} advisorField={advisorField} />
     <CreatorAndReasons detail={detail}><ReasonBadges detail={detail} /></CreatorAndReasons>
     <ObservationPanel><ReadingText text={detail.observacion || detail.motivo_general || detail.motivo || "Sin información"} /></ObservationPanel>
   </>;

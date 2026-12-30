@@ -113,7 +113,7 @@ export function FileImport({
 export function FileImportDialog({ open = true, onOpenChange, onClose, pending, ...props }: FileImportProps & { open?: boolean; onOpenChange?: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !pending) { onOpenChange?.(false); onClose?.(); } }}>
-      <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto sm:max-w-4xl">
+      <DialogContent showCloseButton={false} className="gap-0 sm:max-w-4xl">
         <FileImport {...props} pending={pending} onClose={onClose ?? (() => onOpenChange?.(false))} headingComponents={{ Title: DialogTitle, Description: DialogDescription }} />
       </DialogContent>
     </Dialog>
