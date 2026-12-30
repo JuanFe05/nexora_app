@@ -57,9 +57,11 @@ La devolución es **general**: pertenece a la admisión o transacción completa,
 
 1. El auxiliar consulta una admisión o transacción (`GET /billing/returns/lookup`). Solo se admiten
    registros con soportes enviados y sin una devolución en curso.
-2. El formulario «Crear devolución» tiene cuatro secciones: Consultar registro, Información del registro,
-   Motivos de devolución y Confirmación de la devolución. Se eligen uno o varios motivos del catálogo
-   (sin repetir) y se escribe la «Observación de la devolución» (obligatoria, sin texto en blanco).
+2. En el modal «Crear devolución» se consulta el registro, se eligen uno o varios motivos del catálogo
+   (sin repetir) y se escribe la «Observación de la devolución» (obligatoria, sin texto en blanco). El
+   botón «Crear devolución» lo cierra y abre el modal «Confirmación de devolución» con el resumen; nunca
+   hay dos modales abiertos. «Volver» (también la X o Escape) reabre el borrador tal como estaba y la
+   devolución se crea únicamente con «Confirmar devolución».
 3. `POST /billing/returns` con `{tipo, id_registro, motivos[], observacion}` crea un único ciclo, asigna al
    asesor del último envío (`id_usuario_envia`), lo deja en `PENDIENTE` con revisión `PENDIENTE_REVISION`, sin avisar al asesor.
    FastAPI repite todas las validaciones (422 sin motivos, motivos repetidos o inválidos, observación vacía).
