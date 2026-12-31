@@ -21,6 +21,7 @@ import { ExpandableText } from "@/components/shared/expandable-text";
 import { SourceStatusBadge } from "../../status-badges";
 import { ReturnStatusBadge } from "./return-status-badge";
 import { SupportSearchCard } from "../support-search-card";
+import { lookupState, primaryLookupAlert } from "./lookup-alerts";
 
 const EDIT_TITLE = "text-sm font-semibold text-gray-800 dark:text-white/90";
 
@@ -127,9 +128,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
     }
   }
 
-  const invoiced = Boolean(record?.numero_factura?.trim()) || Boolean(record?.bloqueo && /facturad[oa]/i.test(record.bloqueo));
-  const noSupports = Boolean(record && (!record.soportes.length || !record.fecha_entrega_soportes));
-  const noSender = Boolean(record && !record.usuario_envia?.trim());
+  const { invoiced, noSupports, noSender } = lookupState(record);
   const recordValid = Boolean(record && !invoiced && !noSupports && !noSender && !record.bloqueo);
   const canReview = recordValid && selected.length > 0 && Boolean(general.trim()) && general.length <= 2000
     && selected.every(id => reasons.some(reason => reason.id === id));
@@ -216,10 +215,7 @@ export function AuxiliarCreateDialog({ open, editId, onOpenChange, onCreated }: 
               <SupportSearchCard progressive className="border-0 bg-transparent p-5 sm:p-6 dark:bg-transparent" defaultKind={record?.tipo} defaultNumber={record?.numero} hasResults={Boolean(record || notFound || error || selected.length || general)} disabled={saving} searching={searching} onSearch={search} onClear={reset} />
             </Panel>
             <div aria-live="polite" className="space-y-2 empty:hidden">
-              {invoiced && <InlineAlert variant="warning">Este registro ya está facturado. No es posible registrar una devolución.</InlineAlert>}
-              {noSupports && <InlineAlert variant="info">El registro no tiene soportes enviados que puedan ser revisados.</InlineAlert>}
-              {noSender && <InlineAlert variant="warning">No se pudo identificar al asesor responsable.</InlineAlert>}
-              {record?.bloqueo && <InlineAlert variant="warning">{record.bloqueo}</InlineAlert>}
+              {(() => { const alert = primaryLookupAlert(record); return alert && <InlineAlert variant={alert.variant}>{alert.message}</InlineAlert>; })()}
               {notFound && <InlineAlert variant="warning">No se encontró el registro indicado.</InlineAlert>}
               {error && <InlineAlert variant="error">{error}</InlineAlert>}
             </div>

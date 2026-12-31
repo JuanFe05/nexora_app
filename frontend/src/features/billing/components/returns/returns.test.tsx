@@ -456,6 +456,29 @@ it("ignores the second click of a double click on Crear devolución", async () =
   expect(api.createReturn).not.toHaveBeenCalled();
 });
 
+it("shows one warning when the backend blocks a record without supports", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  const message = "El registro no tiene soportes enviados que puedan ser revisados.";
+  vi.mocked(api.lookupReturnRecord).mockResolvedValue({ ...lookup, soportes: [], fecha_entrega_soportes: null, usuario_envia: null, bloqueo: message });
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(screen.queryByText("No se pudo identificar al asesor responsable.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
+});
+
+it("shows only the supports warning, not the advisor one, when there are no supports", async () => {
+  const user = userEvent.setup();
+  await openCreate(user);
+  const message = "El registro no tiene soportes enviados que puedan ser revisados.";
+  vi.mocked(api.lookupReturnRecord).mockResolvedValue({ ...lookup, soportes: [], fecha_entrega_soportes: null, usuario_envia: null, bloqueo: null });
+  await user.click(screen.getByRole("button", { name: "Consultar" }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(screen.queryByText("No se pudo identificar al asesor responsable.")).toBeNull();
+});
+
 it.each([
   {numero_factura:"F123", message:"Este registro ya está facturado. No es posible registrar una devolución."},
   {soportes:[], message:"El registro no tiene soportes enviados que puedan ser revisados."},
@@ -701,8 +724,8 @@ it("maps only real timeline actions, preserves unknown actions and explains an e
 async function assertReturnUploadStructure() {
   const information = await screen.findByLabelText("Información del registro");
   expect(Array.from(information.querySelectorAll("dt"), node => node.textContent)).toEqual([
-    "Tipo de registro", "Número", "Paciente", "Documento de identificación", "Empresa / EPS", "Número de factura",
-    "Estado de origen", "Estado de devolución", "Número de ciclo", "Usuario que realizó la devolución", "Asesor asignado", "Fecha de devolución",
+    "Tipo de registro:", "Número:", "Paciente:", "Documento de identificación:", "Empresa / EPS:", "Número de factura:",
+    "Estado de origen:", "Estado de devolución:", "Número de ciclo:", "Usuario que realizó la devolución:", "Asesor asignado:", "Fecha de devolución:",
   ]);
   const reasons = screen.getByLabelText("Motivos y observación de la devolución");
   expect(within(reasons).getByText("Documento ilegible")).toHaveAttribute("data-slot", "badge");
