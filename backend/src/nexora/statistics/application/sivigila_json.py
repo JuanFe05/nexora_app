@@ -8,6 +8,8 @@ from nexora.statistics.domain.general_billing import month_name, parse_date
 
 REGIMES = {"subsidiado": "Régimen Subsidiado", "contributivo": "Régimen Contributivo"}
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+# Diagnóstico que reemplaza un «codDiagnosticoPrincipal» vacío al importar.
+DEFAULT_DIAGNOSIS = "Z000"
 
 
 def _reject_constant(value: str) -> None:
@@ -39,7 +41,10 @@ def inspect_document(content: bytes) -> dict[str, Any]:
 
 
 def flatten_document(data: dict[str, Any], regime: str, name: str) -> dict[str, Any]:
-    """Aplana conservando valores originales y trazabilidad."""
+    """Aplana conservando valores originales y trazabilidad.
+
+    Única excepción: un «codDiagnosticoPrincipal» vacío o ausente queda como «Z000».
+    """
     reserved_keys = {
         "tipoRegimen", "archivoOrigen", "numDocumentoUsuario", "numDocumentoIdObligado",
         "diaAtencion", "mesAtencion", "CUPS_ID_DIA_MES",
@@ -86,6 +91,8 @@ def flatten_document(data: dict[str, Any], regime: str, name: str) -> dict[str, 
             if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
                 raise InvalidReportFilter(f"El campo «{table}» debe ser una lista de objetos.")
             for item in items:
+                if not str(item.get("codDiagnosticoPrincipal") or "").strip():
+                    item = item | {"codDiagnosticoPrincipal": DEFAULT_DIAGNOSIS}
                 date = str(item.get("fechaInicioAtencion") or "")[:10]
                 parsed = parse_date(date)
                 day = f"{parsed.day:02d}" if parsed else ""

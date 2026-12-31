@@ -177,3 +177,22 @@ def test_nothing_persists_between_calls(http: Any) -> None:
     assert client.get(BASE, headers=AUTH).status_code in (404, 405)
     assert client.get(f"{BASE}/datos", headers=AUTH).status_code in (404, 405)
     assert client.delete(BASE, headers=AUTH).status_code in (404, 405)
+
+
+@pytest.mark.parametrize("table", ["consultas", "procedimientos"])
+def test_empty_principal_diagnosis_becomes_z000_on_import(table: str) -> None:
+    base = {"fechaInicioAtencion": "2025-03-05 08:30"}
+    items = [
+        base | {"codDiagnosticoPrincipal": None},
+        base | {"codDiagnosticoPrincipal": ""},
+        base | {"codDiagnosticoPrincipal": "   "},
+        base,
+        base | {"codDiagnosticoPrincipal": "K589", "codDiagnosticoRelacionado1": None},
+    ]
+    data = document(usuarios=[{"consecutivo": 1, "servicios": {table: items}}])
+
+    result = sivigila_json.process_document(raw(data), "subsidiado", "a.json")
+
+    rows = result["tablas"][table]["rows"]
+    assert [row["codDiagnosticoPrincipal"] for row in rows] == ["Z000"] * 4 + ["K589"]
+    assert rows[-1]["codDiagnosticoRelacionado1"] is None
