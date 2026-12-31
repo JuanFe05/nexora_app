@@ -38,6 +38,8 @@ const IGNORED_SERVICE_KEYS = ["numFactura", "usuario_consecutivo", "usuario_tipo
 /** Short site names used in download file names, keyed by codPrestador. */
 const SITE_NAMES: Record<string, string> = { "762750239501": "FLORIDA", "762750239506": "SEDE 3", "194550801701": "MIRANDA", "192120801702": "CORINTO" };
 const SERVICE_TABLES = ["consultas", "procedimientos"] as const;
+/** Replaces an empty codDiagnosticoPrincipal; the backend applies the same value to the imported tables. */
+const DEFAULT_DIAGNOSIS = "Z000";
 
 export type ProviderDownload = { label: string; document: OriginalDocument };
 
@@ -59,6 +61,7 @@ export function splitDocumentByProvider(original: OriginalDocument, regime: Regi
         user.servicios![table] = matching.map((item, position) => {
           const copy = { ...item };
           for (const field of IGNORED_SERVICE_KEYS) delete copy[field];
+          if (!String(copy.codDiagnosticoPrincipal ?? "").trim()) copy.codDiagnosticoPrincipal = DEFAULT_DIAGNOSIS;
           // consecutivo of each service restarts at 1 per user and type, with no gaps after filtering.
           if ("consecutivo" in copy) copy.consecutivo = position + 1;
           return copy;
@@ -73,7 +76,7 @@ export function splitDocumentByProvider(original: OriginalDocument, regime: Regi
   });
 }
 
-/** Same layout as the files in data_ips: UTF-8 BOM, CRLF line endings, 4-space indent, no trailing newline. */
+/** Standard UTF-8 JSON (no BOM, RFC 8259) with CRLF line endings, 4-space indent and no trailing newline. */
 export function readableJson(document: OriginalDocument): string {
-  return "\uFEFF" + JSON.stringify(document, null, 4).replace(/\n/g, "\r\n");
+  return JSON.stringify(document, null, 4).replace(/\n/g, "\r\n");
 }
