@@ -5,10 +5,10 @@ import { cn } from "@/utils";
 export type InfoItem = [string, ReactNode];
 
 /** Card with a discreet tinted header: one icon, title and optional short description. */
-export function Panel({ id, title, description, icon, className, children }: {
-  id: string; title: string; description?: string; icon: ReactNode; className?: string; children: ReactNode;
+export function Panel({ id, title, description, icon, className, children, "aria-label": ariaLabel }: {
+  id: string; title: string; description?: string; icon: ReactNode; className?: string; children: ReactNode; "aria-label"?: string;
 }) {
-  return <section aria-labelledby={id} className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-gray-800 dark:bg-white/3", className)}>
+  return <section aria-labelledby={ariaLabel ? undefined : id} aria-label={ariaLabel} className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-gray-800 dark:bg-white/3", className)}>
     <div className="flex items-center gap-3 border-b border-gray-100 bg-gray-50 px-6 py-3.5 dark:border-gray-800 dark:bg-white/3">
       <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400">{icon}</span>
       <div className="min-w-0">

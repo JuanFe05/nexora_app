@@ -530,7 +530,7 @@ it("keeps normal record rendering identical when return context is omitted", () 
   const view = render(<SupportRecordCard record={record} />);
   const before = view.container.innerHTML;
   expect(Array.from(view.container.querySelectorAll("dt"), node => node.textContent)).toEqual([
-    "Número de admisión", "Paciente", "Documento", "Empresa / EPS", "Fecha de admisión", "Estado de origen", "Estado de gestión", "Número de factura",
+    "Número de admisión:", "Paciente:", "Documento:", "Empresa / EPS:", "Fecha de admisión:", "Estado de origen:", "Estado de gestión:", "Número de factura:",
   ]);
   view.rerender(<SupportRecordCard record={record} returnContext={undefined} />);
   expect(view.container.innerHTML).toBe(before);

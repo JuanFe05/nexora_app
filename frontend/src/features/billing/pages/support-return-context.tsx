@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "@/components/shared/back-link";
@@ -6,13 +5,12 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { DocumentTextIcon } from "@/icons";
 import { SupportRecordCard } from "../components/support-record-card";
+import { SupportUploadPanel } from "../components/support-upload-panel";
 import { SupportReturnPanel } from "../components/support-return-panel";
 import { InlineAlert } from "@/components/shared/inline-alert";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { FileImport } from "@/components/shared/file-import";
 import { billingReturns } from "../resources";
 import { formatDateTime } from "../format-datetime";
-import { formatSize } from "../support-types";
 import { useSupportReturn } from "./use-support-return";
 
 export function SupportReturnMode({ id }: { id: string }) {
@@ -36,14 +34,12 @@ export function SupportReturnMode({ id }: { id: string }) {
     {detail && <>
       <SupportRecordCard returnContext={detail} />
       <SupportReturnPanel detail={detail} />
-      {!state.editable ? <InlineAlert variant="info">Esta devolución ya no admite cambios. Puede consultar los soportes y volver a Mis devoluciones.</InlineAlert> : <Card>
-        <FileImport existing={existing} correctionLabels title="Carga de soportes" description={`Formato aceptado: PDF, máximo ${formatSize(state.limit)} por archivo.`}
+      {!state.editable ? <InlineAlert variant="info">Esta devolución ya no admite cambios. Puede consultar los soportes y volver a Mis devoluciones.</InlineAlert> : <SupportUploadPanel limit={state.limit} existing={existing} correctionLabels
           slots={state.slots} items={files.items} columns={4} hideMissingHint pending={state.sending}
           onAdd={(slot, picked) => void files.add(slot, picked)} onRemove={files.remove} onReplace={(id, file) => void files.replace(id, file)}
           onRetry={item => void state.send([item])} onSubmit={() => state.setConfirmOpen(true)} onCancel={files.clear}
           addCard={state.canAddOther ? { title: "Agregar otro documento", description: "Puedes agregar hasta 3 documentos adicionales (OTROS)", onClick: state.addOther } : undefined}
-          submitLabel="Enviar nuevamente" pendingLabel="Enviando…" cancelLabel="Limpiar selección" />
-      </Card>}
+          submitLabel="Enviar nuevamente" pendingLabel="Enviando…" cancelLabel="Limpiar selección" />}
     </>}
     <ConfirmDialog open={state.confirmOpen} onOpenChange={open => { if (!state.sending) state.setConfirmOpen(open); }} title="Confirmar reenvío de correcciones"
       description="Se almacenarán las correcciones conservando las versiones anteriores y se reenviará la devolución al auxiliar de facturación." confirmLabel="Enviar nuevamente" pending={state.sending} onConfirm={() => void state.send(files.pending)} />

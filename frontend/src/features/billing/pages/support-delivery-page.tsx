@@ -3,7 +3,7 @@ import { useResourceSync } from "../../realtime/use-resource-sync";
 import { Navigate, useSearchParams } from "react-router";
 import { SupportReturnMode } from "./support-return-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { FileImport, useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
+import { useFileImport, type FileImportItem, type FileImportSlot } from "@/components/shared/file-import";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageMeta } from "@/components/shared/page-meta";
 import { useToast } from "@/components/shared/toast/use-toast";
@@ -19,9 +19,10 @@ import { deleteSupport, deliverSupports, downloadSupport, getSupportRecord, sear
 import { SupportRecordCard } from "../components/support-record-card";
 import { SupportSearchCard } from "../components/support-search-card";
 import { SupportSummary } from "../components/support-summary";
+import { SupportUploadPanel } from "../components/support-upload-panel";
 import { SupportSendConfirmDialog } from "../components/support-send-confirm-dialog";
 import { errorMessage } from "../sync-format";
-import { supportTypesFor, MAX_OTHER_SUPPORTS, formatSize, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
+import { supportTypesFor, MAX_OTHER_SUPPORTS, validatePdf, type RecordKind, type StoredSupport, type SupportRecord, type SupportTypeCode } from "../support-types";
 
 import { deriveSupportUploadState, uploadFailureMessage } from "../support-upload-state";
 
@@ -279,16 +280,14 @@ function NormalSupportDeliveryPage() {
       {record && (
         <>
           <SupportRecordCard record={record} />
-          <Card aria-label="Carga de soportes">
-            <FileImport
-              title="Carga de soportes" description={`Formato aceptado: PDF, máximo ${formatSize(record.limite_bytes)} por archivo.`}
+            <SupportUploadPanel
+              limit={record.limite_bytes}
               slots={slots} items={items} columns={4} hideMissingHint disabled={!uploadAllowed} pending={sending}
               onAdd={(slotId, picked) => void files.add(slotId, picked)} onRemove={files.remove} onRemoveSlot={requestRemoveOther} onReplace={(id, file) => void files.replace(id, file)}
               onRetry={(item) => void send([item])} onSubmit={() => setConfirmOpen(true)} onCancel={() => { files.clear(); setExtraOthers([]); }}
               addCard={canAddOther ? { title: "Agregar otro documento", description: `Puedes agregar hasta ${MAX_OTHER_SUPPORTS} documentos adicionales (OTROS)`, onClick: () => setExtraOthers((ids) => [...ids, `OTROS:${nextOther.current++}`]) } : undefined}
               submitLabel="Enviar soportes" pendingLabel="Enviando…" cancelLabel="Limpiar selección"
             />
-          </Card>
           <SupportSummary selected={items} stored={record.soportes} canDelete={canDelete && record.elegible} onView={view} onDelete={setToDelete} onRemove={files.remove} />
         </>
       )}

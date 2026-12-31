@@ -14,6 +14,8 @@ export type FileImportProps = {
   correctionLabels?: boolean;
   title?: string;
   description?: string;
+  /** The host container already shows the title and description. */
+  hideHeader?: boolean;
   icon?: ReactNode;
   /** Module context and associated record, for example `[{ label: "Admisión", value: "79307" }]`. */
   context?: readonly { label: string; value: ReactNode }[];
@@ -56,7 +58,7 @@ const columnClasses = { 1: "", 2: "md:grid-cols-2", 3: "md:grid-cols-2 xl:grid-c
 
 /** Global file import panel: cards per document field, per-file states and one pair of actions. */
 export function FileImport({
-  existing, correctionLabels,
+  existing, correctionLabels, hideHeader = false,
   title = "Importar archivos", description = "Selecciona los archivos que deseas importar. Cada archivo se procesa por separado.", icon, context, slots, items,
   onAdd, onRemove, onRemoveSlot, onRetry, onReplace, onSubmit, onCancel, onClose, pending = false, disabled = false, notice, footerNote, hideMissingHint = false, addCard, afterCards,
   submitLabel = "Importar archivos", pendingLabel = "Importando…", cancelLabel = "Cancelar", columns, headingComponents, className,
@@ -74,14 +76,14 @@ export function FileImport({
 
   return (
     <form aria-busy={pending} onSubmit={(event) => { event.preventDefault(); if (canSubmit) onSubmit(); }} className={cn("flex min-h-0 min-w-0 flex-col gap-5", className)}>
-      <header className="flex items-start gap-3">
+      {!hideHeader && <header className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400 [&_svg]:size-6">{icon ?? <FileUp />}</span>
         <div className="min-w-0 flex-1">
           <Title className="text-lg font-semibold text-gray-800 dark:text-white/90">{title}</Title>
           <Description className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">{description}</Description>
         </div>
         {onClose && <Button type="button" variant="ghost" size="icon-sm" className="-mt-1 -me-1 rounded-full text-gray-400 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white" disabled={pending} aria-label="Cerrar" onClick={onClose}><X aria-hidden="true" /></Button>}
-      </header>
+      </header>}
       {context && context.length > 0 && (
         <dl aria-label="Contexto de la carga" className="flex flex-wrap gap-x-6 gap-y-1 rounded-xl bg-gray-50 px-4 py-3 text-sm dark:bg-white/5">
           {context.map((entry) => <div key={entry.label} className="flex min-w-0 gap-1.5"><dt className="text-gray-500 dark:text-gray-400">{entry.label}:</dt><dd className="min-w-0 break-words font-medium text-gray-800 dark:text-white/90">{entry.value}</dd></div>)}
